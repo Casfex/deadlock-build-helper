@@ -31,6 +31,9 @@
   const TRIGGER = 1.5;
   const GATE = 0.5; // points a counter has to be better than the next item of the build, to go first
   const EARLY = 1; // the same for an optional item when no enemy is strong yet
+  const ORDER = 0.75; // the same for a later item of the same part of the build
+  const LOOK = 8; // how many items ahead
+  const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
   const HELPS = 0; // points of win chance (data/evidence.js) a counter from the build needs
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
   const MAX_OUTSIDE = 2; // it stays your build
@@ -352,7 +355,9 @@
     const own = ((knowledge && knowledge.own) || {})[s.build && s.build.heroId] || null;
     const foes = enemiesOf(s).map((e) => ((knowledge && knowledge.foe) || {})[e.heroId]).filter(Boolean);
     const proven = !!own;
-    const worth = (id) => ((own || {})[id] || 0) + foes.reduce((n, f) => n + (f[id] || 0), 0);
+    const spentNow = total(data, gone), stage = spentNow < SPENT[0] ? 0 : spentNow < SPENT[1] ? 1 : 2;
+    const when = (((knowledge && knowledge.when) || [])[stage] || {})[s.build && s.build.heroId] || {};
+    const worth = (id) => ((own || {})[id] || 0) + (when[id] || 0) + foes.reduce((n, f) => n + (f[id] || 0), 0);
     // Why an optional item goes first: the enemy it does best against, or your own hero.
     const earlyReason = (id) => {
       const best = enemiesOf(s).map((e) => [((knowledge.foe || {})[e.heroId] || {})[id] || 0, e.heroId]).sort((a, b) => b[0] - a[0])[0];
@@ -422,9 +427,12 @@
     const maxSlots = Number.isInteger(s.slots) && s.slots >= 1 ? Math.min(s.slots, MAX_SLOTS) : MAX_SLOTS;
     const full = held.length >= maxSlots;
     const needed = new Set(sections.flatMap((sec) => sec.items).filter(open).flatMap((id) => [...treeOf(data, id)]));
+    // Which item to sell: the one that real players of this hero can best miss (data/evidence.js), otherwise the cheapest.
+    const sells = ((knowledge && knowledge.sell) || {})[s.build && s.build.heroId] || {};
+    const giveUp = (a, b) => (sells[b] || 0) - (sells[a] || 0) || costOf(data, a) - costOf(data, b);
     const spare = held.filter((id) => usable(itemOf(data, id)) && !needed.has(id)
       && !triggered.some((t) => covering(t.key, [id]).length))
-      .sort((a, b) => costOf(data, a) - costOf(data, b))[0] || null;
+      .sort(giveUp)[0] || null;
     const usesOwned = (id) => consumedBy(data, id, s.owned).length > 0;
     // Never advise a downgrade. An equal swap is only worth it against a problem button or a very fed enemy.
     const fits = (id, threat) => {
@@ -466,6 +474,16 @@
     const urgent = streak >= MAX_COUNTERS_IN_A_ROW ? [] : uncovered.filter(({ threat }) => threat.problem || threat.strong.some((e) => e.fed === 2 && unanswered(e)));
 
     const corePicks = core.filter((c) => fits(c.id)).map((c) => pick(c.id, 'core', null, c.section, coreReason(c, ctx)));
+    // Within the same part of the build: an item a little further on goes first when it does clearly better at this stage.
+    if (proven && corePicks.length > 1 && !(core[0] && core[0].missed)) {
+      const first = corePicks[0], tier = itemOf(data, first.itemId).tier;
+      const best = corePicks.slice(1, LOOK).filter((p) => p.section === first.section && itemOf(data, p.itemId).tier === tier && p.pay <= first.pay && !treeOf(data, p.itemId).has(first.itemId))
+        .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
+      if (best && worth(best.itemId) - worth(first.itemId) >= ORDER) {
+        corePicks.splice(corePicks.indexOf(best), 1);
+        corePicks.unshift({ ...best, reason: fit(`Before ${itemOf(data, first.itemId).name}: at this point it does better on your hero in real matches.`, 'At this point it does better on your hero in real matches than the next one in line.') });
+      }
+    }
 
     // Late counter sections that ask for a minimum
     const lateCore = sections.filter((sec) => sec.role === 'core' && sec.phase === 'late');
@@ -494,7 +512,7 @@
         .map((id, index) => {
           const from = consumedBy(data, id, s.owned);
           const give = from.length || !full ? null : held.filter((o) => usable(itemOf(data, o)) && !treeOf(data, id).has(o)
-            && !triggered.some((t) => covering(t.key, [o]).length)).sort((a, b) => costOf(data, a) - costOf(data, b))[0] || null;
+            && !triggered.some((t) => covering(t.key, [o]).length)).sort(giveUp)[0] || null;
           return { id, section, index, from, give, answers: triggered.some((t) => listFor(t.key).includes(id)) };
         })
         .filter((c) => c.from.length || !full || (c.give && costOf(data, c.id) - costOf(data, c.give) >= MIN_GAIN))

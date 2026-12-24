@@ -3,6 +3,8 @@
   'use strict';
   const REMIND = 90, TIMES = 3;       // seconds between two alerts for the same item, and how many
   const WORTH = 1600;                 // cheaper items can wait until you pass the shop anyway
+  const MUCH = 3200;                  // from here the alert comes back sooner: unspent souls cost most between 9 and 20 minutes (sim/purse.mjs)
+  const LATE = 25000;                 // own souls after about 27 minutes; from then on waiting costs next to nothing, so one alert is enough
   const SPIKE = 90, BIG = 3200;      // a big item gives you a good moment for this many seconds
   const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs
   const TEAM_FROM = 5000, TEAM_SHOW = 45, TEAM_AGAIN = 300; // own souls before teams are compared; seconds shown, and until it is said again
@@ -59,10 +61,11 @@
       const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
         if (c.rung !== next.id) { c.rung = next.id; c.rings = 0; c.rungAt = -Infinity; }
-        if (!out.dead && c.rings < TIMES && now - c.rungAt >= REMIND) { ring = true; c.rings++; c.rungAt = now; }
+        const late = out.souls >= LATE, much = !late && purse >= MUCH;
+        if (!out.dead && c.rings < (late ? 1 : TIMES) && now - c.rungAt >= (much ? REMIND / 2 : REMIND)) { ring = true; c.rings++; c.rungAt = now; }
         if (out.dead) all.push({ kind: 'shop', text: `When you are back, first buy ${next.name}. You carry ${num(purse)} souls.` });
         else if (pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
-        else all.push({ kind: 'shop', text: `Go shop now: you can buy ${next.name}. You carry ${num(purse)} souls.` });
+        else all.push({ kind: 'shop', text: late ? `You can buy ${next.name} when you pass the shop. You carry ${num(purse)} souls.` : `Go shop now: you can buy ${next.name}. You carry ${num(purse)} souls.` });
       }
       if (!out.dead && out.away >= 3) all.unshift({ kind: 'power', text: `${out.away} enemies look dead. Take a guardian, walker or the mid boss now.` });
       if (!out.dead && c.spike && now - c.spike.at < SPIKE) all.push({ kind: 'power', text: `You just got ${DATA.items[c.spike.id].name}. Good moment to fight with your team.` });

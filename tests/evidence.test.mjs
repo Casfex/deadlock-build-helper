@@ -40,3 +40,19 @@ test('without a good answer in the build one from outside is advised against a v
   assert.ok(!all(state([], 1), k).some((x) => x.section === 'Not in your build'));
 });
 test('without evidence the advice works as before', () => { delete K0.own; delete K0.foe; assert.equal(next(state([VEST], 2), K0).itemId, VEST); });
+
+test('a later item of the same part goes first only when it is clearly better at this stage', () => {
+  const [A, B, C] = [VEST, SHIELDING, 380806748].filter((i) => D.items[i]), three = { id: 1, name: 'x', heroId: 17, source: 'online', sections: [{ name: 'Core', note: 'L-R', phase: 'mid', role: 'core', max: null, min: 0, ordered: true, items: [A, B, METAL] }] };
+  const s = { ...E.newState(three), enemies: [], owned: [] };
+  assert.equal(next(s, know({})).itemId, A);
+  assert.equal(next(s, know({ [B]: 0.5 })).itemId, A);
+  const p = next(s, know({ [B]: 1 })); assert.equal(p.itemId, B); assert.match(p.reason, new RegExp('^Before ' + D.items[A].name)); assert.ok(p.reason.length <= 110);
+  assert.equal(next(s, { ...know({}), when: [{ 17: { [B]: 1 } }, {}, {}] }).itemId, B); // better early
+  assert.equal(next(s, { ...know({}), when: [{}, {}, { 17: { [B]: 1 } }] }).itemId, A); // only better late
+  assert.equal(next(s, know({ [METAL]: 3 })).itemId, A); // another price: that is not a swap
+});
+test('with full slots the item goes that real players can best miss', () => {
+  const cheap = Object.values(D.items).filter((i) => i.tier === 2 && !(i.components || []).length).slice(0, 12).map((i) => i.id), big = Object.values(D.items).find((i) => i.tier === 4 && !(i.components || []).length).id;
+  const s = { ...E.newState({ id: 1, name: 'x', heroId: 17, source: 'online', sections: [{ name: 'Late', note: '', phase: 'late', role: 'core', max: null, min: 0, ordered: true, items: [big] }] }), owned: cheap, slots: 12 };
+  assert.equal(E.recommend(s, D, { ...know({}), sell: { 17: { [cheap[5]]: 2 } } }).slots.sell, cheap[5]);
+});

@@ -49,6 +49,14 @@ fn shrink(px: &[[f32; 4]], sw: usize, sh: usize, w: usize, h: usize) -> Vec<[f32
     out
 }
 
+/// Sum of products, eight at a time: that is what the processor does best, and this runs millions of times per look.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut sum = [0f32; 8];
+    for (x, y) in a.chunks_exact(8).zip(b.chunks_exact(8)) { for i in 0..8 { sum[i] += x[i] * y[i]; } }
+    let rest: f32 = a.chunks_exact(8).remainder().iter().zip(b.chunks_exact(8).remainder()).map(|(x, y)| x * y).sum();
+    sum.iter().sum::<f32>() + rest
+}
+
 struct Template { id: u64, h: usize, points: Vec<(usize, usize, [f32; 3])> }
 
 impl Template {
@@ -227,7 +235,7 @@ impl Eyes {
                 if !normalise(&mut win) { continue; }
                 for (value, t) in &self.numbers {
                     // Light text on blue and dark text on orange both count.
-                    let s = win.iter().zip(t).map(|(a, b)| a * b).sum::<f32>().abs();
+                    let s = dot(&win, t).abs();
                     if s > top.1 { top = (*value, s); }
                 }
             }

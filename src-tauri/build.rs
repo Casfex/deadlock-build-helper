@@ -2,9 +2,9 @@
 // the app reads those from the player's own game install, so the exe can be shared.
 use std::{fs, path::Path};
 
-const FILES: [&str; 15] = [
+const FILES: [&str; 16] = [
     "index.html", "css/style.css", "data/game-data.js", "data/knowledge.js", "data/evidence.js", "data/broker.js", "data/playstyle.js",
-    "data/skills.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
+    "data/skills.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
 ];
 
 fn main() {

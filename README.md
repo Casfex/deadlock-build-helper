@@ -33,10 +33,13 @@ build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and the
 
    `data/evidence.js` holds what about 100,000 real matches say about items: how much each helps your hero win, and how much better or worse
    it does against each enemy hero, given everybody's souls at the moment of buying. A counter goes before the build only when it scores
-   better (`GATE` and `EARLY` in `js/engine.js`). Make it again with a data folder of your choice (see `sim/`): `start.mjs`,
-   `matches.mjs <dir> 5000` (about 15 minutes, a third of the hourly limit of the website), `scores.mjs <dir> all`, `make-evidence.mjs`.
+   better (`GATE` and `EARLY` in `js/engine.js`), a later item of the same part of the build goes first when it does clearly better at that stage
+   of the match (`ORDER`), and with full slots the item goes that real players can best miss (`sell`). After a big game update, or after four weeks,
+   `js/fresh.js` refreshes the scores of your hero from the website by itself. Make it again with a data folder of your choice (see `sim/`): `start.mjs`,
+   `matches.mjs <dir> 5000` (about 15 minutes, a third of the hourly limit of the website), `scores.mjs <dir> all`, `sell.mjs <dir>`, `make-evidence.mjs`.
    To check it: `holdout.mjs` tests the scores on days they were not made from; `scores.mjs <dir>` and then `judge.mjs` replay real matches
    with several versions of the advice (it needs older engines in the data folder; take those lines out otherwise).
+   `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy.
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.

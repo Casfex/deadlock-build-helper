@@ -30,7 +30,7 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [profile.release]
-opt-level = "s"
+opt-level = 3 # reading the screen takes 140 instead of 360 ms per look
 lto = true
 codegen-units = 1
 strip = true

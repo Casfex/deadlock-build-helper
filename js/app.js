@@ -197,7 +197,7 @@
   }
 
   /* ---------- app state ---------- */
-  let state, undoStack = [], lastText = '', result = null, askNew = false, notice = '';
+  let state, undoStack = [], lastText = '', result = null, askNew = false, news = '', notice = '';
   let savedBuilds = [];
 
   function boot() {
@@ -262,7 +262,7 @@
 
   function renderNotice() {
     const n = $('notice');
-    const text = notice || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
+    const text = notice || news || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
     n.hidden = !text; n.textContent = text;
   }
 
@@ -818,6 +818,8 @@
   g.DBH_APP = {
     gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), act, useBuild, buildFor, fit: (items) => fitOf(state.build, items, DATA),
     quiet(next) { state = next; save(); render(); },
+    tell(text) { news = text; render(); }, // stays until the app closes
+
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
     next() { const p = result && result.next; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay } : null; },

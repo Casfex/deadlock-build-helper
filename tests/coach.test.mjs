@@ -11,6 +11,10 @@ test('the shop alert comes when you can pay, not in the shop, and does not nag',
   assert.equal(go(1, { purse: 3300 }, { shop: true }).message, null);
   assert.equal(go(5, { purse: 900 }, {}, { id: 1, name: 'x', pay: 800 }).message, null);
 });
+test('late in the match one calm alert is enough, and with many souls it comes back sooner', () => {
+  const late = setup()(100, { purse: 9000, souls: 30000 }); assert.match(late.message.text, /when you pass the shop/); assert.equal(late.rings.length, 1);
+  const gap = (purse) => { const x = setup()(100, { purse }, {}, { ...NEXT, pay: 1600 }).rings; return x[1] - x[0]; }; assert.ok(gap(4000) < gap(2000));
+});
 test('repeated deaths to the same damage and many souls give a warning', () => {
   const go = setup();
   for (const spirit of [700, 800]) { go(9, {}); go(4, { dead: true }, { damage: { gun: 100, spirit } }); }
