@@ -1,0 +1,49 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines } = r('../js/coach.js'), { rank } = r('../js/tabs.js'), S = r('../js/skills.js');
+const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
+const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
+  return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
+
+test('the shop alert comes when you can pay, not in the shop, and does not nag', () => {
+  const go = setup();
+  assert.equal(go(3, { purse: 3000 }).message, null);
+  const a = go(100, { purse: 3300 }); assert.match(a.message.text, /^Go shop now: you can buy Metal Skin/); assert.equal(a.rings.length, 3);
+  assert.equal(go(1, { purse: 3300 }, { shop: true }).message, null);
+  assert.equal(go(5, { purse: 900 }, {}, { id: 1, name: 'x', pay: 800 }).message, null);
+});
+test('repeated deaths to the same damage and many souls give a warning', () => {
+  const go = setup();
+  for (const spirit of [700, 800]) { go(9, {}); go(4, { dead: true }, { damage: { gun: 100, spirit } }); }
+  go(9, {});
+  assert.match(go(3, { purse: 5000 }).message.text, /^Your last 2 deaths were mostly spirit damage and you carry 5,000 souls: shop first/);
+  const again = go(80, {}); assert.deepEqual(again.report.deaths, ['spirit', 'spirit']);
+});
+test('one death that flickers counts once', () => {
+  const go = setup(), hit = { damage: { gun: 1, spirit: 500 } };
+  go(9); go(3, { dead: true }, hit); go(6); go(2, { dead: true }, hit);
+  assert.equal(go(80).report.deaths.length, 1);
+});
+test('dead enemies, a big item and the team score give a moment to fight', () => {
+  assert.match(setup()(1, { away: 3 }).message.text, /^3 enemies look dead/);
+  const go = setup(); go(2); assert.match(go(1, { owned: [1378931225] }).message.text, /^You just got Metal Skin/);
+  const t = setup(); assert.match(t(1, { teamLead: 1.2 }).message.text, /20% ahead/); assert.equal(t(15, { teamLead: 1.2 }).message, null);
+  assert.match(setup()(1, { teamLead: 0.8 }).message.text, /20% behind/); assert.equal(setup()(1, { teamLead: 1.3, souls: 600 }).message, null);
+});
+test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
+test('a report says what to do better', () => {
+  const a = { deaths: ['spirit', 'spirit', null], minutes: 30, waited: 50, most: 8000 }, t = lines(a, [{ waited: 30 }]);
+  assert.match(t[0][1], /3 deaths.*2 of the 2/); assert.match(t[1][1], /50%.*8,000.*Worse than your usual 30%/); assert.match(t[2][1], /shop/);
+  assert.match(lines({ ...a, waited: 10 }, [])[2][1], /spirit resist/);
+});
+test('builds with few matches do not win the comparison', () => {
+  const x = rank([{ hero_build_id: 1, wins: 5500, matches: 10000 }, { hero_build_id: 2, wins: 118, matches: 210 }, { hero_build_id: 3, wins: 9, matches: 9 }, { hero_build_id: 4, wins: 4500, matches: 10000 }]);
+  assert.deepEqual(x.list.map((b) => b.id), [1, 2, 4]); assert.ok(x.list[0].sure); assert.deepEqual(rank([]).list, []);
+});
+test('skill steps follow the souls you have', () => {
+  const levels = [[0, 'u'], [200, 'p'], [500, 'u'], [900, 'p'], [1400, 'p'], [2000, 'u'], [2600, 'u'], ...Array.from({ length: 40 }, (_, i) => [3000 + i * 100, 'p'])];
+  const order = [1, 1, 2, 1, 3, 4, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4], p = S.plan(order, levels);
+  assert.deepEqual(p.slice(0, 5).map((s) => [s.id, s.tier, s.souls]), [[1, 0, 0], [1, 1, 200], [2, 0, 500], [1, 2, 1400], [3, 0, 2000]]);
+  assert.ok(p.every((s, i) => !i || s.souls >= p[i - 1].souls)); assert.equal(S.firstMax(order), 1);
+  const data = { levels, names: {}, best: { 17: { order: [2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 4] } } };
+  assert.equal(S.choose({ heroId: 17, skills: order }, data).other, 2); assert.equal(S.choose({ heroId: 17 }, data).from, 'matches'); assert.equal(S.choose({ heroId: 5 }, data), null);
+});

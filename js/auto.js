@@ -1,0 +1,461 @@
+/* Keeps the match up to date from what the desktop app sees on screen. The tracker is pure, so tests can run it in Node. */
+(function (g) {
+  'use strict';
+
+  const SURE = 2;     // readings in a row before something counts (a reading takes 4 to 5 seconds)
+  const FULL = 9;     // portraits with souls (or different faces) that make it a match; the practice range shows about 6
+  const GONE = 3;     // readings in a row without an item before it counts as sold
+  const STRONG = [1.15, 0.5], VERY = [1.35, 1.5]; // times the average souls, and thousands above it
+  const SLACK = 0.04; // keeps a hero from flipping between two levels
+
+  const median = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
+
+  function makeTracker(DATA, ENGINE) {
+    let m;
+    const reset = () => {
+      m = {
+        full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
+        side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+      };
+    };
+    reset();
+
+    const inside = (id, out = new Set()) => {
+      for (const c of (DATA.items[id] || {}).components || []) if (!out.has(c)) { out.add(c); inside(c, out); }
+      return out;
+    };
+
+    /** Which portrait is yours. While you are dead the game marks the teammate you watch, so the mark alone is not enough:
+     *  it only moves you to another hero when the one we had is alive on screen without the mark. */
+    function findMe(all, buildHero, covered) {
+      const sure = (i) => all[i].hero && all[i].hero === m.slots[i].hero;
+      // Your build can be from another match and fit a teammate. So it only says who you are together with the mark,
+      // or when nobody has the mark for a while. A portrait that hides the mark needs less time.
+      m.bare = all.some((p) => p.me) || all.every((p) => !p.hero) ? 0 : m.bare + 1;
+      if (m.me === null && m.side) {
+        const mine = m.slots.findIndex((s, i) => s.hero === buildHero && (m.side === 'left') === (i >= 6));
+        if (mine >= 0 && (all[mine].me || m.bare >= ((covered || []).includes(buildHero) ? 3 : 20))) m.me = mine;
+      }
+      // You may be a grey portrait right now, so first get to know the whole team.
+      const team = m.side && m.slots.slice(...(m.side === 'left' ? [6, 12] : [0, 6]));
+      // One or two teammates may stay unknown (a changed portrait); then the mark has to stay in place longer.
+      const unknown = team ? team.filter((s) => !s.hero).length : 6;
+      if (m.me === null && unknown > 2) return;
+      const marked = all.findIndex((p, i) => p.me && sure(i));
+      // Nobody has the mark for a while: it is hidden behind your portrait. That is a skin with a solid background,
+      // or the one portrait nobody knows when your build's hero is not among the others.
+      m.unmarked = all.some((p) => p.me) || !team || all.every((p) => !p.hero) ? 0 : m.unmarked + 1;
+      if (m.me === null && m.unmarked >= 12) {
+        const from = m.side === 'left' ? 6 : 0;
+        const solid = team.map((s, i) => i + from).filter((i) => (covered || []).includes(m.slots[i].hero));
+        if (solid.length === 1) m.me = solid[0];
+        else if (!solid.length && unknown === 1 && !m.slots.some((s) => s.hero === buildHero)) {
+          m.me = from + team.findIndex((s) => !s.hero);
+          m.slots[m.me].hero = buildHero;
+          m.blind = true;
+        }
+      }
+      if (marked < 0 || marked === m.me || (m.me !== null && !sure(m.me))) { if (marked === m.me) m.meCount = 0; return; }
+      m.meCount = marked === m.meNext ? m.meCount + 1 : 1;
+      m.meNext = marked;
+      // The unknown one can be you, dead and watching a teammate, so wait longer than most deaths last.
+      // In the first minutes nobody is dead yet.
+      const start = median(all.map((p) => p.souls).filter((s) => s > 0)) < 1.5;
+      if (m.meCount >= (m.me !== null ? 4 : !unknown || m.slots[marked].hero === buildHero ? SURE : start ? 4 : 25)) { m.me = marked; m.meCount = 0; }
+    }
+
+    /** The menu and the practice range also show portraits. Most faces should be the ones we know in the same places. */
+    function isOtherTeam(r) {
+      const seen = r.left.concat(r.right).map((p, i) => [p.hero, m.slots[i].hero]).filter(([now, known]) => now && known);
+      const faces = new Set(r.left.concat(r.right).map((p) => p.hero).filter(Boolean)).size;
+      if (m.slots.filter((s) => s.hero).length < 4 || faces < 4) return null;
+      return seen.filter(([now, known]) => now === known).length < 0.6 * Math.max(seen.length, 1) ? faces : null;
+    }
+
+    /** Both teams are there. The practice range has mostly empty places, where the background can look like a hero. */
+    function isFull(r) {
+      const all = r.left.concat(r.right);
+      return all.filter((p) => p.souls > 0).length >= FULL || new Set(all.map((p) => p.hero).filter(Boolean)).size >= FULL;
+    }
+
+    function readPlayers(r, buildHero) {
+      const all = r.left.concat(r.right);
+      if (all.length !== 12) return false;
+      all.forEach((p, i) => {
+        const s = m.slots[i];
+        if (p.hero && DATA.heroes[p.hero]) {
+          s.count = p.hero === s.next ? s.count + 1 : 1;
+          s.next = p.hero;
+          if (s.count >= SURE) s.hero = p.hero;
+          s.grey = 0;
+        } else if (s.hero && p.souls > 0) s.grey = (s.grey || 0) + 1;
+        if (Number.isFinite(p.souls) && p.souls > 0) { s.souls.push(p.souls); if (s.souls.length > 3) s.souls.shift(); }
+      });
+      if (r.enemy) {
+        m.sideCount = r.enemy === m.sideNext ? m.sideCount + 1 : 1;
+        m.sideNext = r.enemy;
+        if (m.sideCount >= SURE) m.side = r.enemy;
+      }
+      findMe(all, buildHero, r.covered);
+      return true;
+    }
+
+    const souls = (i) => (m.slots[i].souls.length >= SURE ? median(m.slots[i].souls) : 0);
+    const foes = () => (m.side ? m.slots.map((s, i) => ({ hero: s.hero, souls: souls(i) })).slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((e) => e.hero) : []);
+
+    function level(mine, average, now) {
+      const over = ([times, extra], slack) => mine >= average * (times - slack) && mine >= average + extra * (slack ? 0.8 : 1);
+      if (over(VERY, now === 2 ? SLACK : 0)) return 2;
+      return over(STRONG, now >= 1 ? SLACK : 0) ? 1 : 0;
+    }
+
+    /** Your souls divided by the enemy average, once most of them are known. */
+    function lead() {
+      const all = foes().map((e) => e.souls).filter(Boolean), mine = m.me === null ? 0 : souls(m.me);
+      return mine && all.length >= 4 ? mine / (all.reduce((a, b) => a + b, 0) / all.length) : null;
+    }
+
+    /** Souls of your team divided by theirs, once nearly everybody is known. */
+    function teamLead() {
+      if (!m.side) return null;
+      const all = m.slots.map((_, i) => souls(i)), part = (from) => all.slice(from, from + 6).filter(Boolean);
+      const [left, right] = [part(0), part(6)], mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+      if (left.length < 5 || right.length < 5) return null;
+      return m.side === 'left' ? mean(right) / mean(left) : mean(left) / mean(right);
+    }
+
+    /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
+    const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
+
+    /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
+    function step(r, state) {
+      const says = [];
+      if (!r) return { state, says, hero: null, foes: foes().length, purse: m.purse };
+      // Other faces: a full new team counts after two looks, a few faces (menu, practice range) only when they stay.
+      const faces = r.left.length ? isOtherTeam(r) : null;
+      if (faces) {
+        if (++m.strange < (faces >= 8 ? SURE : 6)) return { state, says, hero: null, foes: foes().length, purse: m.purse, other: true };
+        reset();
+        m.build = state.build.heroId;
+        m.carried = { owned: new Set(), enemies: [], checked: true };
+        return { state: ENGINE.newState(state.build), says: ['New match'], hero: null, foes: 0, purse: null };
+      }
+      if (r.left.length) m.strange = 0;
+      // Until both teams were seen, choose nothing: no hero, no build, no items.
+      m.full = m.full || isFull(r);
+      if (!m.full) return { state, says, hero: null, foes: 0, purse: null, other: true };
+      const visible = readPlayers(r, state.build.heroId);
+      if (r.purse != null) { m.purse = r.purse; m.purseAge = 0; m.purses.push(r.purse); if (m.purses.length > 8) m.purses.shift(); } else if (++m.purseAge > 5) m.purse = null;
+      // What was on the list before the app started watching: from earlier in this match, or from an old one.
+      if (!m.carried) m.carried = { owned: new Set(state.owned), enemies: state.enemies.map((e) => e.heroId), checked: !state.owned.length };
+
+      // A new match: the enemy team is different, or everybody is back to a small number of souls.
+      const known = foes();
+      const frame = median(r.left.concat(r.right).map((p) => p.souls).filter((s) => s > 0));
+      if (visible && frame) {
+        m.low = m.peak > 3 && frame < m.peak * 0.5 ? m.low + 1 : 0;
+        if (!m.low) m.peak = Math.max(m.peak, frame);
+      }
+      const same = known.filter((e) => state.enemies.some((x) => x.heroId === e.hero)).length;
+      const others = known.length >= 4 && state.enemies.length >= 4 && same <= 2;
+      const stale = m.build === null && frame > 0 && frame < 1.2 && state.owned.length > 0;
+      if (others || m.low >= 3 || stale) {
+        const slots = m.low >= 3 ? null : m.slots, { side, me } = m;
+        reset();
+        if (slots) { m.slots = slots; m.side = side; m.me = me; }
+        m.build = state.build.heroId;
+        m.carried = { owned: new Set(), enemies: [], checked: true };
+        state = ENGINE.newState(state.build);
+        says.push('New match');
+        if (!slots) return { state, says, hero: null, foes: 0, purse: null };
+      }
+      if (m.build !== state.build.heroId) { m.auto.clear(); m.ignored.clear(); m.fed.clear(); m.build = state.build.heroId; }
+
+      // Enemies and who is strong
+      const now = foes();
+      if (now.length) {
+        const old = new Map(state.enemies.map((e) => [e.heroId, e]));
+        const ids = now.map((e) => e.hero);
+        const keep = now.length === 6 ? [] : state.enemies.map((e) => e.heroId).filter((id) => !ids.includes(id));
+        const team = [...new Set(ids.concat(keep))].slice(0, 6);
+        const rich = m.slots.map((_, i) => souls(i)).filter((s) => s > 0);
+        const average = rich.length >= 8 ? rich.reduce((a, b) => a + b, 0) / rich.length : 0;
+        const enemies = team.map((id) => {
+          const e = old.get(id) || { heroId: id, fed: 0, lane: false };
+          if (m.fed.has(id) && m.fed.get(id) !== e.fed) m.manual.add(id); // you changed it yourself, so leave it
+          const mine = (now.find((x) => x.hero === id) || {}).souls;
+          if (m.manual.has(id) || !average || !mine) return e;
+          const fed = level(mine, average, e.fed);
+          m.fed.set(id, fed);
+          if (fed > e.fed) says.push(DATA.heroes[id].name + (fed === 2 ? ' is very fed' : ' is getting strong'));
+          return fed === e.fed ? e : { ...e, fed };
+        });
+        if (!state.enemies.length && enemies.length) says.push('Found the enemy team');
+        if (enemies.length !== state.enemies.length || enemies.some((e, i) => e !== state.enemies[i])) state = { ...state, enemies };
+      }
+
+      // Your items. While you are dead the bar can show a teammate's items, so your own portrait has to be alive.
+      const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
+      const blind = m.blind && mySlot && !mySlot.hero;
+      const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage));
+      const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
+      if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
+        const deep = new Set(state.owned.flatMap((id) => [...inside(id)]));
+        // Slots that are open now. The last ones unlock during the match.
+        const room = r.items.length + (r.free || 0);
+        m.roomCount = room === m.room ? m.roomCount + 1 : 1;
+        m.room = room;
+        if (r.free != null && !r.maybe.length && room >= 9 && room <= 12 && m.roomCount >= SURE && state.slots !== room) state = { ...state, slots: room };
+        for (const id of [...m.auto]) {
+          if (state.owned.includes(id)) continue;
+          m.auto.delete(id);
+          if (!deep.has(id)) m.ignored.add(id); // you took it off the list, so do not put it back
+        }
+        const there = r.items.filter((id) => DATA.items[id]);
+        if (!m.carried.checked && there.length && now.length >= 4) {
+          m.carried.checked = true;
+          const sameTeam = now.filter((e) => m.carried.enemies.includes(e.hero)).length >= 3;
+          const known = (id) => there.includes(id) || r.maybe.includes(id) || there.some((x) => inside(x).has(id));
+          if (!sameTeam && ![...m.carried.owned].some(known)) { // nothing matches, so the list is from an old match
+            state = { ...ENGINE.newState(state.build), enemies: state.enemies };
+            m.carried.owned.clear(); m.auto.clear();
+            says.push('New match');
+          }
+        }
+        for (const id of [...m.seen.keys()]) if (!there.includes(id) && !r.maybe.includes(id)) m.seen.delete(id);
+        there.forEach((id) => m.seen.set(id, (m.seen.get(id) || 0) + 1));
+        // Buying costs souls. Without a drop in your souls an item has to stay in view longer: an empty slot can look like one.
+        const paid = (id) => {
+          const parts = [...inside(id)].filter((c) => state.owned.includes(c)).reduce((sum, c) => sum + DATA.items[c].cost, 0);
+          const price = Math.max(DATA.items[id].cost - parts, 400) * 0.8;
+          return m.purses.some((p, i) => i && m.purses[i - 1] - p >= price);
+        };
+        const bought = there.filter((id) => m.seen.get(id) >= (m.purses.length < 2 || paid(id) ? SURE : 5) && !state.owned.includes(id) && !m.ignored.has(id))
+          .sort((a, b) => DATA.items[a].cost - DATA.items[b].cost);
+        for (const id of bought) { state = ENGINE.buy(state, id, DATA); m.auto.add(id); }
+        if (bought.length) says.push('Saw you buy ' + bought.map((id) => DATA.items[id].name).join(', '));
+        there.forEach((id) => { if (state.owned.includes(id)) m.auto.add(id); });
+
+        // Marked by you but clearly not in the bar for a while: a slip, so take it off once. Mark it again and it stays.
+        for (const id of state.owned) {
+          if (m.auto.has(id) || m.carried.owned.has(id) || m.insisted.has(id)) continue;
+          if (there.includes(id) || r.maybe.length || !there.length) { m.absent.delete(id); continue; }
+          m.absent.set(id, (m.absent.get(id) || 0) + 1);
+          if (m.absent.get(id) < 8) continue;
+          m.absent.delete(id); m.insisted.add(id);
+          state = ENGINE.undoBuy(state, id);
+          says.push(DATA.items[id].name + ' is not in your item bar, so it is off the list');
+        }
+        const carried = [...m.carried.owned].filter((id) => state.owned.includes(id));
+        for (const id of new Set([...m.auto, ...m.ignored, ...carried])) {
+          if (there.includes(id) || r.maybe.includes(id) || !there.length) { m.missing.delete(id); continue; }
+          m.missing.set(id, (m.missing.get(id) || 0) + 1);
+          // Selling gives souls back, and an upgrade uses its parts. Otherwise the icon is probably dark while it recharges.
+          const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4);
+          const usedUp = there.some((x) => inside(x).has(id));
+          if (m.missing.get(id) < (m.purses.length < 2 || back || usedUp ? GONE : 15)) continue;
+          m.missing.delete(id); m.auto.delete(id); m.ignored.delete(id); m.carried.owned.delete(id);
+          if (state.owned.includes(id)) { state = ENGINE.sell(state, id); says.push('No longer in your item bar: ' + DATA.items[id].name); }
+        }
+      }
+
+      // What killed you. One report per death; the last three deaths decide, and what you set yourself stays.
+      // A grey portrait alone is not enough: with little health the screen turns red and your portrait is also hard to read.
+      if (visible) m.down = mySlot && !mySlot.hero ? m.down + 1 : 0;
+      const dead = !!(visible && mySlot && !mySlot.hero && (r.damage || (!blind && m.down >= 3)));
+      if (alive) m.up++;
+      else if (dead && r.damage && m.up >= SURE) {
+        m.up = 0;
+        const gun = r.damage.gun / (r.damage.gun + r.damage.spirit);
+        m.deaths.push(gun);
+        if (m.deaths.length > 3) m.deaths.shift();
+        const usual = m.deaths.reduce((a, b) => a + b, 0) / m.deaths.length, problems = { ...state.problems };
+        const words = [];
+        for (const [key, share] of [['gun', usual], ['spirit', 1 - usual]]) {
+          const was = problems[key] === true;
+          if (was !== (m.hurt[key] === true)) { m.hurt[key] = null; continue; } // yours
+          if (m.hurt[key] === null) continue;
+          const now = share >= (was ? 0.5 : 0.6);
+          if (now === was) continue;
+          m.hurt[key] = now;
+          if (now) problems[key] = true; else delete problems[key];
+          words.push(key + ' damage is ' + (now ? 'now' : 'no longer') + ' marked as hurting you');
+        }
+        const main = gun >= 0.5 ? Math.round(gun * 100) + '% gun' : Math.round(100 - gun * 100) + '% spirit';
+        says.push('You died to ' + main + ' damage' + (words.length ? ', so ' + words.join(' and ') : ''));
+        m.lastDeath = main;
+        state = { ...state, problems };
+      }
+
+      // You play a hero this build is not for: ask once per match.
+      const mine = m.me === null ? null : m.slots[m.me].hero;
+      const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
+      if (hero) m.asked = hero;
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+    }
+
+    return { step, reset };
+  }
+
+  /** Writes down each look at a match. `send(command, args)` does the saving; `advise(state)` says what the app suggests. */
+  function makeLog(send, advise, clock = () => new Date()) {
+    let game = null, last = 0, pictures = 0, deadFor = 0, team = [], had = 0, unknown = 0;
+    const two = (n) => String(n).padStart(2, '0');
+    const time = (d) => [d.getHours(), d.getMinutes(), d.getSeconds()].map(two);
+    return function record(r, out, extra) {
+      if (!r || out.other || !out.foes && !out.says.includes('New match')) return;
+      const now = clock(), foes = out.state.enemies.map((e) => e.heroId), owned = out.state.owned.length;
+      // Also when you pressed New match yourself, or the enemy team is another one.
+      const others = foes.length >= 4 && team.length >= 4 && foes.filter((id) => team.includes(id)).length <= 2;
+      const emptied = had >= 3 && owned === 0;
+      had = owned;
+      if (foes.length >= 4) team = foes;
+      if (!game || others || emptied || out.says.includes('New match') || now - last > 20 * 60000) {
+        game = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()) + ' ' + time(now).join('.');
+        pictures = 0; deadFor = 0; unknown = 0;
+      }
+      last = now;
+      const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
+      const line = {
+        t: time(now).join(':'), ms: r.ms, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, shop: r.shop, purse: r.purse, damage: r.damage,
+        me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...extra
+      };
+      deadFor = out.dead ? deadFor + 1 : 0;
+      const jobs = [];
+      // Two pictures per death: the report may still be sliding in on the first.
+      if ((deadFor === 1 || deadFor === 2) && pictures < 60) { line.picture = ++pictures; jobs.push(send('log_picture', { game, number: pictures })); }
+      // Someone stays unrecognised: keep one picture of the top bar to find out why.
+      unknown = out.unknown && r.left.length ? unknown + 1 : 0;
+      if (unknown === 30) jobs.push(send('log_top', { game }));
+      jobs.push(send('log_line', { game, line: JSON.stringify(line) }));
+      return Promise.all(jobs);
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog };
+  const tauri = g.__TAURI__, app = g.DBH_APP, DATA = g.DBH_DATA;
+  if (typeof document === 'undefined' || !tauri || !app) return;
+
+  const KEY = 'dbh-watch';
+  let on = true, line = '', bad = '';
+  try { on = localStorage.getItem(KEY) !== 'no'; } catch { /* storage blocked */ }
+  const tracker = makeTracker(DATA, g.DBH_ENGINE);
+  const box = document.createElement('div'), text = document.createElement('p'), button = document.createElement('button');
+  box.className = 'watch'; button.type = 'button'; button.className = 'btn';
+  const logButton = document.createElement('button');
+  logButton.type = 'button'; logButton.className = 'btn';
+  logButton.title = 'Saves what the app saw and advised, and a picture of the damage report when you die. It stays in the "matches" folder next to the app.';
+  box.append(text, logButton, button);
+  let logging = true;
+  try { logging = localStorage.getItem('dbh-log') !== 'no'; } catch { /* storage blocked */ }
+  const record = makeLog((name, args) => tauri.core.invoke(name, args), (s) => {
+    const n = g.DBH_ENGINE.recommend(s, DATA, g.DBH_KNOWLEDGE).next;
+    return n && { item: n.itemId, kind: n.kind, sell: n.sell };
+  });
+  logButton.addEventListener('click', () => {
+    logging = !logging;
+    try { localStorage.setItem('dbh-log', logging ? 'yes' : 'no'); } catch { /* storage blocked */ }
+    show();
+  });
+  const show = () => {
+    box.classList.toggle('on', on && !bad);
+    text.textContent = bad || (on ? line || 'Waiting for Deadlock' : 'Not watching the game. You mark everything yourself.');
+    logButton.hidden = !on;
+    logButton.textContent = 'Match log: ' + (logging ? 'on' : 'off');
+    logButton.setAttribute('aria-pressed', String(logging));
+    button.textContent = on ? 'Stop watching' : 'Watch the game';
+  };
+  const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
+  const tell = () => tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); });
+  button.addEventListener('click', () => {
+    on = !on; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
+    try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
+    tell(); show();
+  });
+
+  // Alerts and the match report (js/coach.js)
+  const coach = g.DBH_COACH.makeCoach(DATA);
+  let sound = true, audio = null;
+  try { sound = localStorage.getItem('dbh-sound') !== 'no'; } catch { /* storage blocked */ }
+  const soundButton = document.createElement('button');
+  soundButton.type = 'button'; soundButton.className = 'btn';
+  soundButton.title = 'A short sound when you have enough souls for the next item.';
+  box.insertBefore(soundButton, logButton);
+  function beep() {
+    if (!sound) return;
+    try {
+      audio = audio || new AudioContext();
+      audio.resume();
+      [[660, 0], [990, .14]].forEach(([tone, at]) => {
+        const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + at;
+        o.frequency.value = tone; v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(.18, t + .02); v.gain.exponentialRampToValueAtTime(.0001, t + .22);
+        o.connect(v).connect(audio.destination); o.start(t); o.stop(t + .25);
+      });
+    } catch { /* no sound device */ }
+  }
+  const showSound = () => { soundButton.textContent = sound ? 'Sound: on' : 'Sound: off'; soundButton.setAttribute('aria-pressed', String(sound)); };
+  soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); beep(); });
+  showSound();
+
+  tauri.event.listen('watch-failed', (e) => { bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
+  tauri.event.listen('reading', (e) => {
+    if (!on || app.busy()) return;
+    const before = app.state(), out = tracker.step(e.payload, before);
+    if (out.state !== before) { if (out.says.length) app.act(out.says.join('. '), out.state); else app.quiet(out.state); }
+    app.setPurse(out.purse);
+    if (out.lead !== undefined) app.setLead(out.lead);
+    const heard = coach.step(e.payload, out, app.next());
+    app.setCoach(heard, out.souls || 0);
+    if (heard.ring) beep();
+    line = !e.payload ? 'Waiting until Deadlock is in front'
+      : out.foes ? 'Watching your match: ' + out.foes + ' of 6 enemies, ' + out.state.owned.length + ' items' + (out.purse === null ? '' : ', ' + out.purse.toLocaleString('en-US') + ' souls to spend') + (out.death ? '. Last death: ' + out.death + ' damage' : '') : 'Watching. No match on screen yet';
+    show();
+    if (logging) {
+      const saving = record(e.payload, out, { gameBuild: out.me ? inGame(out.me) : null });
+      if (saving) saving.catch((x) => { line += '. Match log could not be saved: ' + x; show(); });
+    }
+    me = out.me || null;
+    if (out.hero) loadBuild(out.hero, e.payload.items, false, inGame(out.hero));
+    else followGame(out);
+    // The app picked this build before it knew what you like to buy. If your items do not fit it, look once more.
+    const b = out.state.build, mine = out.state.owned;
+    if (picked && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
+  }).then(tell);
+
+  // Which build you last used in the game, per hero. A build you pick in this app stays for the rest of the match.
+  let last = {}, tried = null, me = null;
+  tauri.event.listen('last-builds', (e) => {
+    const before = last, first = !Object.keys(before).length;
+    last = app.gameBuilds = e.payload || {};
+    if (first || !on || app.busy()) return;
+    // You just chose a build in the game. That also tells which hero you play when your portrait is hard to read.
+    const changed = Object.keys(last).filter((code) => last[code] !== before[code]);
+    const now = changed.length === 1 && Object.values(DATA.heroes).find((x) => x.code === changed[0]);
+    if (now && (me === null || me === now.id)) { tried = last[now.code]; loadBuild(now.id, [], true, tried); }
+  });
+  const inGame = (heroId) => last[DATA.heroes[heroId].code] || null;
+  function followGame(out) {
+    const id = out.me && out.me === out.state.build.heroId && !out.state.byHand ? inGame(out.me) : null;
+    if (!id || id === out.state.build.id || id === tried) return;
+    tried = id; // once: a private build cannot be found online
+    loadBuild(out.me, [], true, id);
+  }
+
+  let picked = null; // id of a build the app chose, not you
+  function loadBuild(heroId, items, again, wanted) {
+    const name = DATA.heroes[heroId].name, from = app.state().build;
+    app.buildFor(heroId, items, again, wanted).then((build) => {
+      if (app.busy() || app.state().build !== from || build.id === from.id) return;
+      app.useBuild(build, true);
+      picked = again || build.id === wanted ? null : build.id;
+    }, () => {
+      if (again && !wanted) return;
+      if (again) { bad = 'Your build in the game is not public, so this one stays. Pick another with Change build.'; show(); setTimeout(() => { bad = ''; show(); }, 20000); return; }
+      bad = 'You play ' + name + ', but no build could be loaded. Pick one with Change build.'; show();
+      setTimeout(() => { bad = ''; show(); if (on && app.state().build === from) loadBuild(heroId, items, false, wanted); }, 20000);
+    });
+  }
+  document.body.prepend(box);
+  show();
+})(typeof window !== 'undefined' ? window : globalThis);

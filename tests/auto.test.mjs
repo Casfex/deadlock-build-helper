@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+require('../data/game-data.js'); require('../data/knowledge.js');
+const DATA = globalThis.DBH_DATA, KNOW = globalThis.DBH_KNOWLEDGE;
+const ENGINE = require('../js/engine.js'), { makeTracker } = require('../js/auto.js');
+
+const hero = (n) => Object.values(DATA.heroes).find((h) => h.name === n).id;
+const item = (n) => Object.values(DATA.items).find((i) => i.name === n).id;
+const TEAM = ['Haze', 'Grey Talon', 'Paradox', 'Pocket', 'Vindicta', 'Infernus'];
+const FOES = ['Celeste', 'Ivy', 'Yamato', 'Rat King', 'Graves', 'Seven'];
+const OTHER = ['Abrams', 'Bebop', 'Lash', 'Kelvin', 'Dynamo', 'Mirage'];
+const look = (o = {}) => {
+  const p = (n, i) => ({ hero: hero(n), souls: 8, me: i === 5 });
+  const r = { left: (o.team || TEAM).map(p), right: (o.foes || FOES).map((n) => ({ ...p(n), me: false })), enemy: 'right', items: (o.items || []).map(item), maybe: (o.maybe || []).map(item), shop: false };
+  for (const [n, s] of Object.entries(o.souls || {})) r.right[FOES.indexOf(n)].souls = s;
+  if (o.all) r.left.concat(r.right).forEach((x) => { x.souls = o.all; });
+  return r;
+};
+const start = () => ENGINE.newState(DATA.defaultBuild);
+const run = (t, s, r, n = 3) => { const says = []; let hero = null; for (let i = 0; i < n; i++) { const o = t.step(r, s); s = o.state; says.push(...o.says); hero = o.hero || hero; } return { s, says, hero }; };
+
+test('finds the enemy team without a tap', () => {
+  const { s, says } = run(makeTracker(DATA, ENGINE), start(), look());
+  assert.deepEqual(s.enemies.map((e) => e.heroId), FOES.map(hero)); assert.ok(says.includes('Found the enemy team'));
+});
+test('a rich enemy becomes strong or very fed, and the advice turns into a counter', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  assert.equal(ENGINE.recommend(s, DATA, KNOW).next.kind, 'core');
+  s = run(t, s, look({ souls: { Seven: 9.8 } })).s; assert.equal(s.enemies[5].fed, 1);
+  s = run(t, s, look({ souls: { Seven: 13 } })).s; assert.equal(s.enemies[5].fed, 2);
+  assert.equal(ENGINE.recommend(s, DATA, KNOW).next.kind, 'counter');
+  s = run(t, s, look()).s; assert.equal(s.enemies[5].fed, 0);
+});
+test('one wrong number or face changes nothing', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  s = t.step(look({ souls: { Ivy: 33 }, foes: ['Celeste', 'Abrams', 'Yamato', 'Rat King', 'Graves', 'Seven'], items: ['Extra Health'] }), s).state;
+  s = run(t, s, look()).s;
+  assert.deepEqual(s.enemies.map((e) => [e.heroId, e.fed]), FOES.map((f) => [hero(f), 0])); assert.deepEqual(s.owned, []);
+});
+test('your own choice for an enemy is kept', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  s = { ...s, enemies: s.enemies.map((e, i) => (i === 1 ? { ...e, fed: 2 } : e)) };
+  assert.equal(run(t, s, look(), 6).s.enemies[1].fed, 2);
+});
+test('items are added, upgraded and sold by itself', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Extra Spirit', 'Headshot Booster'] }));
+  assert.deepEqual(new Set(s.owned), new Set([item('Extra Spirit'), item('Headshot Booster')]));
+  s = run(t, s, look({ items: ['Improved Spirit', 'Headshot Booster'] }), 8).s;
+  assert.deepEqual(new Set(s.owned), new Set([item('Improved Spirit'), item('Headshot Booster')])); assert.deepEqual(s.sold, []);
+  s = run(t, s, look({ items: ['Improved Spirit'], maybe: ['Headshot Booster'] }), 8).s; assert.equal(s.owned.length, 2);
+  s = run(t, s, look({ items: ['Improved Spirit'] }), 5).s; assert.deepEqual(s.sold, [item('Headshot Booster')]);
+});
+test('an item you take off the list stays off, and F8 is not counted twice', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Headshot Booster'] }));
+  s = run(t, ENGINE.undoBuy(s, item('Headshot Booster')), look({ items: ['Headshot Booster'] }), 5).s; assert.deepEqual(s.owned, []);
+  const u = makeTracker(DATA, ENGINE); s = ENGINE.buy(start(), item('Extra Spirit'), DATA);
+  assert.deepEqual(run(u, s, look({ items: ['Extra Spirit'] }), 5).s.owned, [item('Extra Spirit')]);
+});
+test('a teammate\'s items are ignored while you are dead', () => {
+  const t = makeTracker(DATA, ENGINE); const { s } = run(t, start(), look());
+  const r = look({ items: ['Extra Health'] }); r.left[5].hero = null;
+  assert.deepEqual(run(t, s, r, 5).s.owned, []);
+});
+test('a new match clears the old one', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Extra Spirit'] }));
+  const a = run(t, s, look({ foes: OTHER, all: 0.8 }), 6); assert.deepEqual(a.s.owned, []); assert.deepEqual(a.s.enemies.map((e) => e.heroId), OTHER.map(hero));
+  const b = run(makeTracker(DATA, ENGINE), s, look({ foes: OTHER }), 4); assert.deepEqual(b.s.owned, []); // app restarted in between
+  const c = run(t, run(t, a.s, look({ foes: OTHER })).s, look({ foes: OTHER, all: 0.8 }), 8); assert.equal(c.says.filter((x) => x === 'New match').length, 1);
+});
+test('asks once for a build when you play another hero, and leaves items alone until then', () => {
+  const t = makeTracker(DATA, ENGINE), r = look({ team: ['Haze', 'Grey Talon', 'Paradox', 'Pocket', 'Vindicta', 'Holliday'], items: ['Extra Health'] });
+  const a = run(t, start(), r, 4); assert.equal(a.hero, hero('Holliday')); assert.deepEqual(a.s.owned, []);
+  assert.equal(run(t, a.s, r, 4).hero, null);
+  const s = { ...ENGINE.newState({ ...DATA.defaultBuild, heroId: hero('Holliday') }), enemies: a.s.enemies };
+  assert.deepEqual(run(t, s, r, 3).s.owned, [item('Extra Health')]);
+});
+test('no game in front changes nothing', () => {
+  const s = start(); assert.equal(makeTracker(DATA, ENGINE).step(null, s).state, s);
+});
+test('picks a readable build that fits what you buy', () => {
+  const { pickBuild } = require('../js/app.js');
+  const b = (name, ...items) => ({ name, sections: [{ name: 'Core', items: items.map(item) }] });
+  const list = [b('Лучший', 'Titanic Magazine', 'Headshot Booster'), b('Spirit', 'Improved Spirit'), b('Gun 🔥', 'Titanic Magazine', 'Headshot Booster')];
+  assert.equal(pickBuild(list, [], DATA).name, 'Spirit');
+  assert.equal(pickBuild(list, [item('Titanic Magazine'), item('Headshot Booster')], DATA).name, 'Gun 🔥');
+  assert.equal(pickBuild(list.slice(0, 1), [], DATA).name, 'Лучший'); assert.equal(pickBuild([], [], DATA), null);
+});
+test('started mid-game: takes over everything in the item bar', () => {
+  const { s } = run(makeTracker(DATA, ENGINE), start(), look({ items: ['Improved Spirit', 'Headshot Booster', 'Battle Vest'] }));
+  assert.equal(s.owned.length, 3); assert.equal(s.enemies.length, 6);
+});
+test('restarted mid-game: finds what you sold and bought while it was closed', () => {
+  let { s } = run(makeTracker(DATA, ENGINE), start(), look({ items: ['Extra Spirit', 'Headshot Booster', 'Battle Vest'] }));
+  s = run(makeTracker(DATA, ENGINE), s, look({ items: ['Improved Spirit', 'Battle Vest', 'Titanic Magazine'] }), 8).s;
+  assert.deepEqual(new Set(s.owned), new Set(['Improved Spirit', 'Battle Vest', 'Titanic Magazine'].map(item)));
+  assert.deepEqual(s.sold, [item('Headshot Booster')]);
+});
+test('restarted mid-game: an unclear item is not called sold', () => {
+  let { s } = run(makeTracker(DATA, ENGINE), start(), look({ items: ['Headshot Booster', 'Battle Vest'] }));
+  s = run(makeTracker(DATA, ENGINE), s, look({ items: ['Battle Vest'], maybe: ['Headshot Booster'] }), 8).s;
+  assert.equal(s.owned.length, 2); assert.deepEqual(s.sold, []);
+});
+test('items left from an old match without enemies are cleared, not called sold', () => {
+  const old = ENGINE.buy(ENGINE.buy(start(), item('Extra Health'), DATA), item('Mystic Burst'), DATA);
+  const { s, says } = run(makeTracker(DATA, ENGINE), old, look({ items: ['Battle Vest', 'Titanic Magazine'] }), 8);
+  assert.deepEqual(new Set(s.owned), new Set(['Battle Vest', 'Titanic Magazine'].map(item)));
+  assert.deepEqual(s.sold, []); assert.equal(s.enemies.length, 6); assert.ok(says.includes('New match'));
+});
+test('a slip comes off the list once; mark it again and it stays', () => {
+  const t = makeTracker(DATA, ENGINE), r = look({ items: ['Battle Vest'] }); let { s } = run(t, start(), r);
+  s = ENGINE.buy(s, item('Extra Health'), DATA);
+  assert.ok(run(t, s, r, 5).s.owned.includes(item('Extra Health')));
+  const a = run(t, s, r, 8); assert.ok(!a.s.owned.includes(item('Extra Health'))); assert.deepEqual(a.s.sold, []);
+  assert.ok(run(t, ENGINE.buy(a.s, item('Extra Health'), DATA), r, 15).s.owned.includes(item('Extra Health')));
+});
+test('watching a teammate while dead does not change your hero, build or items', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Battle Vest'] }));
+  const dead = look({ items: ['Extra Health', 'Mystic Burst'] }); dead.left[5] = { hero: null, souls: 8, me: false }; dead.left[1].me = true;
+  const a = run(t, s, dead, 20); assert.equal(a.hero, null); assert.deepEqual(a.s.owned, [item('Battle Vest')]); assert.equal(a.s.build.heroId, s.build.heroId);
+  // The app was started while you were dead: your build's hero is on your team, so that is you.
+  assert.equal(run(makeTracker(DATA, ENGINE), s, dead, 20).hero, null);
+});
+test('a teammate with your old build\'s hero does not stop the app from finding you', () => {
+  const r = look(); r.left[5].me = false; r.left[1].me = true;
+  assert.equal(run(makeTracker(DATA, ENGINE), start(), r, 8).hero, hero('Grey Talon'));
+});
+test('knows how many slots are open and how many souls you can spend', () => {
+  const t = makeTracker(DATA, ENGINE), names = ['Extra Health', 'Mystic Burst', 'Battle Vest', 'Titanic Magazine', 'Headshot Booster', 'Swift Striker', 'Recharging Rush', 'Restorative Shot', 'Rapid Rounds'];
+  const o = { ...look({ items: names }), free: 0, purse: 6500 };
+  let { s } = run(t, start(), o, 8); assert.equal(s.slots, 9); assert.equal(t.step(o, s).purse, 6500);
+  const r = ENGINE.recommend(s, DATA, KNOW); assert.equal(r.slots.max, 9); assert.ok(r.slots.sell || r.next.pay < DATA.items[r.next.itemId].cost);
+  for (let i = 0; i < 7; i++) t.step({ ...o, purse: null }, s); assert.equal(t.step({ ...o, purse: null }, s).purse, null);
+});
+test('late game with a finished core: upgrades what you own first, then swaps your cheapest item', () => {
+  const sec = (name, role, phase, ...n) => ({ name, note: '', role, phase, max: null, min: 0, ordered: false, items: n.map(item) });
+  const core = ['Swift Striker', 'Battle Vest', 'Recharging Rush', 'Titanic Magazine', 'Rapid Recharge', 'Sharpshooter', 'Spellslinger', 'Armor Piercer', 'Lucky Shot', 'Quicksilver Reload', 'Vampiric Burst', 'Headshot Booster'];
+  const build = { id: 1, name: 'x', heroId: hero('Holliday'), source: 'online', sections: [sec('Core', 'core', 'mid', ...core), sec('Gun Options', 'situational', 'late', 'Ricochet', 'Frenzy', 'Crippling Headshot'), sec('Green', 'situational', 'late', 'Spellbreaker')] };
+  const s = { ...ENGINE.newState(build), owned: core.map(item) }, r = ENGINE.recommend(s, DATA, KNOW);
+  assert.ok(r.next.upgrade); assert.ok(r.next.reason.length <= 110);
+  const uses = DATA.items[r.next.itemId].components.some((c) => s.owned.includes(c));
+  if (!uses) assert.ok(DATA.items[r.slots.sell].cost < DATA.items[r.next.itemId].cost);
+  let x = s; for (let i = 0; i < 30; i++) { const q = ENGINE.recommend(x, DATA, KNOW); if (!q.next) break; if (q.slots.sell) x = ENGINE.sell(x, q.slots.sell); x = ENGINE.buy(x, q.next.itemId, DATA); assert.ok(x.owned.length <= 12); assert.ok(i < 25, 'ends'); }
+});
+
+const dead = (gun, spirit) => { const r = look(); r.left[5] = { hero: null, souls: 8, me: false }; r.damage = { gun, spirit }; return r; };
+test('what kills you is marked by itself, once per death, and changes with your last deaths', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  let o = run(t, s, dead(300, 100), 6); s = o.s;
+  assert.deepEqual(s.problems, { gun: true }); assert.equal(o.says.filter((x) => x.startsWith('You died to 75% gun')).length, 1);
+  s = run(t, s, look()).s; s = run(t, s, dead(0, 300)).s; assert.deepEqual(s.problems, { spirit: true });
+  s = run(t, s, look()).s; s = run(t, s, dead(150, 150)).s; assert.deepEqual(s.problems, { spirit: true });
+});
+test('an even mix marks nothing, and your own choice about damage stays', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  s = run(t, s, dead(100, 100)).s; assert.deepEqual(s.problems, {});
+  s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; s = run(t, s, look()).s; assert.deepEqual(s.problems, { gun: true });
+  s = run(t, { ...s, problems: {} }, dead(400, 0)).s; s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; assert.deepEqual(s.problems, {});
+});
+test('a report seen while you are alive does not count', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look(); r.damage = { gun: 300, spirit: 0 };
+  assert.deepEqual(run(t, s, r).s.problems, {});
+});
+test('the match log writes each look, starts over with a new match, and takes two pictures per death', () => {
+  const { makeLog } = require('../js/auto.js'), sent = []; let now = new Date(2026, 11, 22, 23, 5, 7);
+  const rec = makeLog((c, a) => { sent.push([c, a]); return Promise.resolve(); }, () => ({ item: 1 }), () => (now = new Date(+now + 4000)));
+  const t = makeTracker(DATA, ENGINE); let s = start();
+  const go = (r, n = 3) => { for (let i = 0; i < n; i++) { const o = t.step(r, s); s = o.state; rec(r, o, { gameBuild: 5 }); } };
+  rec(null, t.step(null, s)); assert.equal(sent.length, 0);
+  go(look({ all: 20 }), 5); const first = sent[0][1].game; assert.match(first, /^2026-12-22 23\.05\.\d\d$/);
+  go(dead(300, 100), 5); assert.equal(sent.filter((x) => x[0] === 'log_picture').length, 2);
+  const lines = sent.filter((x) => x[0] === 'log_line').map((x) => JSON.parse(x[1].line));
+  assert.ok(lines.some((l) => l.dead && l.damage.gun === 300 && l.picture === 1 && l.gameBuild === 5 && l.advice.item === 1));
+  go(look({ all: 1 }), 6); assert.notEqual(sent.at(-1)[1].game, first);
+});
+
+test('an item that shows up without costing souls needs longer, one you paid for does not', () => {
+  const t = makeTracker(DATA, ENGINE), at = (purse, ...items) => ({ ...look({ items }), purse }); let { s } = run(t, start(), at(700), 3);
+  s = run(t, s, at(770, 'Titanic Magazine'), 3).s; s = run(t, s, at(900), 3).s; assert.deepEqual(s.owned, []);
+  s = run(t, s, at(100, 'Headshot Booster'), 2).s; assert.deepEqual(s.owned, [item('Headshot Booster')]);
+  s = run(t, s, at(110, 'Headshot Booster', 'Extra Health'), 6).s; assert.equal(s.owned.length, 2);
+});
+test('the menu after a match changes nothing, a full new team is a new match', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ all: 30 }), 4);
+  const menu = look({ all: 0.7, team: ['Haze', 'Haze', 'Holliday', 'Vindicta', 'Lash', 'Bebop'] }); menu.right.forEach((p, i) => { p.hero = i ? null : hero('Abrams'); });
+  const o = run(t, s, menu, 5); assert.equal(o.s, s); assert.deepEqual(o.says, []);
+  const n = run(t, s, look({ all: 1, team: OTHER, foes: TEAM }), 6); assert.ok(n.says.includes('New match')); assert.deepEqual(n.s.enemies.map((e) => e.heroId), TEAM.map(hero));
+});
+test('a portrait that is hard to read for a moment is not a death', () => {
+  const t = makeTracker(DATA, ENGINE); const { s } = run(t, start(), look()); const r = look(); r.left[5] = { hero: null, souls: 8, me: false };
+  assert.deepEqual([1, 2, 3].map(() => t.step(r, s).dead), [false, false, true]); assert.equal(t.step(dead(100, 50), s).dead, true);
+});
+test('one unknown teammate does not stop the app from finding you', () => {
+  const r = look(); r.left[2].hero = null; assert.equal(run(makeTracker(DATA, ENGINE), start(), r, 3).hero, null);
+  const b = start(); assert.equal(run(makeTracker(DATA, ENGINE), { ...b, build: { ...b.build, heroId: hero('Lash') } }, r, 27).hero, hero('Infernus'));
+});
+
+test('finds you when your own portrait hides the mark', () => {
+  const none = look(); none.left[5].me = false; const other = { ...start() }; other.build = { ...other.build, heroId: hero('Lash') };
+  assert.equal(run(makeTracker(DATA, ENGINE), other, { ...none, covered: [hero('Infernus')] }, 16).hero, hero('Infernus'));
+  assert.equal(run(makeTracker(DATA, ENGINE), other, none, 30).hero, null);
+  // Nobody knows the portrait, but the hero of your build is missing from the others.
+  const r = look({ items: ['Extra Health'] }); r.left[5] = { hero: null, souls: 8, me: false };
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, other, r, 20); assert.deepEqual(s.owned, [item('Extra Health')]);
+  assert.ok(run(t, s, { ...r, damage: { gun: 300, spirit: 10 } }, 1).says[0].startsWith('You died to 97% gun'));
+});
+test('an item that is dark while it recharges stays, a sold one goes', () => {
+  const at = (purse, ...items) => ({ ...look({ items }), purse }), t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(5000), 3);
+  s = run(t, s, at(1000, 'Slowing Hex'), 3).s; assert.equal(s.owned.length, 1); s = run(t, s, at(1100, 'Extra Health'), 10).s; assert.ok(s.owned.includes(item('Slowing Hex')));
+  s = run(t, s, at(2700, 'Extra Health'), 3).s; assert.ok(!s.owned.includes(item('Slowing Hex')));
+});
+test('the practice range chooses no hero and marks no items', () => {
+  const t = makeTracker(DATA, ENGINE), r = look({ items: ['Extra Spirit'] });
+  r.left.concat(r.right).forEach((p, i) => { if (i % 2) p.souls = null; if (i > 6) p.hero = i % 2 ? null : hero('Haze'); });
+  const { s, hero: asked } = run(t, start(), r, 30);
+  assert.equal(asked, null); assert.deepEqual(s.owned, []); assert.deepEqual(s.enemies, []);
+  assert.equal(run(t, s, look()).s.enemies.length, 6); // and then a real match starts
+});
+test('a build for the hero of a teammate does not make you that teammate', () => {
+  const t = makeTracker(DATA, ENGINE), s = { ...start(), build: { ...DATA.defaultBuild, heroId: hero('Haze') } }, r = look(), seen = new Set(); // Infernus has the mark
+  let now = s; for (let i = 0; i < 8; i++) { const o = t.step(r, now); now = o.state; if (o.me) seen.add(o.me); }
+  assert.deepEqual([...seen], [hero('Infernus')]);
+});

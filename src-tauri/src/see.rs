@@ -1,0 +1,544 @@
+//! Recognises heroes, souls and items in a picture of the game. Pure code: no screen access, no game access.
+//! All positions are for a 2560x1440 picture; other sizes are scaled to it first.
+use crate::pak::{Pak, Picture};
+use ab_glyph::{Font, FontRef};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub const TOP: (f32, f32) = (1720.0, 176.0); // strip in the middle of the top edge
+pub const BAR: (f32, f32) = (528.0, 340.0); // bottom left corner
+const LEFT: f32 = 80.0; // centre of the first portrait of each team inside the top strip
+const RIGHT: f32 = 1054.6;
+const STEP: f32 = 117.0;
+const CARD: usize = 46; // half size
+const ITEM: usize = 36;
+
+/// Colour picture, values 0-255.
+pub struct Img { pub w: usize, pub h: usize, pub px: Vec<[f32; 3]> }
+
+impl Img {
+    pub fn at(&self, x: usize, y: usize) -> [f32; 3] { self.px[y * self.w + x] }
+    pub fn from_rgb(w: usize, h: usize, bytes: &[u8], stride: usize) -> Img {
+        Img { w, h, px: bytes.chunks_exact(stride).map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect() }
+    }
+    /// Resizes by averaging the area each new pixel covers.
+    pub fn resized(&self, w: usize, h: usize) -> Img {
+        if (w, h) == (self.w, self.h) { return Img { w, h, px: self.px.clone() }; }
+        let rgba: Vec<[f32; 4]> = self.px.iter().map(|p| [p[0], p[1], p[2], 255.0]).collect();
+        Img { w, h, px: shrink(&rgba, self.w, self.h, w, h).iter().map(|p| [p[0], p[1], p[2]]).collect() }
+    }
+}
+
+fn shrink(px: &[[f32; 4]], sw: usize, sh: usize, w: usize, h: usize) -> Vec<[f32; 4]> {
+    let spans = |from: usize, to: usize| -> Vec<Vec<(usize, f32)>> {
+        let k = from as f32 / to as f32;
+        (0..to).map(|i| {
+            let (a, b) = if k >= 1.0 { (i as f32 * k, (i + 1) as f32 * k) } else { let c = (i as f32 + 0.5) * k; (c - 0.5, c + 0.5) };
+            let mut v: Vec<(usize, f32)> = (a.floor() as i32..b.ceil() as i32)
+                .map(|p| (p.clamp(0, from as i32 - 1) as usize, (b.min(p as f32 + 1.0) - a.max(p as f32)).max(0.0))).collect();
+            let sum: f32 = v.iter().map(|e| e.1).sum();
+            v.iter_mut().for_each(|e| e.1 /= sum);
+            v
+        }).collect()
+    };
+    let (xs, ys) = (spans(sw, w), spans(sh, h));
+    let mut rows = vec![[0f32; 4]; w * sh];
+    for y in 0..sh { for (x, span) in xs.iter().enumerate() { for (from, k) in span { for c in 0..4 { rows[y * w + x][c] += px[y * sw + from][c] * k; } } } }
+    let mut out = vec![[0f32; 4]; w * h];
+    for (y, span) in ys.iter().enumerate() { for (from, k) in span { for x in 0..w { for c in 0..4 { out[y * w + x][c] += rows[from * w + x][c] * k; } } } }
+    out
+}
+
+struct Template { id: u64, h: usize, points: Vec<(usize, usize, [f32; 3])> }
+
+impl Template {
+    fn new(id: u64, pic: &Picture, w: usize, use_point: impl Fn(usize, usize) -> bool) -> Template {
+        let h = (w * pic.h + pic.w / 2) / pic.w;
+        let rgba: Vec<[f32; 4]> = pic.px.chunks_exact(4).map(|p| [p[0] as f32, p[1] as f32, p[2] as f32, p[3] as f32]).collect();
+        let points = shrink(&rgba, pic.w, pic.h, w, h).iter().enumerate()
+            .map(|(i, p)| (i % w, i / w, *p)).filter(|(x, y, p)| p[3] > 200.0 && use_point(*x, *y))
+            .map(|(x, y, p)| (x, y, [p[0], p[1], p[2]])).collect();
+        Template { id, h, points }
+    }
+
+    /// Likeness from -1 to 1. Brightness and contrast do not matter, shapes and colours do.
+    fn score(&self, im: &Img, x0: i32, y0: i32, bottom: usize) -> f32 {
+        let (mut n, mut a1, mut b1) = (0f32, [0f32; 3], [0f32; 3]);
+        let (mut aa, mut bb, mut ab) = (0f32, 0f32, 0f32);
+        for (x, y, b) in &self.points {
+            let (px, py) = (x0 + *x as i32, y0 + *y as i32);
+            if px < 0 || py < 0 || px as usize >= im.w || py as usize >= bottom.min(im.h) { continue; }
+            let a = im.at(px as usize, py as usize);
+            n += 1.0;
+            for c in 0..3 { a1[c] += a[c]; b1[c] += b[c]; aa += a[c] * a[c]; bb += b[c] * b[c]; ab += a[c] * b[c]; }
+        }
+        if n < 500.0 { return -1.0; }
+        for c in 0..3 { aa -= a1[c] * a1[c] / n; bb -= b1[c] * b1[c] / n; ab -= a1[c] * b1[c] / n; }
+        if aa < n * 20.0 { return -1.0; } // nearly even picture
+        ab / (aa * bb + 1.0).sqrt()
+    }
+}
+
+/// Scores all templates near one place: quickly for all of them, then precisely for the promising ones.
+fn compare(all: &[Template], im: &Img, x: f32, y: f32, bottom: usize) -> Vec<(u64, f32)> {
+    let (x, y) = (x.round() as i32, y.round() as i32);
+    let near = |t: &Template, r: i32, step: usize| (-r..=r).step_by(step)
+        .flat_map(|dy| (-r..=r).step_by(step).map(move |dx| (dx, dy)))
+        .map(|(dx, dy)| t.score(im, x + dx, y + dy, bottom.min(y.max(0) as usize + t.h))).fold(-1.0, f32::max);
+    let mut rough: Vec<(usize, f32)> = all.iter().enumerate().map(|(i, t)| (i, t.score(im, x, y, bottom))).collect();
+    rough.sort_by(|a, b| b.1.total_cmp(&a.1));
+    rough.iter().enumerate().map(|(n, (i, s))| (all[*i].id, if n < 24 { near(&all[*i], 2, 1) } else { *s })).collect()
+}
+
+/// Best id with its score and the score of the best other id.
+fn winner(scores: impl Iterator<Item = (u64, f32)>) -> (u64, f32, f32) {
+    let mut top = (0, -1f32, -1f32);
+    for (id, s) in scores {
+        if id == top.0 { top.1 = top.1.max(s); }
+        else if s > top.1 { top = (id, s, top.1); }
+        else if s > top.2 { top.2 = s; }
+    }
+    top
+}
+
+#[derive(Deserialize)]
+pub struct Named { pub id: u64, pub file: String }
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Player { pub hero: Option<u64>, pub souls: Option<f32>, pub me: bool }
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Reading {
+    /// Six per side, left to right as on screen. Empty when the top bar is not visible.
+    pub left: Vec<Player>, pub right: Vec<Player>,
+    /// Side with the red health bars, when that is clear.
+    pub enemy: Option<&'static str>,
+    pub items: Vec<u64>,
+    /// Items that may be there but are not certain, for example while on cooldown.
+    pub maybe: Vec<u64>,
+    pub shop: bool,
+    /// Empty slots that are not locked.
+    pub free: usize,
+    /// Souls you can spend.
+    pub purse: Option<u32>,
+    /// What hit you, from the report the game shows while you are dead.
+    pub damage: Option<crate::report::Damage>,
+    /// How long copying the screen and the whole look took, in milliseconds.
+    pub ms: (u32, u32),
+    /// Heroes whose portrait has a solid background (some skin mods), which hides the mark around your own portrait.
+    pub covered: Vec<u64>,
+}
+
+impl Reading {
+    /// Someone in your team has a grey portrait: maybe you, so the damage report may be on screen.
+    pub fn someone_down(&self) -> bool {
+        let team = match self.enemy { Some("right") => &self.left, Some(_) => &self.right, None => return false };
+        team.iter().any(|p| p.hero.is_none())
+    }
+}
+
+pub struct Eyes { cards: Vec<Template>, items: Vec<Template>, numbers: Vec<(f32, Vec<f32>)>, digits: Vec<Vec<f32>>, covered: Vec<u64> }
+
+const NUM_W: usize = 36;
+const NUM_H: usize = 24;
+const NUM_SIZE: f32 = 19.0;
+const K_SIZE: f32 = 14.0;
+
+impl Eyes {
+    /// `citadel` is the game's `game/citadel` folder.
+    pub fn open(citadel: &Path, heroes: &[Named], items: &[Named]) -> Result<Eyes, String> {
+        let keep = |n: &str| n.ends_with(".vtex_c") && (n.starts_with("panorama/images/heroes/") && n.contains("_card") || n.starts_with("panorama/images/items/"));
+        let mut paks = vec![Pak::open(&citadel.join("pak01_dir.vpk"), keep).ok_or("Deadlock's picture file could not be read")?];
+        for folder in mod_folders(citadel) {
+            let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "vpk")).collect();
+            files.sort();
+            paks.extend(files.iter().filter_map(|p| Pak::open(p, keep)));
+        }
+        let (mut cards, mut icons, mut covered) = (Vec::new(), Vec::new(), Vec::new());
+        for pak in &paks {
+            for h in heroes {
+                for kind in ["card", "card_critical", "card_gloat"] {
+                    if let Some(p) = pak.picture(&format!("panorama/images/heroes/{}_{kind}_psd.vtex_c", h.file)) {
+                        cards.push(Template::new(h.id, &p, CARD, |_, _| true));
+                        if kind == "card" && is_solid(&p) && !covered.contains(&h.id) { covered.push(h.id); }
+                    }
+                }
+            }
+            for i in items {
+                let found = ["psd", "png"].iter().find_map(|x| pak.picture(&format!("panorama/images/items/{}_{x}.vtex_c", i.file)));
+                // The top right corner is covered by the tier badge.
+                if let Some(p) = found { icons.push(Template::new(i.id, &p, ITEM, |x, y| x < 17 || y + 17 > x + 1 && y > 16)); }
+            }
+        }
+        if cards.is_empty() || icons.is_empty() { return Err("Deadlock's hero and item pictures were not found".into()); }
+        let font = std::fs::read(citadel.join("panorama/fonts/valveoracle-semibold.ttf")).map_err(|_| "Deadlock's number font was not found")?;
+        let unreadable = "Deadlock's number font could not be read";
+        let pen = Pen { outline: FontRef::try_from_slice(&font).map_err(|_| unreadable)?, shape: rustybuzz::Face::from_slice(&font, 0).ok_or(unreadable)? };
+        let mut numbers: Vec<_> = (0..100).map(|n| (n as f32 / 10.0, pen.draw(&format!("{}.{}", n / 10, n % 10), true))).collect();
+        numbers.extend((10..100).map(|n| (n as f32, pen.draw(&n.to_string(), true))));
+        numbers.extend((100..1000).map(|n| (n as f32 / 1000.0, pen.draw(&n.to_string(), false))));
+        let digits = (0..10).map(|d| pen.digit(char::from(b'0' + d))).collect();
+        Ok(Eyes { cards, items: icons, numbers, digits, covered })
+    }
+
+    #[cfg(test)]
+    pub fn counts(&self) -> (usize, usize) { (self.cards.len(), self.items.len()) }
+
+    /// `top` and `bar` can have any size; they show the areas TOP and BAR.
+    pub fn look(&self, top: &Img, bar: &Img) -> Reading {
+        let mut r = Reading { covered: self.covered.clone(), ..Default::default() };
+        let full = top.resized(TOP.0 as usize, TOP.1 as usize);
+        let half = full.resized(full.w / 2, full.h / 2);
+        let side = |start: f32| -> Vec<Player> { (0..6).map(|i| self.player(&full, &half, start + STEP * i as f32)).collect() };
+        let (left, right) = (side(LEFT), side(RIGHT));
+        // Fewer than four known portraits means the bar is hidden, for example by the shop.
+        if left.iter().chain(&right).filter(|p| p.hero.is_some()).count() >= 4 {
+            let red = |start: f32| -> usize { (0..6).map(|i| red_bar(&full, start + STEP * i as f32)).sum() };
+            let (l, r_) = (red(LEFT), red(RIGHT));
+            r.enemy = if r_ > 150 && r_ > l * 4 { Some("right") } else if l > 150 && l > r_ * 4 { Some("left") } else { None };
+            (r.left, r.right) = (left, right);
+        }
+        let full_bar = bar.resized(BAR.0 as usize, BAR.1 as usize);
+        r.purse = self.purse(&full_bar);
+        let half = full_bar.resized(full_bar.w / 2, full_bar.h / 2);
+        // The bar sits a little higher while the shop is open.
+        let (normal, open) = (self.item_bar(&half, 80.5), self.item_bar(&half, 54.0));
+        r.shop = open.0 > normal.0;
+        (_, r.items, r.maybe, r.free) = if r.shop { open } else { normal };
+        r
+    }
+
+    fn player(&self, full: &Img, half: &Img, cx: f32) -> Player {
+        let (id, best, next) = winner(compare(&self.cards, half, cx / 2.0 - CARD as f32 / 2.0, 0.5, 63).into_iter());
+        Player { hero: (best >= 0.55 && best - next >= 0.12).then_some(id), souls: self.souls(full, cx), me: is_me(full, cx) }
+    }
+
+    fn souls(&self, im: &Img, cx: f32) -> Option<f32> {
+        let mut top = (0f32, 0f32);
+        for dy in -2..=2i32 {
+            for dx in -3..=3i32 {
+                let (x0, y0) = ((cx - NUM_W as f32 / 2.0).round() as i32 + dx, 130 + dy);
+                if x0 < 0 || x0 as usize + NUM_W > im.w { continue; }
+                let mut win: Vec<f32> = (0..NUM_W * NUM_H).map(|i| {
+                    let p = im.at(x0 as usize + i % NUM_W, y0 as usize + i / NUM_W);
+                    p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11
+                }).collect();
+                if !normalise(&mut win) { continue; }
+                for (value, t) in &self.numbers {
+                    // Light text on blue and dark text on orange both count.
+                    let s = win.iter().zip(t).map(|(a, b)| a * b).sum::<f32>().abs();
+                    if s > top.1 { top = (*value, s); }
+                }
+            }
+        }
+        (top.1 >= 0.7).then_some(top.0)
+    }
+
+    fn item_bar(&self, half: &Img, y: f32) -> (f32, Vec<u64>, Vec<u64>, usize) {
+        let (mut sum, mut sure, mut maybe, mut free) = (0.0, Vec::new(), Vec::new(), 0);
+        for slot in 0..12 {
+            let (x, y) = (17.0 + 41.0 * (slot % 6) as f32, y + 41.0 * (slot / 6) as f32);
+            let contrast = contrast(half, x as usize + 3, y as usize + 3, ITEM - 6);
+            let locked = is_locked(half, x as usize, y as usize);
+            if !locked && contrast < 12.0 { free += 1; continue; } // an empty slot only shows a faint piece of the world behind it
+            let scores = compare(&self.items, half, x, y, usize::MAX);
+            let (id, best, next) = winner(scores.iter().copied());
+            if locked && best < 0.5 { continue; } // Metal Skin looks like a padlock, so only skip it when no item fits
+            #[cfg(test)]
+            if best > 0.3 { println!("      slot {slot}: {} {best:.2} next {next:.2} contrast {contrast:.0}", tests::label(id)); }
+            if best >= 0.66 && best - next >= 0.1 { sum += best; if !sure.contains(&id) { sure.push(id); } }
+            else { maybe.extend(scores.iter().filter(|s| s.1 > 0.35).map(|s| s.0)); }
+        }
+        maybe.sort(); maybe.dedup();
+        (sum, sure, maybe, free)
+    }
+
+    /// The big light green number above the item bar.
+    fn purse(&self, im: &Img) -> Option<u32> {
+        let (x0, x1, y1) = (100usize, 360usize, 130usize);
+        let ink = |x: usize, y: usize| { let p = im.at(x, y); (p[0] - 152.0).abs() < 60.0 && p[1] > 195.0 && (p[2] - 213.0).abs() < 55.0 && p[1] - p[0] > 45.0 };
+        let mut seen = vec![false; im.w * y1];
+        let mut shapes: Vec<(usize, usize, usize, usize, Vec<(usize, usize)>)> = Vec::new();
+        for y in 0..y1 { for x in x0..x1 {
+            if seen[y * im.w + x] || !ink(x, y) { continue; }
+            seen[y * im.w + x] = true;
+            let (mut todo, mut all) = (vec![(x, y)], Vec::new());
+            while let Some((px, py)) = todo.pop() {
+                all.push((px, py));
+                for (nx, ny) in [(px + 1, py), (px - 1, py), (px, py + 1), (px, py.wrapping_sub(1))] {
+                    if nx >= x0 && nx < x1 && ny < y1 && !seen[ny * im.w + nx] && ink(nx, ny) { seen[ny * im.w + nx] = true; todo.push((nx, ny)); }
+                }
+            }
+            let (l, r) = (all.iter().map(|p| p.0).min()?, all.iter().map(|p| p.0).max()?);
+            let (t, b) = (all.iter().map(|p| p.1).min()?, all.iter().map(|p| p.1).max()?);
+            if (22..=36).contains(&(b - t)) && r - l <= 32 && all.len() > 60 { shapes.push((l, r, t, b, all)); }
+        } }
+        shapes.sort_by_key(|s| s.0);
+        if shapes.is_empty() || shapes.len() > 6 { return None; }
+        if shapes.windows(2).any(|w| w[1].0 - w[0].1 > 16 || w[1].3.abs_diff(w[0].3) > 8) { return None; } // not one number
+        let mut value = 0;
+        for (l, r, t, b, all) in &shapes {
+            let mut v = to_box(all.iter().map(|(x, y)| (*x as f32 - *l as f32, *y as f32 - *t as f32, 1.0)), (r - l + 1) as f32, (b - t + 1) as f32);
+            if !normalise(&mut v) { return None; }
+            let mut scores: Vec<(f32, u32)> = self.digits.iter().enumerate().map(|(d, t)| (v.iter().zip(t).map(|(a, b)| a * b).sum(), d as u32)).collect();
+            scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+            #[cfg(test)]
+            println!("      digit {} {:.2} next {} {:.2}", scores[0].1, scores[0].0, scores[1].1, scores[1].0);
+            if scores[0].0 < 0.7 || scores[0].0 - scores[1].0 < 0.08 { return None; }
+            value = value * 10 + scores[0].1;
+        }
+        Some(value)
+    }
+}
+
+const DIGIT: (usize, usize) = (17, 20);
+
+/// Scales a shape to a fixed box and keeps its width as a hint, because a 1 is narrow.
+fn to_box(points: impl Iterator<Item = (f32, f32, f32)>, w: f32, h: f32) -> Vec<f32> {
+    let (sw, sh) = (w.ceil() as usize, h.ceil() as usize);
+    let mut shape = vec![[0f32; 4]; sw * sh];
+    for (x, y, v) in points { shape[(y as usize).min(sh - 1) * sw + (x as usize).min(sw - 1)] = [v; 4]; }
+    let wide = ((w / h * DIGIT.1 as f32).round() as usize).clamp(3, DIGIT.0);
+    let small = shrink(&shape, sw, sh, wide, DIGIT.1);
+    let mut out = vec![0f32; DIGIT.0 * DIGIT.1];
+    for y in 0..DIGIT.1 { for x in 0..wide { out[y * DIGIT.0 + x] = small[y * wide + x][0]; } }
+    out
+}
+
+/// A lock is an even grey block in the middle, a little lighter than the empty slot around it.
+fn is_locked(half: &Img, x: usize, y: usize) -> bool {
+    let mean = |x0: usize, y0: usize, w: usize, h: usize| {
+        let mut m = [0f32; 3];
+        for yy in y0..y0 + h { for xx in x0..x0 + w { for c in 0..3 { m[c] += half.at(xx.min(half.w - 1), yy.min(half.h - 1))[c] / (w * h) as f32; } } }
+        m
+    };
+    let (body, left, right, below) = (mean(x + 13, y + 20, 10, 5), mean(x + 3, y + 20, 5, 5), mean(x + 28, y + 20, 5, 5), mean(x + 13, y + 30, 10, 3));
+    let up = |a: [f32; 3], b: [f32; 3]| (0..3).all(|c| (4.0..75.0).contains(&(a[c] - b[c])));
+    up(body, left) && up(body, right) && up(body, below) && contrast(half, x + 14, y + 20, 5) < 8.0
+}
+
+/// How much brightness varies inside a square.
+fn contrast(im: &Img, x0: usize, y0: usize, size: usize) -> f32 {
+    let v: Vec<f32> = (0..size * size).map(|i| im.at((x0 + i % size).min(im.w - 1), (y0 + i / size).min(im.h - 1)).iter().sum::<f32>() / 3.0).collect();
+    let mean = v.iter().sum::<f32>() / v.len() as f32;
+    (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt()
+}
+
+/// The game puts a solid square in the team colour behind your own portrait.
+fn is_solid(p: &Picture) -> bool {
+    [(3, 3), (97, 3), (3, 15), (97, 15)].iter().all(|(x, y)| p.px[(p.h * y / 100 * p.w + p.w * x / 100) * 4 + 3] > 200)
+}
+
+fn is_me(im: &Img, cx: f32) -> bool {
+    let spot = |dx: f32, y: usize| {
+        let x = ((cx + dx).max(1.0) as usize).min(im.w - 2);
+        let mut m = [0f32; 3];
+        for yy in y - 1..=y + 1 { for xx in x - 1..=x + 1 { for c in 0..3 { m[c] += im.at(xx, yy)[c] / 9.0; } } }
+        m
+    };
+    let near = |a: [f32; 3], b: [f32; 3], d: f32| (0..3).all(|c| (a[c] - b[c]).abs() < d);
+    let corners = [spot(-46.0, 5), spot(44.0, 5), spot(-46.0, 20), spot(44.0, 20)];
+    [[212.0, 136.0, 12.0], [78.0, 120.0, 196.0]].iter().any(|team| corners.iter().all(|c| near(*c, *team, 32.0)))
+}
+
+/// Bright red pixels of the enemy health bar, left or right of a portrait.
+fn red_bar(im: &Img, cx: f32) -> usize {
+    (40..105).flat_map(|y| (-50..52).map(move |x| (x, y))).filter(|(x, y)| {
+        let p = im.at(((cx as i32 + x).max(0) as usize).min(im.w - 1), *y);
+        p[0] > 235.0 && (70.0..105.0).contains(&p[1]) && (70.0..105.0).contains(&p[2])
+    }).count()
+}
+
+fn normalise(v: &mut [f32]) -> bool {
+    let mean = v.iter().sum::<f32>() / v.len() as f32;
+    v.iter_mut().for_each(|x| *x -= mean);
+    let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if len < 40.0 / 255.0 { return false; }
+    v.iter_mut().for_each(|x| *x /= len);
+    true
+}
+
+struct Pen<'a> { outline: FontRef<'a>, shape: rustybuzz::Face<'a> }
+
+impl Pen<'_> {
+    fn digit(&self, c: char) -> Vec<f32> {
+        let g = self.outline.glyph_id(c).with_scale_and_position(80.0, ab_glyph::point(0.0, 80.0));
+        let Some(o) = self.outline.outline_glyph(g) else { return vec![0.0; DIGIT.0 * DIGIT.1] };
+        let mut points = Vec::new();
+        o.draw(|x, y, v| if v > 0.3 { points.push((x as f32, y as f32, v)) });
+        let b = o.px_bounds();
+        let mut out = to_box(points.into_iter(), b.width(), b.height());
+        normalise(&mut out);
+        out
+    }
+
+    /// Draws a souls number the way the game does: centred, with kerning and a small faint k.
+    fn draw(&self, text: &str, k: bool) -> Vec<f32> {
+        let em = self.shape.units_per_em() as f32;
+        // (glyph, x, size, ink)
+        let mut glyphs = Vec::new();
+        let mut x = 0f32;
+        for (t, size, ink) in [(text, NUM_SIZE, 1f32), (if k { "k" } else { "" }, K_SIZE, 0.45)] {
+            let mut buffer = rustybuzz::UnicodeBuffer::new();
+            buffer.push_str(t);
+            let shaped = rustybuzz::shape(&self.shape, &[], buffer);
+            for (i, p) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+                glyphs.push((ab_glyph::GlyphId(i.glyph_id as u16), x + p.x_offset as f32 * size / em, size, ink));
+                x += p.x_advance as f32 * size / em;
+            }
+        }
+        let start = (NUM_W as f32 - x) / 2.0;
+        let mut out = vec![0f32; NUM_W * NUM_H];
+        for (id, x, size, ink) in glyphs {
+            let scale = size * self.outline.height_unscaled() / em;
+            let Some(o) = self.outline.outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(start + x, 18.5))) else { continue };
+            let b = o.px_bounds();
+            o.draw(|gx, gy, v| {
+                let (px, py) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
+                if (0..NUM_W as i32).contains(&px) && (0..NUM_H as i32).contains(&py) {
+                    let p = &mut out[py as usize * NUM_W + px as usize];
+                    *p = p.max(v * ink);
+                }
+            });
+        }
+        normalise(&mut out);
+        out
+    }
+}
+
+/// Mod folders that Deadlock itself loads, from its gameinfo.gi.
+fn mod_folders(citadel: &Path) -> Vec<std::path::PathBuf> {
+    let text = std::fs::read_to_string(citadel.join("gameinfo.gi")).unwrap_or_default();
+    text.lines().map(|l| l.split("//").next().unwrap_or(""))
+        .filter_map(|l| l.split_whitespace().map(|w| w.trim_matches('"')).find(|w| w.starts_with("citadel/addons") && !w.contains("..")))
+        .map(|p| citadel.join(p.trim_start_matches("citadel/"))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn png(name: &str) -> Img {
+        let im = image::open(PathBuf::from("tests/pictures").join(format!("{name}.png"))).unwrap().to_rgb8();
+        Img::from_rgb(im.width() as usize, im.height() as usize, im.as_raw(), 3)
+    }
+    fn paste(to: &mut Img, from: &Img, x0: usize) {
+        for y in 0..from.h.min(to.h) { for x in 0..from.w.min(to.w - x0) { to.px[y * to.w + x0 + x] = from.at(x, y); } }
+    }
+    fn bar(name: &str) -> Img {
+        let mut b = Img { w: 528, h: 340, px: vec![[20.0; 3]; 528 * 340] };
+        let p = png(name);
+        for y in 0..280 { for x in 0..528 { b.px[(y + 60) * 528 + x] = p.at(x, y); } }
+        b
+    }
+    fn names() -> (Vec<Named>, Vec<Named>) {
+        let text = std::fs::read_to_string("../data/game-data.js").unwrap();
+        let (mut h, mut i) = (Vec::new(), Vec::new());
+        for line in text.lines() {
+            let Some(id) = line.split("\"id\":").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.parse().ok()) else { continue };
+            let Some(path) = line.split("/images/").nth(1).and_then(|s| s.split('.').next()) else { continue };
+            if let Some(f) = path.strip_prefix("heroes/") { h.push(Named { id, file: f.trim_end_matches("_sm").trim_end_matches("_card").into() }); }
+            if let Some(f) = path.strip_prefix("items/") { i.push(Named { id, file: f.into() }); }
+        }
+        (h, i)
+    }
+    pub fn label(id: u64) -> String {
+        std::fs::read_to_string("../data/game-data.js").unwrap().lines().find(|l| l.contains(&format!("\"id\":{id},")))
+            .and_then(|l| l.split("\"name\":\"").nth(1)?.split('"').next().map(String::from)).unwrap_or_default()
+    }
+
+    /// Every item in the shop needs a picture, or it can never be seen in the item bar.
+    #[test]
+    fn every_item_has_a_picture() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        let none: Vec<String> = i.iter().filter(|x| !eyes.items.iter().any(|t| t.id == x.id)).map(|x| format!("{} {}", label(x.id), x.file)).collect();
+        assert!(none.is_empty(), "{none:#?}");
+    }
+
+    /// Puts every item in the bar. None may be taken for a locked or an empty slot, and none for another item.
+    #[test]
+    fn every_item_is_seen_in_the_bar() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        let mut wrong = Vec::new();
+        for all in eyes.items.chunks(6) {
+            let mut bar = Img { w: BAR.0 as usize / 2, h: BAR.1 as usize / 2, px: vec![[30.0; 3]; (BAR.0 as usize / 2) * (BAR.1 as usize / 2)] };
+            for (slot, t) in all.iter().enumerate() {
+                let (x0, y0) = (17 + 41 * slot, 81);
+                for (x, y, p) in &t.points { let w = bar.w; bar.px[(y0 + y) * w + x0 + x] = *p; }
+            }
+            let (_, seen, _, _) = eyes.item_bar(&bar, 80.5);
+            for t in all { if !seen.contains(&t.id) { wrong.push(label(t.id)); } }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Every portrait, from skin mods too, must be a whole picture in the usual shape. Skipped without Deadlock.
+    #[test]
+    fn portraits_have_the_right_shape() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let mut folders = vec![citadel.join("pak01_dir.vpk")];
+        for f in mod_folders(&citadel) { folders.extend(std::fs::read_dir(f).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "vpk"))); }
+        for path in folders {
+            let Some(pak) = Pak::open(&path, |n| n.starts_with("panorama/images/heroes/") && n.contains("_card")) else { continue };
+            for h in names().0 {
+                let Some(p) = pak.picture(&format!("panorama/images/heroes/{}_card_psd.vtex_c", h.file)) else { continue };
+                let shape = p.h as f32 / p.w as f32;
+                if is_solid(&p) { println!("SOLID {} {}x{} {:?}", h.file, p.w, p.h, path.file_name().unwrap()); }
+                assert!((1.2..1.5).contains(&shape), "{} {}x{} in {path:?}", h.file, p.w, p.h);
+            }
+        }
+    }
+
+    /// Uses the installed game, so it is skipped on a computer without Deadlock.
+    #[test]
+    fn reads_real_match_pictures() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let t = std::time::Instant::now();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        println!("{} heroes, {} items, templates {:?} in {:?}", h.len(), i.len(), eyes.counts(), t.elapsed());
+        let team = ["Infernus", "Grey Talon", "Paradox", "Pocket", "Vindicta", "Holliday"];
+        let foes = ["Celeste", "Ivy", "Yamato", "Rat King", "Graves", "Haze"];
+        let mut wrong = Vec::new();
+        for (set, souls, items) in [
+            ("a", [2.3, 2.9, 2.6, 2.5, 2.3, 2.2, 2.7, 2.3, 3.1, 2.3, 2.5, 2.5], vec!["Headshot Booster"]),
+            ("b", [8.4, 8.3, 8.1, 8.0, 8.1, 7.5, 8.0, 7.7, 7.6, 9.2, 7.1, 6.9], vec!["Restorative Shot", "Battle Vest", "Headshot Booster", "Rapid Recharge"]),
+            ("c", [9.7, 8.9, 8.6, 8.3, 9.1, 8.2, 8.2, 7.9, 9.0, 10.0, 7.9, 7.2], vec!["Restorative Shot", "Battle Vest", "Headshot Booster", "Rapid Recharge"]),
+            ("d", [13., 13., 16., 12., 13., 14., 16., 13., 15., 17., 13., 13.], vec!["Battle Vest", "Recharging Rush", "Rapid Recharge", "Headshot Booster", "Quicksilver Reload", "Swift Striker"]),
+        ] {
+            let mut top = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] };
+            paste(&mut top, &png(&format!("{set}_team")), 2);
+            paste(&mut top, &png(&format!("{set}_enemy")), 987);
+            let bar = bar(if set == "b" { "b_items_shop" } else { ["a_items", "", "c_items", "d_items"][(set.as_bytes()[0] - b'a') as usize] });
+            let t = std::time::Instant::now();
+            let r = eyes.look(&top, &bar);
+            println!("{set}: {:?} enemy {:?} shop {} items {:?}", t.elapsed(), r.enemy, r.shop, r.items.iter().map(|i| label(*i)).collect::<Vec<_>>());
+            for (n, p) in r.left.iter().chain(&r.right).enumerate() {
+                let want = if n < 6 { team[n] } else { foes[n - 6] };
+                let got = p.hero.map(label);
+                println!("   {want}: {got:?} souls {:?} (real {}) {}", p.souls, souls[n], if p.me { "ME" } else { "" });
+                if got.is_some_and(|g| g != want) { wrong.push(format!("{set} {want}")); }
+                if p.souls.is_some_and(|s| (s - souls[n] as f32).abs() > 0.15) { wrong.push(format!("{set} {want} souls {:?}", p.souls)); }
+                if p.me != (n == 5) { wrong.push(format!("{set} me {n}")); }
+            }
+            if r.enemy != Some("right") { wrong.push(format!("{set} side")); }
+            if r.shop != (set == "b") { wrong.push(format!("{set} shop")); }
+            println!("   free {} purse {:?} maybe {}", r.free, r.purse, r.maybe.len());
+            let want = [(Some(616), 7), (None, 5), (Some(1839), 5), (Some(2649), 2)][(set.as_bytes()[0] - b'a') as usize];
+            if r.purse != want.0 { wrong.push(format!("{set} purse {:?}", r.purse)); }
+            if r.free != want.1 { wrong.push(format!("{set} free {}", r.free)); }
+            let got: Vec<String> = r.items.iter().map(|i| label(*i)).collect();
+            for i in &got { if !items.contains(&i.as_str()) { wrong.push(format!("{set} wrongly sees {i}")); } }
+            for i in items { if !got.contains(&i.to_string()) { wrong.push(format!("{set} misses {i}")); } }
+        }
+        let shop = eyes.look(&{ let mut t = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] }; paste(&mut t, &png("b_shop_top"), 987); t }, &bar("b_items_shop"));
+        if !shop.left.is_empty() { wrong.push("players seen while the shop covers them".into()); }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}

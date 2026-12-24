@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const DATA = require('../data/game-data.js');
+const KNOW = require('../data/knowledge.js');
+const ENGINE = require('../js/engine.js');
+const { makeReader, repeats, stillOpen } = require('../js/app.js');
+const R = makeReader(DATA, KNOW, ENGINE);
+
+const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
+const start = () => ENGINE.newState(DATA.defaultBuild);
+const reload = (state, undo = []) => R.readMatch(R.writeMatch(state, undo));
+
+test('buy history survives save and load, so "Never bought it" gives the component back', () => {
+  const s = ENGINE.buy(ENGINE.buy(start(), EXTRA, DATA), IMPROVED, DATA);
+  const back = reload(s).state;
+  assert.deepEqual(back.history, s.history);
+  assert.deepEqual(ENGINE.undoBuy(back, IMPROVED).owned, [EXTRA]);
+});
+
+test('undo steps keep their history too', () => {
+  const s = ENGINE.buy(ENGINE.buy(start(), EXTRA, DATA), IMPROVED, DATA);
+  const { undo } = reload(start(), [{ text: 'Sold', state: s }]);
+  assert.deepEqual(undo[0].state.history, s.history);
+});
+
+test('advice is the same before and after a reload, all through a match', () => {
+  const haze = Object.values(DATA.heroes).find((h) => h.name === 'Haze').id;
+  let s = { ...start(), enemies: [{ heroId: haze, fed: 2, lane: true }], problems: { spirit: true, healing: true } };
+  let steps = 0;
+  for (let next; (next = ENGINE.recommend(s, DATA, KNOW).next) && steps < 60; steps++) {
+    s = steps % 5 === 4 ? ENGINE.skip(s, next.itemId) : ENGINE.buy(s, next.itemId, DATA);
+    const back = reload(s).state;
+    assert.deepEqual(back, s);
+    assert.deepEqual(ENGINE.recommend(back, DATA, KNOW), ENGINE.recommend(s, DATA, KNOW));
+  }
+  assert.ok(steps > 10);
+});
+
+test('broken history entries are dropped, good ones stay', () => {
+  const s = ENGINE.buy(start(), EXTRA, DATA);
+  const good = s.history[0];
+  s.history = [null, 5, { itemId: 'x' }, { itemId: 123 }, { itemId: IMPROVED, consumed: [EXTRA, 'a', 1], skipped: 'yes' }, good];
+  assert.deepEqual(reload(s).state.history, [{ itemId: IMPROVED, consumed: [EXTRA], skipped: false }, good]);
+  assert.deepEqual(reload({ ...s, history: 'no' }).state.history, []);
+});
+
+test('unreadable saves are reported, missing ones are not', () => {
+  for (const text of ['{bad', '5', '[]', '{}', '{"state":{"build":5}}']) assert.equal(R.readMatch(text).bad, true, text);
+  assert.equal(R.readMatch('null').bad, false);
+  assert.equal(reload(start()).bad, false);
+});
+
+test('unknown items, heroes, problems and phases are dropped', () => {
+  const s = reload({ ...start(), owned: [EXTRA, EXTRA, 1, 'x'], enemies: [{ heroId: 1, fed: 9 }, { heroId: 1 }, { heroId: 99999 }, null], problems: { gun: true, nope: true }, phase: 'x' }).state;
+  assert.deepEqual(s.owned, [EXTRA]);
+  assert.deepEqual(s.enemies, [{ heroId: 1, fed: 0, lane: false }]);
+  assert.deepEqual(s.problems, { gun: true });
+  assert.equal(s.phase, 'auto');
+});
+
+test('the description is hidden only when the reason already says it', () => {
+  assert.equal(repeats('A good first buy from "Early": +18 Spirit Power and +1.5 Out of Combat Regen.', '+18 Spirit Power and +1.5 Out of Combat Regen.'), true);
+  assert.equal(repeats('Upgrades your Extra Spirit.', '+18 Spirit Power and +1.5 Out of Combat Regen.'), false);
+  assert.equal(repeats('Any reason', ''), true);
+});
+
+test('a build counts as finished only when nothing is left to buy', () => {
+  const all = [...new Set(DATA.defaultBuild.sections.flatMap((x) => x.items))];
+  let s = start();
+  assert.equal(stillOpen(s, DATA).length, all.length);
+  s = ENGINE.buy(s, IMPROVED, DATA);
+  assert.ok(!stillOpen(s, DATA).includes(EXTRA), 'a component of an owned item is not left');
+  assert.ok(stillOpen(s, DATA).length > 0);
+  s = { ...s, sold: all.slice(0, 10), skipped: all.slice(10) };
+  assert.deepEqual(stillOpen(s, DATA), []);
+});

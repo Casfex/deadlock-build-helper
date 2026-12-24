@@ -1,0 +1,827 @@
+/* Page logic. All advice comes from DBH_ENGINE; this file only shows it and records what the player taps. */
+(function (g) {
+  'use strict';
+
+  const PHASES = ['early', 'mid', 'late'];
+  const MAX_UNDO = 40, MAX_ENEMIES = 6;
+
+  /** Turns saved text back into a match. Pure, so tests can run it in Node. Anything unreadable is dropped. */
+  function makeReader(DATA, KNOW, ENGINE) {
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+    const ids = (x) => (Array.isArray(x) ? x.filter((i) => typeof i === 'number' && Object.hasOwn(DATA.items, i)) : []);
+    const unique = (x) => [...new Set(x)];
+
+    function cleanBuild(b) {
+      if (!isObj(b) || !Array.isArray(b.sections) || !DATA.heroes[b.heroId]) return null;
+      const sections = b.sections.filter(isObj).map((s) => ({
+        name: String(s.name || ''), note: String(s.note || ''),
+        phase: PHASES.includes(s.phase) ? s.phase : 'mid',
+        role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
+        max: Number.isFinite(s.max) ? s.max : null, min: Number.isFinite(s.min) ? s.min : 0,
+        ordered: !!s.ordered, items: ids(s.items)
+      })).filter((s) => s.items.length);
+      if (!sections.length) return null;
+      if (b.skills !== undefined && !(Array.isArray(b.skills) && b.skills.length <= 16 && b.skills.every(Number.isInteger))) b = { ...b, skills: [] };
+      return { ...b, name: String(b.name || 'Unnamed build'), heroId: Number(b.heroId), source: b.source === 'online' ? 'online' : 'builtin', sections };
+    }
+
+    function cleanState(s) {
+      const build = isObj(s) && cleanBuild(s.build);
+      if (!build) return null;
+      const out = { ...ENGINE.newState(build) };
+      const seen = new Set();
+      out.enemies = (Array.isArray(s.enemies) ? s.enemies : [])
+        .filter((e) => isObj(e) && DATA.heroes[e.heroId] && !seen.has(Number(e.heroId)) && seen.add(Number(e.heroId)))
+        .slice(0, MAX_ENEMIES)
+        .map((e) => ({ heroId: Number(e.heroId), fed: [0, 1, 2].includes(e.fed) ? e.fed : 0, lane: !!e.lane }));
+      if (Number.isInteger(s.slots) && s.slots >= 1 && s.slots <= 12) out.slots = s.slots;
+      if (s.byHand === true) out.byHand = true;
+      out.problems = {};
+      for (const k of Object.keys(KNOW.threats)) if (isObj(s.problems) && s.problems[k] === true) out.problems[k] = true;
+      out.owned = unique(ids(s.owned)); out.sold = ids(s.sold); out.skipped = unique(ids(s.skipped));
+      out.phase = PHASES.includes(s.phase) ? s.phase : 'auto';
+      // The engine needs this to give components back and to space out counter picks.
+      out.history = (Array.isArray(s.history) ? s.history : [])
+        .filter((x) => isObj(x) && ids([x.itemId]).length)
+        .map((x) => ({ itemId: x.itemId, consumed: ids(x.consumed), skipped: x.skipped === true }));
+      return out;
+    }
+
+    /** text from storage -> { state, undo, bad }. bad = something was saved but no match could be read from it. */
+    function readMatch(text) {
+      let raw = null;
+      try { raw = JSON.parse(text); } catch (e) { return { state: null, undo: [], bad: true }; }
+      if (raw === null) return { state: null, undo: [], bad: false };
+      const state = isObj(raw) ? cleanState(raw.state) : null;
+      const undo = !state || !Array.isArray(raw.undo) ? [] : raw.undo.filter(isObj)
+        .map((u) => ({ text: String(u.text || ''), state: cleanState(u.state) }))
+        .filter((u) => u.state).slice(-MAX_UNDO);
+      return { state, undo, bad: !state };
+    }
+    const writeMatch = (state, undo) => JSON.stringify({ state, undo });
+
+    return { cleanBuild, cleanState, readMatch, writeMatch };
+  }
+
+  /** True when the reason already tells (nearly) everything the item description says. */
+  function repeats(reason, desc) {
+    const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{N}.%]*[\p{L}\p{N}%]/gu) || [];
+    const said = new Set(words(reason)), d = words(desc);
+    return !d.length || d.filter((w) => said.has(w)).length / d.length >= 0.85;
+  }
+
+  /** Items of the build you could still buy: not owned, sold, skipped or already built into something you own. */
+  function stillOpen(state, data) {
+    const had = new Set();
+    const walk = (id) => { if (had.has(id)) return; had.add(id); ((data.items[id] || {}).components || []).forEach(walk); };
+    state.owned.concat(state.sold).forEach(walk);
+    return [...new Set(state.build.sections.flatMap((s) => s.items))]
+      .filter((id) => data.items[id] && data.items[id].tier < 5 && !had.has(id) && !state.skipped.includes(id));
+  }
+
+  /** How many of these items the build uses, directly or as a part of something bigger. */
+  function fitOf(build, items, data) {
+    const all = new Set();
+    const walk = (id) => { if (all.has(id)) return; all.add(id); ((data.items[id] || {}).components || []).forEach(walk); };
+    build.sections.forEach((s) => s.items.forEach(walk));
+    return items.filter((id) => all.has(id)).length;
+  }
+  /** Picks from builds sorted by popularity: readable ones first, then what fits the items you already have. */
+  function pickBuild(builds, items, data) {
+    const foreign = (b) => /[^\u0000-\u024f\u2000-\u2bff\ufe0f\u{1f000}-\u{1faff}]/u.test(b.name + b.sections.map((s) => s.name).join(''));
+    const readable = builds.filter((b) => !foreign(b));
+    const list = readable.length ? readable : builds;
+    const score = (b, i) => fitOf(b, items, data) - i * 0.05;
+    return list.map((b, i) => [score(b, i), b]).sort((a, b) => b[0] - a[0]).map((x) => x[1])[0] || null;
+  }
+
+  if (typeof module !== 'undefined') module.exports = { makeReader, repeats, stillOpen, fitOf, pickBuild };
+  if (typeof document === 'undefined') return;
+
+  const $ = (id) => document.getElementById(id);
+  const DATA = g.DBH_DATA, KNOW = g.DBH_KNOWLEDGE, ENGINE = g.DBH_ENGINE;
+  if (!DATA || !KNOW || !ENGINE) {
+    const n = $('notice');
+    n.hidden = false;
+    n.textContent = 'Some files of this page did not load. Keep the whole folder together and open index.html again.';
+    return;
+  }
+
+  const { cleanBuild, readMatch, writeMatch } = makeReader(DATA, KNOW, ENGINE);
+  const KEY = 'dbh.match.v1', KEY_BUILDS = 'dbh.builds.v1', KEY_BROKER = 'dbh.broker.v1';
+  const API = 'https://api.deadlock-api.com/v1/builds';
+  const TAP_GAP = 600; // ms
+  const PHASE_NAME = { early: 'Early', mid: 'Mid', late: 'Late' };
+  const FED = ['Normal', 'Strong', 'Very fed'];
+  const SLOT = { weapon: 'Weapon', vitality: 'Vitality', spirit: 'Spirit' };
+  const THREATS = Object.keys(KNOW.threats);
+
+  /* ---------- small DOM helpers (text always goes in as text, never as HTML) ---------- */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || (v === false && !k.startsWith('aria-'))) continue;
+      if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === 'class') el.className = v;
+      else el.setAttribute(k, v === true && !k.startsWith('aria-') ? '' : String(v));
+    }
+    el.append(...kids.flat(3).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));
+    return el;
+  }
+  const ICONS = {
+    souls: 'M12 1c1 5 7 7 7 13a7 7 0 0 1-14 0c0-3 2-4.500 3-7 1 1.500 1.500 2 2 3C11 7 11 4 12 1z',
+    weapon: 'M9 22V10c0-4 1.500-7 3-9 1.500 2 3 5 3 9v12zM8 18h8v2H8z',
+    vitality: 'M12 21C5 16 2 12.500 2 8.500A5 5 0 0 1 12 6a5 5 0 0 1 10 2.500C22 12.500 19 16 12 21z',
+    spirit: 'M12 1l2.600 8.400L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z',
+    tick: 'M9.500 19 2.500 12l2.800-2.800 4.200 4.200L18.700 4.200 21.500 7z',
+    undo: 'M9 3v5h5a6.500 6.500 0 0 1 0 13H6v-3h8a3.500 3.500 0 0 0 0-7H9v5L2 9.500z'
+  };
+  function icon(name) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', ICONS[name]); s.append(p);
+    return s;
+  }
+  const num = (n) => Number(n || 0).toLocaleString('en-US');
+  const price = (n) => h('span', { class: 'price' }, icon('souls'), num(n), h('span', { class: 'sr' }, ' souls'));
+  const item = (id) => DATA.items[id];
+  const hero = (id) => DATA.heroes[id] || { id, name: 'Unknown hero', image: '' };
+  const byName = (a, b) => a.name.localeCompare(b.name);
+
+  const broken = new Set();
+  function picture(url, name, cls) {
+    const box = h('span', { class: 'pic ' + cls, 'aria-hidden': 'true' });
+    const fallback = () => {
+      const letters = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      box.replaceChildren(h('span', { class: 'initials' }, letters));
+    };
+    if (!url || broken.has(url)) fallback();
+    else box.append(h('img', { src: url, alt: '', decoding: 'async', on: { error: () => { broken.add(url); fallback(); } } }));
+    return box;
+  }
+  const itemPic = (it, cls) => picture(it.image, it.name, 'item slot-' + it.slot + ' ' + (cls || ''));
+  const heroPic = (hr, cls) => picture(hr.image, hr.name, 'hero ' + (cls || ''));
+
+  const byKey = (key) => [...document.querySelectorAll('[data-k]')].find((n) => n.getAttribute('data-k') === key);
+  /** Focus the first of these controls that exists and can be used. */
+  function focusKey(...keys) {
+    for (const key of keys) {
+      const el = key && byKey(key);
+      if (el && !el.disabled) { el.focus({ preventScroll: true }); if (document.activeElement === el) return; }
+    }
+  }
+  /** Where the focus goes when the control that had it is gone. */
+  const INSTEAD = {
+    alt: ['buy', 'unskip', 'undo'], buy: ['unskip', 'undo'], skip: ['buy', 'unskip', 'undo'], unskip: ['buy', 'undo'], sellfirst: ['buy', 'undo'],
+    new: ['new'], undo: ['buy', 'unskip', 'new'], add: ['edit-enemies', 'add-enemies'], edit: ['add-enemies'],
+    fed: ['edit-enemies', 'add-enemies'], lane: ['edit-enemies', 'add-enemies'], chip: ['other-item']
+  };
+  const refocus = (key) => focusKey(key, ...(INSTEAD[key.split('-')[0]] || ['buy', 'undo']));
+
+  /** Swap a region's content but keep keyboard focus on the same control, or a sensible neighbour. */
+  function fill(el, ...kids) {
+    const a = document.activeElement;
+    const key = a && el.contains(a) ? a.getAttribute('data-k') : null;
+    el.replaceChildren(...kids.flat(3).filter(Boolean));
+    if (key) refocus(key);
+  }
+
+  /* ---------- storage ---------- */
+  let canSave = true;
+  function read(key) {
+    try { return localStorage.getItem(key); } catch (e) { canSave = false; return null; }
+  }
+  function store(key, text) {
+    try { localStorage.setItem(key, text); return true; } catch (e) { return false; }
+  }
+
+  /* ---------- app state ---------- */
+  let state, undoStack = [], lastText = '', result = null, askNew = false, notice = '';
+  let savedBuilds = [];
+
+  function boot() {
+    const text = read(KEY);
+    if (text !== null) {
+      const saved = readMatch(text);
+      state = saved.state; undoStack = saved.undo;
+      if (state) lastText = undoStack.length ? undoStack[undoStack.length - 1].text : '';
+      if (saved.bad) notice = 'Your saved match could not be read, so this is a fresh one.';
+    }
+    if (!state) state = ENGINE.newState(DATA.defaultBuild);
+    try {
+      const list = JSON.parse(read(KEY_BUILDS));
+      if (Array.isArray(list)) savedBuilds = list.map(cleanBuild).filter(Boolean).slice(0, 8);
+    } catch (e) { /* the list of imported builds is only a convenience */ }
+    render();
+  }
+
+  function save() { canSave = store(KEY, writeMatch(state, undoStack)); }
+
+  /** Every change goes through here, so undo covers every action. */
+  function act(text, next) {
+    undoStack.push({ text, state });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    state = next; lastText = text; askNew = false; notice = '';
+    save(); render();
+  }
+  function undo() {
+    const u = undoStack.pop();
+    if (!u) return;
+    state = u.state;
+    lastText = undoStack.length ? undoStack[undoStack.length - 1].text : '';
+    askNew = false;
+    save(); render('Undone: ' + u.text);
+  }
+
+  // After a tap the next thing lands under the same finger. Ignore a second tap that comes too fast.
+  let lastPickTap = -TAP_GAP;
+  const holdTaps = () => { lastPickTap = performance.now(); };
+  function pickTap(fn) {
+    return () => {
+      if (performance.now() - lastPickTap < TAP_GAP) return;
+      holdTaps(); fn();
+    };
+  }
+  const buy = (id) => act('Bought ' + item(id).name, ENGINE.buy(state, id, DATA));
+  const sell = (id) => act('Sold ' + item(id).name, ENGINE.sell(state, id));
+  const skip = (id) => act('Skipped ' + item(id).name, ENGINE.skip(state, id));
+
+  /* ---------- render ---------- */
+  let announced = '';
+  function render(prefix) {
+    try { result = ENGINE.recommend(state, DATA, KNOW); }
+    catch (e) { console.error(e); result = null; }
+    renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
+    const p = result && result.next, sellId = p && slots().sell;
+    const say = (prefix || lastText ? (prefix || lastText) + '. ' : '') +
+      (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + p.reason
+        : (($('next').querySelector('h2') || {}).textContent || '') + '.');
+    if (say !== announced) { announced = say; $('live').textContent = say; }
+  }
+
+  function renderNotice() {
+    const n = $('notice');
+    const text = notice || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
+    n.hidden = !text; n.textContent = text;
+  }
+
+  function spent() { return state.owned.concat(state.sold).reduce((t, id) => t + (item(id) ? item(id).cost : 0), 0); }
+
+  /** Souls you have now, as read by the desktop app. Null when unknown. Marks everything you can afford. */
+  let purse = null;
+  function paintPurse() {
+    document.querySelectorAll('[data-pay]').forEach((el) => {
+      const can = purse !== null && Number(el.getAttribute('data-pay')) <= purse;
+      el.classList.toggle('afford', can);
+      const note = el.querySelector('.afford-text');
+      if (note) note.textContent = purse === null ? '' : can ? 'You can buy this now' : num(Number(el.getAttribute('data-pay')) - purse) + ' souls to go';
+    });
+  }
+  const payOf = (id) => ENGINE.payFor(DATA, id, state.owned);
+
+  const slots = () => (result && result.slots) || { used: state.owned.length, max: 12, sell: null };
+
+  function renderTop() {
+    const hr = hero(state.build.heroId), now = result ? result.phase : ENGINE.phaseOf(state, DATA);
+    const seg = (key, label) => {
+      const on = state.phase === key, current = state.phase === 'auto' && key === now;
+      return h('button', {
+        type: 'button', class: 'seg' + (current ? ' current' : ''), 'aria-pressed': on, 'data-k': 'phase-' + key,
+        on: { click: () => { if (!on) act(key === 'auto' ? 'Phase set to auto' : 'Phase set to ' + label.toLowerCase(), { ...state, phase: key }); } }
+      }, label, current && h('span', { class: 'now' }, 'now'));
+    };
+    const slotCount = () => h('span', { class: 'slots' + (slots().used >= slots().max ? ' full-up' : '') }, 'Slots ' + slots().used + '/' + slots().max);
+    fill($('top'),
+      h('div', { class: 'who' },
+        heroPic(hr),
+        h('div', { class: 'who-text' },
+          h('strong', { title: state.build.name }, state.build.name),
+          h('span', { class: 'who-hero' }, hr.name),
+          h('span', { class: 'who-spent' }, price(spent()), ' ', slotCount()))),
+      h('button', { type: 'button', class: 'btn change', 'data-k': 'change', on: { click: openBuilds } }, h('span', {}, 'Change', h('span', { class: 'wide' }, ' build'))),
+      h('div', { class: 'phase', role: 'group', 'aria-label': 'Game phase' },
+        seg('auto', 'Auto'), PHASES.map((p) => seg(p, PHASE_NAME[p]))),
+      h('p', { class: 'spent' }, h('span', {}, 'Spent ', price(spent())), slotCount()),
+      askNew
+        ? h('div', { class: 'ask', role: 'group', 'aria-label': 'Start a new match?' },
+          h('span', {}, 'Clear items and enemies?'),
+          h('button', { type: 'button', class: 'btn danger', 'data-k': 'new-yes', on: { click: () => act('Started a new match', ENGINE.newState(state.build)) } }, 'New match'),
+          h('button', { type: 'button', class: 'btn', 'data-k': 'new', on: { click: () => { askNew = false; renderTop(); } } }, 'Keep playing'))
+        : h('button', { type: 'button', class: 'btn new', 'data-k': 'new', on: { click: () => { askNew = true; renderTop(); } } }, h('span', {}, 'New', h('span', { class: 'wide' }, ' match')))
+    );
+  }
+
+  const slotTag = (it) => h('span', { class: 'slot slot-' + it.slot }, icon(it.slot), SLOT[it.slot]);
+  const threatLabel = (k) => (k && KNOW.threats[k] ? KNOW.threats[k].label : '');
+
+  let shownPick = null;
+  function renderNext() {
+    const box = $('next');
+    if (!result) {
+      fill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No advice right now'),
+        h('p', {}, 'Something in this match confused the helper. Undo the last step, or pick another build.')));
+      return;
+    }
+    const p = result.next, sl = slots(), full = sl.used >= sl.max;
+    if (!p) {
+      const skipped = state.skipped.length, left = stillOpen(state, DATA).length;
+      const [title, text] = left && full
+        ? ['All ' + sl.max + ' item slots are full', 'Nothing left in this build looks worth a swap right now. To make room anyway, tap an owned item in the build below and choose "Sold it".']
+        : left ? ['Nothing you need right now', (left === 1 ? '1 item is' : left + ' items are') + ' left in this build, for when an enemy becomes a problem. Mark who is strong or what hurts you.']
+          : skipped ? ['Nothing left except what you skipped', 'Bring the skipped items back, or tap any item in the build below.']
+            : ['Build finished', 'You have had everything in this build. Tap any item below if you buy more.'];
+      fill(box, h('div', { class: 'card empty' }, h('h2', {}, title), h('p', {}, text),
+        skipped ? h('button', { type: 'button', class: 'btn big', 'data-k': 'unskip', on: { click: pickTap(() => act('Brought back skipped items', { ...state, skipped: [] })) } }, 'Bring back ' + skipped + ' skipped') : null));
+      shownPick = null;
+      return;
+    }
+    const it = item(p.itemId), counter = p.kind === 'counter', fresh = shownPick !== p.itemId + p.kind;
+    shownPick = p.itemId + p.kind;
+    const sellId = sl.sell !== null && item(sl.sell) ? sl.sell : null;
+    const extra = [];
+    if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
+    if (it.active) extra.push('You have to press a key to use it.');
+    fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
+      h('div', { class: 'band' }, h('h2', {}, 'Buy next'),
+        h('span', { class: 'kind' }, counter ? 'Counter' + (p.threat ? ': ' + threatLabel(p.threat) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
+      // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
+      h('div', { class: 'card-top' },
+        itemPic(it, 'xl'),
+        h('div', { class: 'title' },
+          h('h3', {}, it.name),
+          h('p', { class: 'meta' }, h('span', { class: 'ticket' }, price(p.pay)), slotTag(it), h('span', { class: 'afford-text' })))),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn big buy', 'data-k': 'buy', on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'),
+        h('button', { type: 'button', class: 'btn big skip', 'data-k': 'skip', on: { click: pickTap(() => skip(it.id)) } }, 'Skip')),
+      sellId && h('div', { class: 'sellfirst' },
+        h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), 'All ' + sl.max + ' slots are full.'),
+        h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
+      !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, 'All ' + sl.max + ' slots are full. Sell something before you buy this.'),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'reason' }, p.reason),
+        !repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc),
+        extra.length > 0 && h('p', { class: 'extra' }, extra.join(' ')))
+    ));
+  }
+
+  function renderLast() {
+    const next = result && result.next ? item(result.next.itemId).name : null;
+    fill($('last'),
+      h('p', {}, h('span', { class: 'last-text' }, lastText || 'Tap Bought when you buy an item in the game.'),
+        next && h('a', { class: 'last-next', href: '#next' }, 'Next: ' + next)),
+      h('button', { type: 'button', class: 'btn', 'data-k': 'undo', disabled: !undoStack.length, on: { click: undo } }, icon('undo'), 'Undo'));
+  }
+
+  function renderAlts() {
+    const alts = (result && result.alternatives || []).slice(0, 3);
+    if (!alts.length) { fill($('alts')); return; }
+    fill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
+      h('ul', { class: 'alts' }, alts.map((p) => {
+        const it = item(p.itemId);
+        return h('li', { class: 'alt ' + p.kind, 'data-pay': p.pay },
+          itemPic(it),
+          h('div', { class: 'alt-text' }, h('strong', {}, it.name),
+            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core'))),
+          h('p', {}, p.reason),
+          h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, 'Bought'));
+      })));
+  }
+
+  function patchEnemy(heroId, change) {
+    return { ...state, enemies: state.enemies.map((e) => (e.heroId === heroId ? { ...e, ...change } : e)) };
+  }
+
+  function renderEnemies() {
+    const list = state.enemies;
+    fill($('enemies'),
+      h('div', { class: 'headrow' }, h('h2', { class: 'head', id: 'enemies-h' }, 'Enemies'),
+        list.length ? h('button', { type: 'button', class: 'btn', 'data-k': 'edit-enemies', on: { click: openEnemies } }, 'Edit team') : null),
+      list.length
+        ? [h('p', { class: 'hint' }, 'Tap a hero who gets strong. Tap again if very fed.'),
+          h('ul', { class: 'enemies' }, list.map((e) => {
+            const hr = hero(e.heroId);
+            return h('li', { class: 'enemy fed' + e.fed },
+              h('button', {
+                type: 'button', class: 'fed-btn', 'data-k': 'fed-' + e.heroId, 'aria-label': hr.name + ': ' + FED[e.fed] + '. Tap to change.',
+                on: { click: () => { const f = (e.fed + 1) % 3; act(hr.name + ' marked ' + FED[f].toLowerCase(), patchEnemy(e.heroId, { fed: f })); } }
+              }, heroPic(hr), h('span', { class: 'enemy-name' }, hr.name),
+              h('span', { class: 'fed-text' }, h('i', { class: 'bars' }, h('b'), h('b'), h('b')), FED[e.fed])),
+              h('button', {
+                type: 'button', class: 'lane', 'data-k': 'lane-' + e.heroId, 'aria-pressed': e.lane, 'aria-label': hr.name + ' is in my lane',
+                on: { click: () => act(hr.name + (e.lane ? ' no longer in your lane' : ' marked as in your lane'), patchEnemy(e.heroId, { lane: !e.lane })) }
+              }, e.lane && icon('tick'), 'My lane'));
+          }))]
+        : h('button', { type: 'button', class: 'btn big add', 'data-k': 'add-enemies', on: { click: openEnemies } },
+          h('strong', {}, 'Pick the enemy team'), h('span', {}, 'Then the helper can spot who you need to counter')));
+  }
+
+  function renderProblems() {
+    const info = {};
+    for (const t of (result && result.threats) || []) info[t.key] = t;
+    fill($('problems'),
+      h('h2', { class: 'head', id: 'problems-h' }, 'What is hurting you?'),
+      h('div', { class: 'problems' }, THREATS.map((k) => {
+        const on = !!state.problems[k], label = threatLabel(k), covered = info[k] && info[k].covered;
+        return h('button', {
+          type: 'button', class: 'problem', 'aria-pressed': on, 'data-k': 'prob-' + k,
+          on: { click: () => {
+            const problems = { ...state.problems };
+            if (on) delete problems[k]; else problems[k] = true;
+            act(on ? label + ' is no longer a problem' : 'Marked as a problem: ' + label, { ...state, problems });
+          } }
+        }, h('span', { class: 'box' }, on && icon('tick')), h('span', { class: 'problem-label' }, label),
+        covered && h('span', { class: 'covered' }, 'have an answer'));
+      })));
+  }
+
+  /** How to play this build: per stage, and what matters right now. */
+  let playFor = '', lead = null, coach = null, mySouls = 0;
+  function renderPlay() {
+    if (!g.DBH_PLAY) return;
+    const phase = (result && result.phase) || 'early', guide = g.DBH_PLAY.guide(state.build, DATA, KNOW);
+    const tips = g.DBH_PLAY.rightNow({ state, next: result && result.next, purse, lead, phase, tips: coach && coach.tips }, DATA, KNOW);
+    const now = JSON.stringify([guide, phase, tips]);
+    if (now === playFor) return;
+    playFor = now;
+    fill($('play'),
+      h('h2', { class: 'head', id: 'play-h' }, 'How to play this build'),
+      h('p', { class: 'play-style' }, guide.style),
+      tips.length > 0 && h('div', { class: 'play-now' }, h('h3', {}, 'Right now'), h('ul', {}, tips.map((t) => h('li', {}, t)))),
+      h('dl', { class: 'play' }, PHASES.map((p) => h('div', { class: p === phase ? 'on' : '' },
+        h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p])))));
+  }
+
+  /** One line at the top: the most important thing right now, from js/coach.js. */
+  let coachText = '';
+  function renderCoach() {
+    const el = $('coach'), msg = coach && coach.message, text = msg ? msg.kind + msg.text : '';
+    el.hidden = !coach;
+    if (coach && coach.ring) { el.classList.remove('ring'); void el.offsetWidth; el.classList.add('ring'); }
+    if (text === coachText) return;
+    coachText = text;
+    el.setAttribute('data-kind', msg ? msg.kind : 'calm');
+    fill(el, h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
+  }
+
+  let skillsFor = '';
+  /** Builds saved by an older version have no skill order yet: get it once. */
+  const asked = new Set();
+  async function addSkills() {
+    const b = state.build;
+    if (b.source !== 'online' || b.skills !== undefined || !b.id || asked.has(b.id)) return;
+    asked.add(b.id);
+    try {
+      const res = await fetch(API + '?' + new URLSearchParams({ build_id: b.id, only_latest: 'true' }), { signal: AbortSignal.timeout(15000) });
+      const found = res.ok && (await res.json()).map(readOnline).find((x) => x && x.build.id === b.id);
+      if (!found || state.build.id !== b.id) return;
+      state = { ...state, build: { ...state.build, skills: found.build.skills || [] } };
+      skillsFor = ''; save(); renderSkills();
+    } catch (e) { /* offline: the order from matches stays */ }
+  }
+  function renderSkills() {
+    const S = g.DBH_SKILL_DATA;
+    if (!S || !g.DBH_SKILLS) return;
+    addSkills();
+    const souls = mySouls || spent() + (purse || 0), pick = g.DBH_SKILLS.choose(state.build, S);
+    const at = pick ? pick.steps.findIndex((s) => s.souls > souls) : -1, now = state.build.id + '|' + state.build.heroId + '|' + at + '|' + !!pick;
+    if (now === skillsFor) return;
+    skillsFor = now;
+    if (!pick) { fill($('skills')); return; }
+    const name = (id) => (S.names[id] || ['Ability'])[0], what = (s) => name(s.id) + (s.tier ? ' upgrade ' + s.tier : ' (unlock)');
+    const next = pick.steps[at], done = at < 0 ? pick.steps.length : at;
+    fill($('skills'), h('h2', { class: 'head', id: 'skills-h' }, 'Skill order'),
+      h('p', { class: 'skill-next' }, next ? ['You should have the first ' + done + ' of ' + pick.steps.length + ' steps. Next: ', h('strong', {}, what(next)), ', from ' + num(next.souls) + ' souls.'] : 'You can have every upgrade now.'),
+      h('ol', { class: 'skills' }, pick.steps.map((s, i) => h('li', { class: i < done ? 'got' : i === at ? 'on' : '', title: what(s) + ', from ' + num(s.souls) + ' souls' },
+        picture((S.names[s.id] || [])[1], name(s.id), 'ability'), h('span', { class: 'sr' }, name(s.id)), h('b', {}, s.tier ? '+' + s.tier : 'new')))),
+      h('p', { class: 'hint' }, pick.from === 'build' ? 'This is the order from your build.' : 'Your build has no skill order, so this is one that wins often in recent matches.',
+        pick.other && ' In recent matches, players who finished ' + name(pick.other) + ' first won more often.'));
+  }
+
+  /** The Broker offers three random items, so show a few good ones per tier to compare with. */
+  let brokerFor = null, brokerOpen = null;
+  function renderBroker() {
+    if (!g.DBH_BROKER) return;
+    if (brokerOpen === null) brokerOpen = read(KEY_BROKER) !== 'closed';
+    const now = state.build.heroId + '|' + state.build.id + '|' + brokerOpen;
+    if (now === brokerFor) return;
+    brokerFor = now;
+    fill($('broker'),
+      h('div', { class: 'broker-bar' }, h('h2', { class: 'head', id: 'broker-h' }, 'Broker picks for this build'),
+        h('button', { type: 'button', class: 'btn', 'aria-expanded': String(brokerOpen), 'data-k': 'broker', on: { click: () => {
+          brokerOpen = !brokerOpen; store(KEY_BROKER, brokerOpen ? 'open' : 'closed'); renderBroker();
+        } } }, brokerOpen ? 'Hide' : 'Show')),
+      brokerOpen && h('p', { class: 'broker-note' }, 'Best first. Check the drawback too: it is random, and a bad one can spoil a good item.'),
+      brokerOpen && h('div', { class: 'broker' }, g.DBH_BROKER.pick(state.build, DATA, KNOW).map((t) =>
+        h('div', { class: 'broker-tier' }, h('h3', {}, 'Tier ' + t.tier, h('span', {}, ' from ' + t.minute + ' min')),
+          h('ol', {}, t.items.map((it) => h('li', {}, itemPic(it), h('span', { class: 'broker-text' }, h('strong', {}, it.name), h('span', {}, it.why)))))))));
+  }
+
+  /** Items that were used up to build something you own, e.g. Extra Spirit inside Improved Spirit. */
+  function usedUp() {
+    const out = new Map();
+    const walk = (id, into) => { for (const c of (item(id) && item(id).components) || []) if (!out.has(c)) { out.set(c, into); walk(c, into); } };
+    state.owned.forEach((id) => walk(id, item(id).name));
+    return out;
+  }
+
+  function renderOverview() {
+    const used = usedUp(), nextId = result && result.next && result.next.itemId;
+    const chip = (id) => {
+      const it = item(id);
+      if (!it) return null;
+      let st = '', text = '';
+      if (state.owned.includes(id)) { st = 'owned'; text = 'Owned'; }
+      else if (id === nextId) { st = 'next'; text = 'Next'; }
+      else if (used.has(id)) { st = 'used'; text = 'Upgraded'; }
+      else if (state.skipped.includes(id)) { st = 'skipped'; text = 'Skipped'; }
+      else if (state.sold.includes(id)) { st = 'sold'; text = 'Sold'; }
+      const click = st === 'owned' || st === 'skipped' ? pickTap(() => openItem(id)) : pickTap(() => buy(id));
+      return h('li', {}, h('button', {
+        type: 'button', class: 'chip ' + st, 'data-pay': st === '' || st === 'next' ? payOf(id) : null, 'data-k': 'chip-' + id, title: it.desc || null, on: { click },
+        'aria-label': it.name + ', ' + num(it.cost) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
+      }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
+        text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(it.cost))));
+    };
+    const section = (s) => {
+      const have = s.items.filter((i) => state.owned.includes(i) || used.has(i)).length;
+      const rule = s.max ? 'Get at most ' + s.max : s.min ? 'Get at least ' + s.min : s.ordered ? 'Buy left to right' : '';
+      return h('section', { class: 'part ' + s.role },
+        h('div', { class: 'part-head' }, h('h4', {}, s.name || (s.role === 'core' ? 'Items' : 'If you need it')),
+          h('span', { class: 'role' }, s.role === 'core' ? 'Core' : s.role === 'counter' ? 'Counter' : 'If needed'),
+          h('span', { class: 'have' }, have + ' of ' + s.items.length)),
+        rule && h('p', { class: 'rule' }, rule),
+        s.note && h('p', { class: 'note' }, s.note),
+        h('ul', { class: 'chips' }, s.items.map(chip)));
+    };
+    const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
+    const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
+    const phaseNow = result ? result.phase : null;
+    fill($('overview'),
+      h('h2', { class: 'head', id: 'overview-h' }, 'The whole build'),
+      h('div', { class: 'overview-bar' },
+        h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
+        h('button', { type: 'button', class: 'btn', 'data-k': 'other-item', on: { click: openShop } }, 'Bought an item not in this build')),
+      outside.length ? h('section', { class: 'part outside' },
+        h('h3', {}, 'Not in this build'),
+        h('ul', { class: 'chips' }, outside.map(chip))) : null,
+      h('div', { class: 'phases' }, PHASES.map((p) => {
+        const parts = state.build.sections.filter((s) => s.phase === p);
+        return parts.length ? h('div', { class: 'phase-col' + (p === phaseNow ? ' current' : '') },
+          h('h3', {}, PHASE_NAME[p] + ' game', p === phaseNow && h('span', { class: 'now' }, 'now')), parts.map(section)) : null;
+      })));
+  }
+
+  /* ---------- dialogs ---------- */
+  let openerKey = '';
+  function openDialog(d) {
+    if (d.open) return;
+    openerKey = (document.activeElement && document.activeElement.getAttribute('data-k')) || '';
+    d.showModal();
+  }
+  function setUpDialog(d) {
+    // Only a press and release on the real backdrop closes; the dialog's own padding does not.
+    const outside = (e) => {
+      const b = d.getBoundingClientRect();
+      return e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom);
+    };
+    let pressed = false;
+    d.addEventListener('pointerdown', (e) => { pressed = outside(e); });
+    d.addEventListener('click', (e) => { if (pressed && outside(e)) { holdTaps(); d.close(); } pressed = false; });
+    // The control that opened the dialog may have been redrawn meanwhile.
+    d.addEventListener('close', () => {
+      const a = document.activeElement;
+      if (openerKey && (!a || a === document.body || d.contains(a))) refocus(openerKey);
+    });
+  }
+  const dlgHead = (id, text, d, close) => h('div', { class: 'dlg-head' }, h('h2', { id }, text),
+    h('button', { type: 'button', class: 'btn', on: { click: () => d.close() } }, close));
+
+  function openItem(id) {
+    const d = $('dlg-item'), it = item(id), owned = state.owned.includes(id);
+    const go = (fn) => pickTap(() => { d.close(); fn(); });
+    const opt = (label, small, fn, cls) => h('button', { type: 'button', class: 'btn option ' + (cls || ''), on: { click: go(fn) } }, h('strong', {}, label), small && h('span', {}, small));
+    d.replaceChildren(
+      h('div', { class: 'dlg-item-top' }, itemPic(it), h('div', {}, h('h2', { id: 'dlg-item-h' }, it.name), slotTag(it))),
+      it.desc ? h('p', { class: 'desc' }, it.desc) : '',
+      ...(owned
+        ? [opt('Sold it', 'You sold this item in the shop', () => sell(id)),
+          opt('Never bought it', 'Marked by mistake, take it off the list', () => act('Took ' + it.name + ' off the list', ENGINE.undoBuy(state, id)))]
+        : [opt('Bought', 'Add it to your items', () => buy(id)),
+          opt('Stop skipping', 'The helper may suggest it again', () => act('Brought back ' + it.name, { ...state, skipped: state.skipped.filter((x) => x !== id) }))]),
+      h('button', { type: 'button', class: 'btn', on: { click: () => d.close() } }, 'Close'));
+    openDialog(d);
+  }
+
+  function openShop() {
+    const d = $('dlg-shop');
+    const all = Object.values(DATA.items).filter((it) => it.tier < 5).sort(byName);
+    const search = h('input', { type: 'search', id: 'shop-q', placeholder: 'Type a name', autocomplete: 'off', spellcheck: 'false' });
+    const list = h('ul', { class: 'chips shop' });
+    const take = (id) => { d.close(); buy(id); };
+    const found = () => { const q = search.value.trim().toLowerCase(); return all.filter((it) => it.name.toLowerCase().includes(q)); };
+    function draw() {
+      const some = found();
+      list.replaceChildren(...(some.length ? some.map((it) => {
+        const owned = state.owned.includes(it.id);
+        return h('li', {}, h('button', { type: 'button', class: 'chip' + (owned ? ' owned' : ''), disabled: owned, title: it.desc || null, on: { click: pickTap(() => take(it.id)) } },
+          itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
+            owned ? h('span', { class: 'chip-state' }, icon('tick'), 'Owned') : price(it.cost))));
+      }) : [h('li', { class: 'none' }, 'No item with that name.')]));
+    }
+    search.addEventListener('input', draw);
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const f = found().filter((it) => !state.owned.includes(it.id));
+      if (search.value.trim() && f.length) take(f[0].id);
+    });
+    d.replaceChildren(dlgHead('dlg-shop-h', 'Which item did you buy?', d, 'Close'),
+      h('div', { class: 'fields' }, h('label', { for: 'shop-q' }, 'Find an item'), search), list);
+    draw(); openDialog(d); search.focus();
+  }
+
+  function openEnemies() {
+    const d = $('dlg-enemies');
+    const before = { state, undoStack, lastText };
+    const heroIds = (list) => list.map((e) => e.heroId).join();
+    let draft = state.enemies.slice();
+    /** Every tap is saved at once, as one undo step for the whole edit. */
+    const keep = () => {
+      const changed = heroIds(draft) !== heroIds(before.state.enemies);
+      lastText = changed ? (draft.length ? 'Enemy team changed' : 'Enemy team cleared') : before.lastText;
+      state = changed ? { ...before.state, enemies: draft } : before.state;
+      undoStack = changed ? before.undoStack.concat({ text: lastText, state: before.state }).slice(-MAX_UNDO) : before.undoStack.slice();
+      askNew = false; save(); render();
+    };
+    const heroes = Object.values(DATA.heroes).sort(byName);
+    const count = h('p', { class: 'hint', role: 'status' }), grid = h('ul', { class: 'hero-grid' });
+    const search = h('input', { type: 'search', id: 'enemy-q', placeholder: 'Type a name', autocomplete: 'off', spellcheck: 'false' });
+    const matches = () => { const q = search.value.trim().toLowerCase(); return heroes.filter((x) => x.name.toLowerCase().includes(q)); };
+    const toggle = (id) => {
+      if (draft.some((e) => e.heroId === id)) draft = draft.filter((e) => e.heroId !== id);
+      else if (draft.length < MAX_ENEMIES) draft = draft.concat(before.state.enemies.find((e) => e.heroId === id) || { heroId: id, fed: 0, lane: false });
+      keep(); draw();
+    };
+    function draw() {
+      const full = draft.length >= MAX_ENEMIES, found = matches();
+      count.textContent = full ? 'All 6 picked. Tap one again to swap it.' : draft.length + ' of 6 picked';
+      fill(grid, found.length ? found.map((x) => {
+        const on = draft.some((e) => e.heroId === x.id);
+        return h('li', {}, h('button', { type: 'button', class: 'hero-btn', 'aria-pressed': on, disabled: full && !on, 'data-k': 'h' + x.id, on: { click: () => toggle(x.id) } },
+          heroPic(x), on && icon('tick'), h('span', {}, x.name)));
+      }) : h('li', { class: 'none' }, 'No hero with that name.'));
+    }
+    search.addEventListener('input', draw);
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const f = matches();
+      if (search.value.trim() && f.length) { toggle(f[0].id); search.value = ''; draw(); }
+    });
+    d.replaceChildren(
+      h('div', { class: 'dlg-head' }, h('h2', { id: 'dlg-enemies-h' }, 'Enemy team'),
+        h('button', { type: 'button', class: 'btn quiet', on: { click: () => { draft = before.state.enemies.slice(); keep(); d.close(); } } }, 'Cancel'),
+        h('button', { type: 'button', class: 'btn done', on: { click: () => d.close() } }, 'Done')),
+      h('div', { class: 'fields' }, h('label', { for: 'enemy-q' }, 'Find a hero'), search), count, grid);
+    draw(); openDialog(d);
+    if (matchMedia('(hover: none)').matches) d.querySelector('.done').focus(); // no phone keyboard over the portraits
+    else search.focus();
+  }
+
+  function useBuild(build, auto) {
+    const same = build.heroId === state.build.heroId;
+    const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies };
+    if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
+      savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
+      store(KEY_BUILDS, JSON.stringify(savedBuilds));
+    }
+    $('dlg-build').close();
+    if (auto === true) delete next.byHand; else next.byHand = true; // your own choice stays for this match
+    act('Now using ' + build.name, next);
+  }
+
+  function openBuilds() {
+    const d = $('dlg-build');
+    let timer = 0, ctrl = null;
+    const heroSel = h('select', { id: 'b-hero' }, Object.values(DATA.heroes).sort(byName).map((x) => h('option', { value: x.id, selected: x.id === state.build.heroId }, x.name)));
+    const q = h('input', { type: 'search', id: 'b-name', placeholder: 'Any name', autocomplete: 'off', maxlength: 80 });
+    const sort = h('select', { id: 'b-sort' }, h('option', { value: 'weekly_favorites' }, 'Popular this week'), h('option', { value: 'updated_at' }, 'Newest first'), h('option', { value: 'favorites' }, 'Most liked ever'));
+    const results = h('div', { class: 'results' });
+    const row = (b, info, fn) => h('li', {}, h('button', { type: 'button', class: 'result', on: { click: pickTap(fn) } }, heroPic(hero(b.heroId)),
+      h('span', { class: 'result-text' }, h('strong', {}, b.name), h('span', {}, info)),
+      b.id === state.build.id ? h('em', {}, 'In use') : null));
+    const count = (b) => new Set(b.sections.flatMap((s) => s.items)).size;
+
+    const local = [DATA.defaultBuild].concat(savedBuilds);
+    const localList = h('ul', { class: 'result-list' }, local.map((b) =>
+      row(b, hero(b.heroId).name + ', ' + count(b) + ' items' + (b.source === 'online' ? ', saved here' : ', always available'), () => useBuild(b))));
+
+    const message = (title, text, retry) => results.replaceChildren(h('div', { class: 'msg', role: 'status' }, h('strong', {}, title), h('p', {}, text),
+      retry ? h('button', { type: 'button', class: 'btn', on: { click: search } }, 'Try again') : ''));
+
+    async function search() {
+      clearTimeout(timer);
+      if (ctrl) ctrl.abort();
+      const mine = ctrl = new AbortController();
+      const giveUp = setTimeout(() => mine.abort(), 15000);
+      message('Searching builds', 'Usually a second or two.');
+      try {
+        const p = new URLSearchParams({ hero_id: heroSel.value, search_name: q.value.trim(), limit: '30', only_latest: 'true', sort_by: sort.value, sort_direction: 'desc' });
+        const res = await fetch(API + '?' + p, { signal: mine.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const raw = await res.json();
+        if (mine !== ctrl) return;
+        const seen = new Set(), found = [];
+        for (const r of Array.isArray(raw) ? raw : []) {
+          const b = readOnline(r);
+          if (b && !seen.has(b.build.id)) { seen.add(b.build.id); found.push(b); }
+        }
+        // First the build you last used in the game for this hero, so you do not end up with someone's copy of it.
+        const heroId = Number(heroSel.value), used = !q.value.trim() && g.DBH_APP.gameBuilds[hero(heroId).code];
+        const own = used ? await buildFor(heroId, [], true, used).catch(() => null) : null;
+        if (mine !== ctrl) return;
+        if (own) {
+          const listed = found.findIndex((f) => f.build.id === own.id);
+          if (listed >= 0) found.splice(listed, 1);
+          found.unshift({ build: own, info: 'The build you last used in the game', game: true });
+        }
+        if (!found.length) message('No builds found', q.value.trim() ? 'Try a shorter name or another hero.' : 'Try another hero.');
+        else results.replaceChildren(h('ul', { class: 'result-list' }, found.map((f) => row(f.build, f.info, () => useBuild(f.build, f.game))))); // the game's build keeps following the game
+      } catch (e) {
+        if (mine !== ctrl) return;
+        message('Could not reach the build list', 'Check your internet. The builds above still work.', true);
+      } finally { clearTimeout(giveUp); }
+    }
+    const soon = () => { clearTimeout(timer); timer = setTimeout(search, 400); };
+    q.addEventListener('input', soon);
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+    heroSel.addEventListener('change', search); sort.addEventListener('change', search);
+
+    d.replaceChildren(dlgHead('dlg-build-h', 'Choose a build', d, 'Close'),
+      h('h3', { class: 'head' }, 'On this device'), localList,
+      h('h3', { class: 'head' }, 'Online builds'),
+      h('div', { class: 'fields three' },
+        h('div', {}, h('label', { for: 'b-hero' }, 'Hero'), heroSel),
+        h('div', {}, h('label', { for: 'b-name' }, 'Build name'), q),
+        h('div', {}, h('label', { for: 'b-sort' }, 'Show'), sort)),
+      results);
+    d.onclose = () => { clearTimeout(timer); const c = ctrl; ctrl = null; if (c) c.abort(); };
+    openDialog(d); search();
+  }
+
+  function readOnline(raw) {
+    try {
+      const build = cleanBuild(ENGINE.normalizeBuild(raw, DATA));
+      if (!build) return null;
+      build.source = 'online';
+      const hb = raw.hero_build || {};
+      const listed = new Set(((hb.details && hb.details.mod_categories) || []).flatMap((c) => (c.mods || []).map((m) => m.ability_id)));
+      const gone = [...listed].filter((i) => !item(i)).length;
+      const bits = [];
+      if (hb.last_updated_timestamp) bits.push('Updated ' + new Date(hb.last_updated_timestamp * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }));
+      const likes = raw.num_weekly_favorites || raw.num_favorites;
+      if (likes) bits.push(num(likes) + ' likes' + (raw.num_weekly_favorites ? ' this week' : ''));
+      bits.push(new Set(build.sections.flatMap((s) => s.items)).size + ' items');
+      if (gone) bits.push(gone + ' no longer in the shop');
+      return { build, info: bits.join(', ') };
+    } catch (e) { return null; }
+  }
+
+  ['dlg-build', 'dlg-enemies', 'dlg-item', 'dlg-shop'].forEach((id) => setUpDialog($(id)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && askNew) { askNew = false; renderTop(); } });
+  boot();
+
+  /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
+  async function buildFor(heroId, items, fresh, gameBuild) {
+    // The build you last used in the game itself comes first.
+    if (gameBuild) {
+      const have = savedBuilds.concat(DATA.defaultBuild).find((b) => b.id === gameBuild && b.heroId === heroId);
+      if (have) return have;
+      try {
+        const res = await fetch(API + '?' + new URLSearchParams({ build_id: gameBuild, only_latest: 'true' }), { signal: AbortSignal.timeout(15000) });
+        const b = res.ok && (await res.json()).map(readOnline).find((x) => x && x.build.id === gameBuild && x.build.heroId === heroId);
+        if (b) return b.build;
+      } catch (e) { /* offline: fall through */ }
+      if (fresh) throw new Error('not online');
+    }
+    const known = !fresh && savedBuilds.concat(DATA.defaultBuild).find((b) => b.heroId === heroId);
+    if (known) return known;
+    const p = new URLSearchParams({ hero_id: heroId, limit: '30', only_latest: 'true', sort_by: 'weekly_favorites', sort_direction: 'desc' });
+    const res = await fetch(API + '?' + p, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const found = pickBuild((await res.json()).map(readOnline).filter(Boolean).map((x) => x.build), items, DATA);
+    if (!found) throw new Error('no build');
+    return found;
+  }
+  // For js/auto.js (desktop app): reads the match and changes it the same way a tap does.
+  g.DBH_APP = {
+    gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), act, useBuild, buildFor, fit: (items) => fitOf(state.build, items, DATA),
+    quiet(next) { state = next; save(); render(); },
+    setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
+    setLead(n) { lead = n; renderPlay(); },
+    next() { const p = result && result.next; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay } : null; },
+    setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
+    ui: { h, fill, num, hero, heroPic, readOnline }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

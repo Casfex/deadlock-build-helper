@@ -1,0 +1,11 @@
+fonts/local/
+src-tauri/target/
+src-tauri/dist/
+src-tauri/gen/
+app/
+src-tauri/tests/pictures/
+*.exe
+*.log
+.claude/settings.local.json
+reader-mod/base/
+reader-mod/dist/

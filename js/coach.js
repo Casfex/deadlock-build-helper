@@ -1,0 +1,104 @@
+/* Watches how the match goes: when to shop, what keeps killing you, when to fight, and a short report. Pure, so tests can run it in Node. */
+(function (g) {
+  'use strict';
+  const REMIND = 90, TIMES = 3;       // seconds between two alerts for the same item, and how many
+  const WORTH = 1600;                 // cheaper items can wait until you pass the shop anyway
+  const SPIKE = 90, BIG = 3200;      // a big item gives you a good moment for this many seconds
+  const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs
+  const TEAM_FROM = 5000, TEAM_SHOW = 45, TEAM_AGAIN = 300; // own souls before teams are compared; seconds shown, and until it is said again
+  const HEAVY = 0.6;                  // share of the damage that makes a death a gun or spirit death
+  const num = (n) => Math.round(n).toLocaleString('en-US');
+
+  function makeCoach(DATA, clock = () => Date.now()) {
+    let c;
+    const reset = (now) => {
+      c = { start: now, last: now, foes: [], can: 0, rung: null, rings: 0, rungAt: 0, up: 9, dying: null, deaths: [], owned: null, spike: null,
+        damage: '', band: 0, bandAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
+    };
+    reset(clock() / 1000);
+
+    /** r = one look, out = what the tracker made of it, next = { id, name, pay } or null. */
+    function step(r, out, next) {
+      const now = clock() / 1000;
+      if (!r || out.other) return { message: null, ring: false, report: null, tips: [] };
+      const foes = out.state.enemies.map((e) => e.heroId);
+      const others = foes.length >= 4 && c.foes.length >= 4 && foes.filter((id) => c.foes.includes(id)).length <= 2;
+      if (out.says.includes('New match') || others || now - c.last > 20 * 60) reset(now);
+      if (foes.length >= 4) c.foes = foes;
+      const passed = Math.min(10, now - c.last), purse = out.purse;
+      c.last = now;
+      if (out.me) { c.heroId = out.me; c.build = out.state.build.name; }
+      if (out.lead) c.lead = out.lead;
+
+      // Deaths. The dead look can flicker, so a new one counts only after some time alive.
+      if (out.dead) {
+        if (c.up >= 5) { c.dying = { kind: null }; c.deaths.push(c.dying); }
+        c.up = 0;
+        const damage = r.damage ? r.damage.gun + '/' + r.damage.spirit : '';
+        // The same report again: still the death before this one.
+        if (damage && c.dying && !c.dying.kind && damage === c.damage) { c.deaths.pop(); c.dying = c.deaths[c.deaths.length - 1] || null; }
+        if (r.damage && c.dying && !c.dying.kind) {
+          c.damage = damage;
+          const gun = r.damage.gun / Math.max(1, r.damage.gun + r.damage.spirit);
+          c.dying.kind = gun >= HEAVY ? 'gun' : gun <= 1 - HEAVY ? 'spirit' : 'mixed';
+        }
+      } else c.up++;
+
+      // Items
+      const owned = out.state.owned;
+      if (c.owned) for (const id of owned) if (!c.owned.includes(id)) { c.buys++; if (DATA.items[id].cost >= BIG) c.spike = { id, at: now }; }
+      c.owned = owned.slice();
+
+      const can = !!next && purse !== null && purse >= next.pay;
+      if (!out.dead && next && purse !== null) { c.watched += passed; if (can) c.waited += passed; c.most = Math.max(c.most, purse); }
+      c.can = can ? c.can + 1 : 0;
+
+      const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
+      let ring = false;
+      const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
+      const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
+      if (c.can >= 2 && !r.shop && purse >= WORTH) {
+        if (c.rung !== next.id) { c.rung = next.id; c.rings = 0; c.rungAt = -Infinity; }
+        if (!out.dead && c.rings < TIMES && now - c.rungAt >= REMIND) { ring = true; c.rings++; c.rungAt = now; }
+        if (out.dead) all.push({ kind: 'shop', text: `When you are back, first buy ${next.name}. You carry ${num(purse)} souls.` });
+        else if (pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
+        else all.push({ kind: 'shop', text: `Go shop now: you can buy ${next.name}. You carry ${num(purse)} souls.` });
+      }
+      if (!out.dead && out.away >= 3) all.unshift({ kind: 'power', text: `${out.away} enemies look dead. Take a guardian, walker or the mid boss now.` });
+      if (!out.dead && c.spike && now - c.spike.at < SPIKE) all.push({ kind: 'power', text: `You just got ${DATA.items[c.spike.id].name}. Good moment to fight with your team.` });
+      const band = !(out.souls >= TEAM_FROM) || !out.teamLead ? 0 : out.teamLead >= AHEAD ? 1 : out.teamLead <= BEHIND ? -1 : 0;
+      if (band && (band !== c.band || now - c.bandAt > TEAM_AGAIN)) { c.band = band; c.bandAt = now; }
+      const tell = band && band === c.band && now - c.bandAt < TEAM_SHOW;
+      if (tell && band > 0) all.push({ kind: 'power', text: `Your team is ${Math.round((out.teamLead - 1) * 100)}% ahead on souls. Group up and take an objective.` });
+      else if (tell) all.push({ kind: 'farm', text: `Your team is ${Math.round((1 - out.teamLead) * 100)}% behind on souls. Farm safe lanes, and fight only near your own objectives.` });
+      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, report: report() };
+    }
+
+    /** Null until the app followed the match for five minutes. */
+    function report() {
+      if (c.last - c.start < 300 || !c.heroId) return null;
+      return { id: Math.round(c.start), minutes: Math.round((c.last - c.start) / 60), heroId: c.heroId, build: c.build, deaths: c.deaths.map((d) => d.kind),
+        waited: c.watched ? Math.round(c.waited / c.watched * 100) : null, most: c.most, buys: c.buys, lead: c.lead };
+    }
+    return { step };
+  }
+
+  /** The three lines of a report. earlier = older reports, to compare with. */
+  function lines(r, earlier) {
+    const known = r.deaths.filter(Boolean), count = (k) => known.filter((d) => d === k).length, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const top = ['spirit', 'gun'].sort((a, b) => count(b) - count(a))[0], main = count(top) >= 2 && count(top) > known.length / 2 ? top : null;
+    const past = earlier.map((e) => e.waited).filter((v) => v !== null), usual = past.length ? past.reduce((a, b) => a + b, 0) / past.length : null;
+    const killed = !r.deaths.length ? 'The app saw no deaths.' : `The app saw ${plural(r.deaths.length, 'death')}. ` + (!known.length ? 'The damage could not be read.'
+      : main ? `${count(main)} of the ${known.length} it could read were mostly ${main} damage.` : `No clear pattern in the ${known.length} it could read.`);
+    const souls = r.waited === null ? 'Your souls could not be read.' : `You could already buy the next item ${r.waited}% of the time. Most souls unspent: ${num(r.most)}.`
+      + (usual === null || Math.abs(r.waited - usual) < 5 ? '' : r.waited < usual ? ` Better than your usual ${Math.round(usual)}%.` : ` Worse than your usual ${Math.round(usual)}%.`);
+    const next = r.waited !== null && r.waited >= 35 ? 'Go to the shop at the first alert, before the next fight.'
+      : main ? `Buy ${main === 'gun' ? 'bullet' : 'spirit'} resist earlier.`
+        : r.deaths.length / Math.max(1, r.minutes) > 0.25 ? 'You died often. Stay closer to your team and leave fights earlier.' : 'Keep doing this. Nothing stood out.';
+    return [['What killed you', killed], ['Your souls', souls], ['Next time', next]];
+  }
+
+  const X = { makeCoach, lines };
+  g.DBH_COACH = X;
+  if (typeof module !== 'undefined') module.exports = X;
+})(typeof window !== 'undefined' ? window : globalThis);

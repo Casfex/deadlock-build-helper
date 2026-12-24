@@ -1,0 +1,688 @@
+// Advice rules for the Deadlock Build Helper. Pure functions: no DOM, no clock, no randomness, inputs are never changed.
+//
+// State has one field on top of the contract in BRIEF.md:
+//   history: [{ itemId, consumed: [itemId], skipped: bool }]   one entry per buy, oldest first; undoBuy removes it
+// It tells undoBuy which components to give back and whether the item was skipped before, and tells recommend
+// whether the last buys were counters. Saved states without it still work: undo then only removes the item, and
+// the order of the owned items counts as the order of buying.
+(function (g) {
+  'use strict';
+
+  const PHASES = ['early', 'mid', 'late'];
+  const MID_AT = 6400;
+  const LATE_AT = 19200;
+  const MAX_ENEMIES = 6;
+  const MAX_ALTERNATIVES = 3;
+  // 9 slots plus 3 flex slots that open during the match. The asset API does not list this; in 20 real matches of
+  // 40+ minutes (December 2026) players filled up to 12 slots and stopped there.
+  const MAX_SLOTS = 12;
+  const MAX_COUNTERS_IN_A_ROW = 2;
+  const LATE_COST = 3200; // cheapest item worth buying as a late upgrade
+  const MIN_GAIN = 1600; // how much more expensive a swap has to be
+  const MAX_REASON = 110;
+  const THREATS = ['gun', 'spirit', 'healing', 'cc', 'burst', 'mobile', 'tank'];
+
+  // Threat points per enemy, by fed level. Six normal lane opponents give 6 * 0.15 * 1.5 = 1.35, just under TRIGGER.
+  // A strong 'mixed' hero gives 1.5 to gun and to spirit, just enough for both.
+  const FED_POINTS = [0.15, 3, 6];
+  const TRAIT_FACTOR = 0.8; // a trait weighs a little less than the main damage type
+  const LANE_FACTOR = 1.5;
+  const PROBLEM_POINTS = 10;
+  const TRIGGER = 1.5;
+  const GATE = 0.5; // points a counter has to be better than the next item of the build, to go first
+  const EARLY = 1; // the same for an optional item when no enemy is strong yet
+  const HELPS = 0; // points of win chance (data/evidence.js) a counter from the build needs
+  const HELPS_OUTSIDE = 0.5; // and one that is not in the build
+  const MAX_OUTSIDE = 2; // it stays your build
+  const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
+  const VERY_FED = 4.75; // enemy points from which a second, higher tier counter is worth it
+
+  // ---------- reading input safely ----------
+
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const ids = (v) => list(v).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const itemsOf = (data) => (data && data.items) || {};
+  const itemOf = (data, id) => (has(itemsOf(data), id) ? itemsOf(data)[id] : null);
+  // Tier 5 items have a placeholder price and cannot be bought normally: never advise or count them.
+  const usable = (item) => !!item && !(item.tier >= 5) && Number.isFinite(item.cost);
+  const componentsOf = (data, id) => ids((itemOf(data, id) || {}).components);
+
+  function sectionsOf(build) {
+    return list(build && build.sections).filter((s) => s && typeof s === 'object').map((s) => ({
+      name: typeof s.name === 'string' && s.name.trim() ? s.name : 'this build',
+      note: typeof s.note === 'string' ? s.note : '',
+      phase: PHASES.includes(s.phase) ? s.phase : 'mid',
+      role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
+      max: Number.isInteger(s.max) && s.max > 0 ? s.max : null,
+      min: Number.isInteger(s.min) && s.min > 0 ? s.min : 0,
+      ordered: s.ordered === true,
+      items: ids(s.items),
+    }));
+  }
+
+  function enemiesOf(state) {
+    return list(state && state.enemies)
+      .filter((e) => e && typeof e === 'object' && e.heroId != null)
+      .slice(0, MAX_ENEMIES)
+      .map((e) => ({ heroId: e.heroId, fed: Math.min(2, Math.max(0, Math.round(Number(e.fed)) || 0)), lane: !!e.lane }));
+  }
+
+  const historyOf = (state) => list(state && state.history)
+    .filter((h) => h && Number.isInteger(h.itemId))
+    .map((h) => ({ itemId: h.itemId, consumed: ids(h.consumed), skipped: h.skipped === true }));
+
+  // A complete copy of the state. Unknown extra fields and empty enemy slots of the page are kept.
+  function copyState(state) {
+    const s = state && typeof state === 'object' ? state : {};
+    return {
+      ...s,
+      build: s.build || null,
+      enemies: list(s.enemies).map((e) => (e && typeof e === 'object' ? { ...e } : e)),
+      problems: { ...(s.problems || {}) },
+      owned: ids(s.owned),
+      sold: ids(s.sold),
+      skipped: ids(s.skipped),
+      phase: PHASES.includes(s.phase) ? s.phase : 'auto',
+      history: historyOf(s),
+    };
+  }
+
+  const newState = (build) => copyState({ build });
+
+  // ---------- items and money ----------
+
+  // The item itself plus everything it is built from.
+  function treeOf(data, id, seen = new Set()) {
+    if (seen.has(id)) return seen;
+    seen.add(id);
+    componentsOf(data, id).forEach((c) => treeOf(data, c, seen));
+    return seen;
+  }
+
+  // Owned components that buying this item uses up. Each owned copy is used once.
+  function consumedBy(data, id, owned) {
+    const left = ids(owned);
+    const used = [];
+    const visit = (item, path) => componentsOf(data, item).forEach((c) => {
+      if (path.includes(c)) return;
+      const at = left.indexOf(c);
+      if (at >= 0) used.push(left.splice(at, 1)[0]);
+      else visit(c, [...path, c]);
+    });
+    visit(id, [id]);
+    return used;
+  }
+
+  const costOf = (data, id) => (usable(itemOf(data, id)) ? itemOf(data, id).cost : 0);
+  const total = (data, itemIds) => itemIds.reduce((sum, id) => sum + costOf(data, id), 0);
+  const payFor = (data, id, owned) => Math.max(0, costOf(data, id) - total(data, consumedBy(data, id, owned)));
+
+  function phaseOf(state, data) {
+    if (state && PHASES.includes(state.phase)) return state.phase;
+    const bought = total(data, [...ids(state && state.owned), ...ids(state && state.sold)]);
+    return bought < MID_AT ? 'early' : bought < LATE_AT ? 'mid' : 'late';
+  }
+
+  function buy(state, itemId, data) {
+    const s = copyState(state);
+    const id = Number(itemId);
+    if (!itemOf(data, id) || s.owned.includes(id)) return s;
+    const consumed = consumedBy(data, id, s.owned);
+    consumed.forEach((c) => s.owned.splice(s.owned.indexOf(c), 1));
+    s.owned.push(id);
+    s.history.push({ itemId: id, consumed, skipped: s.skipped.includes(id) });
+    s.skipped = s.skipped.filter((x) => x !== id);
+    return s;
+  }
+
+  function undoBuy(state, itemId) {
+    const s = copyState(state);
+    const id = Number(itemId);
+    const at = s.owned.lastIndexOf(id);
+    if (at < 0) return s;
+    const entry = s.history.map((h) => h.itemId).lastIndexOf(id);
+    const { consumed, skipped } = entry < 0 ? { consumed: [], skipped: false } : s.history.splice(entry, 1)[0];
+    s.owned.splice(at, 1);
+    s.owned.splice(at, 0, ...consumed.filter((c) => !s.owned.includes(c))); // one may have been bought again since
+    if (skipped && !s.skipped.includes(id)) s.skipped.push(id);
+    return s;
+  }
+
+  function sell(state, itemId) {
+    const s = copyState(state);
+    const at = s.owned.lastIndexOf(Number(itemId));
+    if (at >= 0) s.sold.push(s.owned.splice(at, 1)[0]);
+    return s;
+  }
+
+  function skip(state, itemId) {
+    const s = copyState(state);
+    const id = Number(itemId);
+    if (Number.isInteger(id) && id > 0 && !s.skipped.includes(id) && !s.owned.includes(id)) s.skipped.push(id);
+    return s;
+  }
+
+  // ---------- threats ----------
+
+  // How strongly a hero carries a threat: 0 to 1.
+  function heroShare(knowledge, heroId, key) {
+    const heroes = (knowledge && knowledge.heroes) || {};
+    const hero = has(heroes, heroId) ? heroes[heroId] : null;
+    if (!hero) return 0;
+    if (key === 'gun' || key === 'spirit') return hero.damage === key ? 1 : hero.damage === 'mixed' ? 0.5 : 0;
+    return list(hero.traits).includes(key) ? TRAIT_FACTOR : 0;
+  }
+
+  // Per threat: points from enemies, whether the button is pressed, and which strong enemies cause it.
+  function readThreats(state, knowledge, early) {
+    const enemies = enemiesOf(state);
+    const problems = (state && state.problems) || {};
+    const out = {};
+    THREATS.forEach((key) => {
+      const sources = enemies
+        .map((e) => ({
+          ...e,
+          points: FED_POINTS[e.fed] * (e.lane && early ? LANE_FACTOR : 1) * heroShare(knowledge, e.heroId, key),
+        }))
+        .filter((e) => e.points > 0)
+        .sort((a, b) => b.points - a.points);
+      const enemyPoints = sources.reduce((sum, e) => sum + e.points, 0);
+      const problem = has(problems, key) && problems[key] === true;
+      const score = Math.round((enemyPoints + (problem ? PROBLEM_POINTS : 0)) * 100) / 100;
+      out[key] = { key, score, enemyPoints, problem, strong: sources.filter((e) => e.fed > 0), triggered: score >= TRIGGER };
+      out[key].wantsSecond = problem || enemyPoints >= VERY_FED;
+    });
+    return out;
+  }
+
+  // Pass data (optional third argument) so the lane bonus follows the automatic phase.
+  // Without data an automatic phase counts as early.
+  function threatScores(state, knowledge, data) {
+    const phase = data ? phaseOf(state, data) : (state && state.phase) || 'auto';
+    const threats = readThreats(state, knowledge, phase === 'early' || phase === 'auto');
+    return Object.fromEntries(THREATS.map((k) => [k, threats[k].score]));
+  }
+
+  // ---------- build notes ----------
+
+  // Finds an item in free text by full name, or by a word that only one item of the section has.
+  function mentions(text, itemIds, data) {
+    const low = text.toLowerCase();
+    const words = (id) => String(itemOf(data, id).name).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+    const found = [];
+    itemIds.forEach((id) => {
+      const unique = words(id).filter((w) => !itemIds.some((o) => o !== id && words(o).includes(w)));
+      for (const term of [String(itemOf(data, id).name).toLowerCase(), ...unique]) {
+        const at = low.search(new RegExp(`\\b${term.replace(/[^a-z0-9 ]/g, '.')}\\b`));
+        if (at >= 0) { found.push({ id, at }); break; }
+      }
+    });
+    return found.sort((a, b) => a.at - b.at).map((f) => f.id);
+  }
+
+  // "X is the default, then Y" -> [X, Y]
+  function defaultsIn(note, itemIds, data) {
+    for (const clause of note.split(/[.;|\n]/)) {
+      const at = clause.search(/\bdefault\b/i);
+      if (at < 0) continue;
+      const after = clause.slice(at);
+      const first = mentions(clause.slice(0, at), itemIds, data).pop() || mentions(after, itemIds, data)[0];
+      if (!first) continue;
+      const then = after.match(/\bthen\b(.*)/i);
+      const second = then ? mentions(then[1], itemIds, data).find((id) => id !== first) : null;
+      return second ? [first, second] : [first];
+    }
+    return [];
+  }
+
+  // ---------- reasons ----------
+
+  const short = (text, n) => {
+    const chars = Array.from(String(text));
+    return chars.length <= n ? chars.join('') : `${chars.slice(0, n - 3).join('').trimEnd()}...`;
+  };
+  const fit = (...options) => options.find((o) => o.length <= MAX_REASON) || short(options[options.length - 1], MAX_REASON);
+  const quote = (section) => `"${short(section.name, 28)}"`;
+  const lowerFirst = (text) => (/^[A-Z][a-z']*\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
+
+  const THREAT_TEXT = {
+    gun: ['hits hard with bullets', 'gun damage'],
+    spirit: ['hits hard with spirit damage', 'spirit damage'],
+    healing: ['heals a lot', 'enemy healing'],
+    cc: ['can stun or slow you', 'being stunned or slowed'],
+    burst: ['can take you down very fast', 'burst damage'],
+    mobile: ['is hard to catch', 'chasing fast enemies'],
+    tank: ['is hard to kill', 'killing tanky enemies'],
+  };
+
+  function counterReason(threat, id, second, ctx, outside) {
+    const info = ((ctx.knowledge && ctx.knowledge.threats) || {})[threat.key] || {};
+    const why = typeof (info.why || {})[id] === 'string' ? info.why[id].trim().replace(/\.$/, '') : '';
+    const [does, noun] = THREAT_TEXT[threat.key];
+    const top = threat.strong[0];
+    const heroes = (ctx.data && ctx.data.heroes) || {};
+    const who = top && has(heroes, top.heroId) ? short(heroes[top.heroId].name, 24) : 'An enemy';
+    const state = top && (top.fed === 2 ? 'very fed' : 'strong');
+    let start;
+    if (second) start = threat.problem ? `You are struggling with ${noun}, so a second counter can help` : `${who} is ${state}, so a second counter can help`;
+    else if (threat.problem) start = `You are struggling with ${noun}`;
+    else if (threat.strong.length > 1) start = `${who} ${does}, and more than one enemy is strong`;
+    else start = `${who} is ${state} and ${does}`;
+    if (outside) {
+      const lead = 'Not in your build, but it wins often on your hero against this team';
+      return why ? fit(`${lead}: ${lowerFirst(why)}.`, `${lead}.`) : fit(`${lead}.`);
+    }
+    const plain = second ? `${start}.` : `${start}, and this should help.`;
+    if (!why) return fit(plain);
+    return fit(`${start}: ${lowerFirst(why)}.`, `${second ? 'A second counter for' : 'Against'} ${noun}: ${lowerFirst(why)}.`, plain);
+  }
+
+  function coreReason(c, ctx) {
+    const { section, id } = c;
+    const name = quote(section);
+    const used = consumedBy(ctx.data, id, ctx.owned);
+    if (used.length) {
+      const pay = payFor(ctx.data, id, ctx.owned);
+      const from = itemOf(ctx.data, used[0]).name;
+      return fit(`Upgrades your ${from}, so you only pay ${pay} more souls.`, 'Upgrades something you own, so it costs less.');
+    }
+    const step = PHASES.indexOf(section.phase) - PHASES.indexOf(ctx.phase);
+    if (c.missed) {
+      const does = String(itemOf(ctx.data, id).desc || '').trim().replace(/\.$/, '');
+      const lead = `You still miss this from ${name}`;
+      return does ? fit(`${lead}: ${lowerFirst(does)}.`, `${lead}, so get it before the ${ctx.phase} items.`) : fit(`${lead}.`);
+    }
+    if (step !== 0) {
+      // Say why we are in another phase: that part of the build is done, was skipped, or never existed.
+      const label = step > 0 ? ctx.phase : 'later';
+      const status = ctx.coreStatus((p) => (step > 0 ? p === ctx.phase : PHASES.indexOf(p) > PHASES.indexOf(section.phase)));
+      const cause = {
+        none: `This build has no ${label} core items`,
+        skipped: `You skipped the rest of the ${label} core items`,
+        full: `The other ${label} core items are not worth a slot now`,
+        done: `Your ${label} core items are done`,
+      }[status];
+      return fit(`${cause}, so ${step > 0 ? 'start on' : 'pick up what is left in'} ${name}.`);
+    }
+    if (c.rank === 0) return fit(`The build's note calls this the default buy in ${name}.`);
+    if (c.rank === 1) return fit(`The build's note puts this right after the default buy in ${name}.`);
+    const started = section.items.some((i) => ctx.passed.has(i));
+    const last = started && section.items.every((i) => i === id || ctx.passed.has(i));
+    const lead = last ? `Finishes ${name}`
+      : section.ordered ? `${started ? 'Next in line in' : 'First up in'} ${name}`
+        : `${started ? 'Another good pick from' : 'A good first buy from'} ${name}`;
+    // Say what the item does when that fits, so the player learns something.
+    const desc = String(itemOf(ctx.data, id).desc || '').trim().replace(/\.$/, '');
+    const plain = `${lead}${section.ordered && !last ? ', which goes left to right' : ''}.`;
+    return desc ? fit(`${lead}: ${lowerFirst(desc)}.`, plain) : fit(plain);
+  }
+
+  // ---------- recommend ----------
+
+  function recommend(state, data, knowledge) {
+    const s = copyState(state);
+    const phase = phaseOf(s, data);
+    const sections = sectionsOf(s.build).map((sec) => ({ ...sec, items: sec.items.filter((id) => usable(itemOf(data, id))) }));
+    const threats = readThreats(s, knowledge, phase === 'early');
+    const gone = [...s.owned, ...s.sold];
+    // Owned or sold items and all their components: no reason to buy any of those again.
+    const passed = new Set(gone.flatMap((id) => [...treeOf(data, id)]));
+    const ctx = { data, knowledge, phase, owned: s.owned, passed };
+
+    const open = (id) => !passed.has(id) && !s.skipped.includes(id);
+    // An owned upgrade of a section item counts for that section too.
+    const takenFrom = (sec, from) => new Set(from.filter((o) => [...treeOf(data, o)].some((id) => sec.items.includes(id)))).size;
+    const hasRoom = (sec) => sec.max === null || takenFrom(sec, sec.role === 'core' ? gone : s.owned) < sec.max;
+
+    ctx.coreStatus = (inPhase) => {
+      const group = sections.filter((sec) => sec.role === 'core' && sec.items.length && inPhase(sec.phase));
+      if (!group.length) return 'none';
+      const left = group.filter(hasRoom).flatMap((sec) => sec.items).filter((id) => !passed.has(id));
+      if (left.some((id) => !s.skipped.includes(id))) return 'full'; // passed over because no slot is worth giving up
+      return left.length ? 'skipped' : 'done';
+    };
+
+    const pick = (id, kind, threat, sec, reason) => ({
+      itemId: id, kind, threat, section: sec.name, pay: payFor(data, id, s.owned), reason,
+    });
+
+    // What real matches say (data/evidence.js), in points of win chance: how much an item helps your own hero, plus how much
+    // better or worse than usual it does against each hero of the enemy team. How rich those are makes no clear difference.
+    const own = ((knowledge && knowledge.own) || {})[s.build && s.build.heroId] || null;
+    const foes = enemiesOf(s).map((e) => ((knowledge && knowledge.foe) || {})[e.heroId]).filter(Boolean);
+    const proven = !!own;
+    const worth = (id) => ((own || {})[id] || 0) + foes.reduce((n, f) => n + (f[id] || 0), 0);
+    // Why an optional item goes first: the enemy it does best against, or your own hero.
+    const earlyReason = (id) => {
+      const best = enemiesOf(s).map((e) => [((knowledge.foe || {})[e.heroId] || {})[id] || 0, e.heroId]).sort((a, b) => b[0] - a[0])[0];
+      const name = best && best[0] >= 0.2 && has(data.heroes, best[1]) ? short(data.heroes[best[1]].name, 24) : null;
+      return name ? fit(`Does better in real matches than your next build item, also against ${name}.`) : fit('Does better on your hero in real matches than your next build item.');
+    };
+    const NOT_IN_BUILD = { name: 'Not in your build' };
+    const inBuild = new Set(sections.flatMap((sec) => sec.items).flatMap((id) => [...treeOf(data, id)]));
+    const outsiders = gone.filter((id) => !inBuild.has(id)).length;
+
+    // Core items, best first: this phase, then later ones, then what was left behind.
+    const now = PHASES.indexOf(phase);
+    const order = [...PHASES.slice(now), ...PHASES.slice(0, now).reverse()];
+    // The phase follows the souls you spent, counters included. So late can start while big mid items
+    // are still missing: those go first. Cheap leftovers do not, and neither does a phase the player picked by hand.
+    const missed = (c) => s.phase === 'auto' && phase === 'late' && c.section.phase === 'mid' && costOf(data, c.id) >= LATE_COST;
+    const core = order
+      .flatMap((p) => sections.filter((sec) => sec.role === 'core' && sec.phase === p && hasRoom(sec)))
+      .flatMap((section) => {
+        const defaults = section.ordered ? [] : defaultsIn(section.note, section.items, data);
+        const found = section.items.filter(open).map((id, index) => {
+          const at = defaults.indexOf(id);
+          const upgrade = consumedBy(data, id, s.owned).length ? 0 : 1;
+          return { id, section, index, upgrade, rank: at < 0 ? 2 : at };
+        });
+        return section.ordered ? found : found.sort((a, b) => a.rank - b.rank || a.upgrade - b.upgrade || a.index - b.index);
+      })
+      .map((c) => ({ ...c, missed: missed(c) }))
+      .sort((a, b) => b.missed - a.missed);
+
+    // Counters
+    const listFor = (key) => ids((((knowledge && knowledge.threats) || {})[key] || {}).items);
+    const covering = (key, itemIds) => {
+      const good = listFor(key);
+      return itemIds.filter((o) => usable(itemOf(data, o)) && [...treeOf(data, o)].some((id) => good.includes(id)));
+    };
+    const cover = Object.fromEntries(THREATS.map((k) => [k, covering(k, s.owned)]));
+
+    // Items of this build against a threat, best first: this phase, then earlier ones. Never from a later phase.
+    const countersFor = (key, minTier) => {
+      const good = listFor(key);
+      const t = threats[key];
+      if (proven) {
+        const best = (a, b) => worth(b.id) - worth(a.id) || good.indexOf(a.id) - good.indexOf(b.id);
+        const suits = (id) => open(id) && itemOf(data, id).tier >= minTier;
+        const found = sections.filter((sec) => PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
+          .flatMap((sec) => sec.items.map((id) => ({ id, section: sec })))
+          .filter((c) => good.includes(c.id) && suits(c.id) && (t.problem || worth(c.id) >= HELPS)).sort(best);
+        // The build has no good answer to a very fed enemy: then one from outside the build.
+        if (found.length || !t.strong.some((e) => e.fed === 2) || !DEFEND.includes(key) || outsiders >= MAX_OUTSIDE) return found;
+        return good.filter((id) => usable(itemOf(data, id)) && suits(id) && itemOf(data, id).tier <= now + 2 && worth(id) >= HELPS_OUTSIDE)
+          .map((id) => ({ id, section: NOT_IN_BUILD })).sort(best);
+      }
+      return PHASES.slice(0, now + 1).reverse().flatMap((p) => sections
+        .filter((sec) => sec.phase === p && hasRoom(sec))
+        .flatMap((sec) => sec.items.map((id) => ({ id, section: sec })))
+        .filter((c) => good.includes(c.id) && open(c.id) && itemOf(data, c.id).tier >= minTier)
+        .sort((a, b) => good.indexOf(a.id) - good.indexOf(b.id)));
+    };
+
+    const sorted = THREATS.map((k) => threats[k]).sort((a, b) => b.score - a.score);
+    const triggered = sorted.filter((t) => t.triggered);
+
+    // With all slots full, a new item needs room: sell the cheapest one that has no more use in this build.
+    const held = s.owned.filter((id) => itemOf(data, id));
+    // The desktop app can tell how many slots are open; the last ones unlock during the match.
+    const maxSlots = Number.isInteger(s.slots) && s.slots >= 1 ? Math.min(s.slots, MAX_SLOTS) : MAX_SLOTS;
+    const full = held.length >= maxSlots;
+    const needed = new Set(sections.flatMap((sec) => sec.items).filter(open).flatMap((id) => [...treeOf(data, id)]));
+    const spare = held.filter((id) => usable(itemOf(data, id)) && !needed.has(id)
+      && !triggered.some((t) => covering(t.key, [id]).length))
+      .sort((a, b) => costOf(data, a) - costOf(data, b))[0] || null;
+    const usesOwned = (id) => consumedBy(data, id, s.owned).length > 0;
+    // Never advise a downgrade. An equal swap is only worth it against a problem button or a very fed enemy.
+    const fits = (id, threat) => {
+      if (!full || usesOwned(id)) return true;
+      if (!spare) return false;
+      const gain = costOf(data, id) - costOf(data, spare);
+      return gain > 0 || (gain === 0 && !!threat && (threat.problem || threat.strong.some((e) => e.fed === 2)));
+    };
+
+    const answers = (group, second) => group.map((t) => {
+      const minTier = second ? Math.max(...cover[t.key].map((id) => itemOf(data, id).tier)) + 1 : 0;
+      return {
+        threat: t,
+        picks: countersFor(t.key, minTier).filter((c) => fits(c.id, t)).map((c) => pick(c.id, 'counter', t.key, c.section, counterReason(t, c.id, second, ctx, c.section === NOT_IN_BUILD))),
+      };
+    }).filter((a) => a.picks.length);
+    const uncovered = answers(triggered.filter((t) => !cover[t.key].length), false);
+    const seconds = answers(triggered.filter((t) => cover[t.key].length === 1 && t.wantsSecond), true);
+
+    // How many of the last buys in a row were counters. A buy counts when it was the first answer (or the wanted
+    // second one) to a threat that is triggered now, or when it comes from a counter section only.
+    const buys = s.history.length ? s.history : s.owned.map((id) => ({ itemId: id, consumed: [] }));
+    const inRole = (id, isCore) => sections.some((sec) => (sec.role === 'core') === isCore && sec.items.includes(id));
+    const wasCounter = ({ itemId, consumed }, index) => {
+      if (inRole(itemId, false) && !inRole(itemId, true)) return true;
+      const later = buys.slice(index).map((b) => b.itemId);
+      const before = [...s.owned.filter((id) => !later.includes(id)), ...consumed];
+      return triggered.some((t) => {
+        if (!covering(t.key, [itemId]).length) return false;
+        const had = covering(t.key, before);
+        return !had.length || (had.length === 1 && t.wantsSecond && itemOf(data, itemId).tier > itemOf(data, had[0]).tier);
+      });
+    };
+    let streak = 0;
+    while (streak < buys.length && wasCounter(buys[buys.length - 1 - streak], buys.length - 1 - streak)) streak++;
+
+    // A second counter in a row only for a problem button or a very fed enemy without any answer yet; never a third.
+    const unanswered = (e) => !THREATS.some((k) => heroShare(knowledge, e.heroId, k) > 0 && cover[k].length);
+    const urgent = streak >= MAX_COUNTERS_IN_A_ROW ? [] : uncovered.filter(({ threat }) => threat.problem || threat.strong.some((e) => e.fed === 2 && unanswered(e)));
+
+    const corePicks = core.filter((c) => fits(c.id)).map((c) => pick(c.id, 'core', null, c.section, coreReason(c, ctx)));
+
+    // Late counter sections that ask for a minimum
+    const lateCore = sections.filter((sec) => sec.role === 'core' && sec.phase === 'late');
+    const lateBought = new Set(lateCore.flatMap((sec) => gone.filter((o) => [...treeOf(data, o)].some((id) => sec.items.includes(id))))).size;
+    const wanted = phase === 'late' && (lateBought >= 2 || !corePicks.length)
+      ? sections.filter((sec) => sec.role !== 'core' && sec.phase === 'late' && takenFrom(sec, s.owned) < sec.min && hasRoom(sec))
+        .flatMap((sec) => {
+          const free = sec.items.filter((id) => open(id) && fits(id));
+          if (!free.length) return [];
+          const threat = sorted.find((t) => t.score > 0 && listFor(t.key).some((id) => free.includes(id)));
+          const id = threat ? listFor(threat.key).find((x) => free.includes(x)) : free[0];
+          const reason = threat
+            ? fit(`The build wants at least ${sec.min} from ${quote(sec)}, and this one helps against ${THREAT_TEXT[threat.key][1]}.`,
+              `The build wants at least ${sec.min} from ${quote(sec)}.`)
+            : fit(`${lateBought >= 2 ? 'You have late core items now, and the' : 'The'} build wants at least ${sec.min} from ${quote(sec)}.`);
+          return [pick(id, 'counter', threat ? threat.key : null, sec, reason)];
+        })
+      : [];
+
+    // Core done and it is late: trade up. First upgrades of something you own, then the most expensive options of the
+    // build in place of your cheapest item.
+    const upgrades = [];
+    if (phase === 'late' && !corePicks.length) {
+      const options = sections.filter((sec) => sec.role !== 'core' && hasRoom(sec)).map((section) => section.items
+        .filter((id) => open(id) && costOf(data, id) >= LATE_COST)
+        .map((id, index) => {
+          const from = consumedBy(data, id, s.owned);
+          const give = from.length || !full ? null : held.filter((o) => usable(itemOf(data, o)) && !treeOf(data, id).has(o)
+            && !triggered.some((t) => covering(t.key, [o]).length)).sort((a, b) => costOf(data, a) - costOf(data, b))[0] || null;
+          return { id, section, index, from, give, answers: triggered.some((t) => listFor(t.key).includes(id)) };
+        })
+        .filter((c) => c.from.length || !full || (c.give && costOf(data, c.id) - costOf(data, c.give) >= MIN_GAIN))
+        .sort((a, b) => b.answers - a.answers || !!b.from.length - !!a.from.length || costOf(data, b.id) - costOf(data, a.id) || a.index - b.index));
+      // One from every section in turn, so the choices differ.
+      for (let i = 0; options.some((o) => i < o.length); i++) {
+        options.filter((o) => i < o.length).map((o) => o[i])
+          .sort((a, b) => b.answers - a.answers || !!b.from.length - !!a.from.length || (b.section.role === 'situational') - (a.section.role === 'situational'))
+          .forEach((c) => {
+            const reason = c.from.length ? fit(`Your core items are done. This upgrades your ${itemOf(data, c.from[0]).name}, so it needs no extra slot.`)
+              : c.give ? fit(`Your core items are done. This does more late in the game than your ${itemOf(data, c.give).name}.`)
+                : fit(`Your core items are done. This is a strong extra from ${quote(c.section)}.`);
+            upgrades.push({ ...pick(c.id, 'core', null, c.section, reason), upgrade: true, sell: c.give });
+          });
+      }
+    }
+
+    // "Left to right" or something else first? Only what real matches call better goes before the next item of the build.
+    const ahead = corePicks[0];
+    const gain = (p) => (ahead ? worth(p.itemId) - worth(ahead.itemId) : 0);
+    const wins = (a) => !proven || !ahead || a.threat.problem || gain(a.picks[0]) >= GATE;
+    const tierOf = (p) => itemOf(data, p.itemId).tier;
+    const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
+      .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
+      .flatMap((sec) => sec.items.filter((id) => open(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
+      .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY)
+      .sort((a, b) => worth(b.itemId) - worth(a.itemId))
+      .slice(0, 1)
+      .map((p) => ({ ...p, reason: earlyReason(p.itemId) }));
+
+    const counters = [...uncovered, ...seconds];
+    const firsts = (group) => group.map((a) => a.picks[0]);
+    const next = (streak > 0
+      ? [...firsts(urgent.filter(wins)), ...corePicks, ...firsts(counters), ...wanted]
+      : [...firsts(counters.filter(wins)), ...early, ...wanted, ...corePicks, ...firsts(counters)])[0] || upgrades[0] || null;
+
+    const slots = { used: held.length, max: maxSlots, sell: !full || !next || usesOwned(next.itemId) ? null : next.upgrade ? next.sell : spare };
+
+    const alternatives = [];
+    const pool = next && next.kind === 'counter'
+      ? [corePicks[0], ...firsts(counters), ...wanted, ...counters.flatMap((a) => a.picks), ...corePicks, ...upgrades]
+      : [...firsts(counters).slice(0, 2), ...wanted, ...corePicks, ...upgrades];
+    pool.forEach((p) => {
+      if (!p || alternatives.length >= MAX_ALTERNATIVES) return;
+      if ([next, ...alternatives].some((x) => x.itemId === p.itemId)) return;
+      alternatives.push(p);
+    });
+
+    const labels = (knowledge && knowledge.threats) || {};
+    return {
+      phase,
+      next,
+      alternatives,
+      slots,
+      threats: sorted.filter((t) => t.score > 0).map((t) => ({
+        key: t.key,
+        label: (labels[t.key] && labels[t.key].label) || t.key,
+        score: t.score,
+        covered: cover[t.key].length > 0,
+      })),
+    };
+  }
+
+  // ---------- online builds ----------
+
+  function cleanText(value, n) {
+    if (typeof value !== 'string') return '';
+    // control, zero-width and text-direction characters
+    const text = value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g, ' ');
+    return short(text.replace(/\s+/g, ' ').trim(), n);
+  }
+
+  // '#Citadel_HeroBuilds_EarlyGame' -> 'Early Game'
+  function readableName(value, n) {
+    const text = cleanText(value, 200);
+    if (!/^#\w+$/.test(text)) return short(text, n);
+    return short(text.slice(1).replace(/^citadel_/i, '').replace(/^herobuilds?_/i, '')
+      .replace(/_+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim(), n);
+  }
+
+  function phaseFromName(name) {
+    const found = [
+      ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i],
+      ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i],
+      ['late', /\blate(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfinal/i],
+    ].map(([phase, re]) => ({ phase, at: name.search(re) })).filter((f) => f.at >= 0);
+    return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : null;
+  }
+
+  function phaseFromCost(itemIds, data) {
+    const average = total(data, itemIds) / itemIds.length;
+    return average < 1900 ? 'early' : average < 4400 ? 'mid' : 'late';
+  }
+
+  const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdefen[sc]|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
+  const OPTIONAL = /\bsituation|\boption|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
+  const CORE = /\bcore\b/i;
+
+  function roleOf(optional, name, note) {
+    if (optional === true) return COUNTER.test(`${name} ${note}`) ? 'counter' : 'situational';
+    if (CORE.test(name)) return 'core';
+    if (COUNTER.test(name)) return 'counter';
+    if (OPTIONAL.test(name)) return 'situational';
+    // Long notes on a main section often mention counters in passing, so only trust short ones.
+    if (note.length <= 60 && COUNTER.test(note)) return 'counter';
+    if (/^(?:only |buy )*(?:if need|only if|if u need|if you need|optional|situational)/i.test(note)) return 'situational';
+    return 'core';
+  }
+
+  const LR = String.raw`(?:\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→|to)?\s*(?:the\s+)?right\b)`;
+  const IS_LR = new RegExp(LR, 'i');
+  const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
+  const NO_ORDER = /\b(?:no|any|not in|without)\s+(?:(?:a|an|fixed|particular|specific|strict|set|real|certain)\s+)*order|\border (?:does ?n[o']?t|does not|doesnt) matter|\bpref\w* order|\border interchangeable|\bflexible\b/i;
+  const IN_ORDER = /\bin (?:this |the |that )?order\b|\border(?:ed\b| matters)/i;
+
+  function isOrdered(text) {
+    const plain = text.replace(/[*_’]/g, (c) => (c === '’' ? "'" : ''));
+    if (NOT_LR.test(plain) || NO_ORDER.test(plain)) return false;
+    return IS_LR.test(plain) || IN_ORDER.test(plain);
+  }
+
+  const NUM = String.raw`(\d|one|two|three|four)(?![\d.,]*\d|\s*k\b|st\b|nd\b|rd\b|th\b|\s*(?:%|by\b|min\b|sec))`;
+  const toNumber = (w) => ({ one: 1, two: 2, three: 3, four: 4 })[w.toLowerCase()] || Number(w);
+  const MIN = new RegExp(String.raw`\b(?:at ?least|minimum(?: of)?|min)\s*:?\s*${NUM}`, 'i');
+  const MAX = new RegExp(String.raw`\b(?:get|buy|pick|choose|chose|take|grab|select|only|max(?:imum)?|up to)\s+(?:(?:only|just|up to|max|any|either)\s+)*(?:${NUM}\s*(?:-|–|to|or)\s*)?${NUM}`, 'i');
+  const RANGE = /\b(\d)\s*(?:-|–|to|or)\s*(\d)\s+(?:usually|max|of (?:these|them|those))\b/i;
+  const ONE_OF = /\b(?:one of(?: (?:these|them|those)\b|\s*$)|(?:pick|choose) (?:the )?one\b)/i;
+
+  function limitsOf(text) {
+    const least = text.match(MIN);
+    const most = text.match(MAX) || text.match(RANGE);
+    const min = least ? toNumber(least[1]) : 0;
+    let max = most ? toNumber(most[2]) : ONE_OF.test(text) ? 1 : null;
+    if (max !== null && max < Math.max(1, min)) max = Math.max(1, min);
+    return { min, max };
+  }
+
+  function normalizeSection(cat, data) {
+    if (!cat || typeof cat !== 'object') return null;
+    if (/\b(?:do not|don'?t|never) buy\b/i.test(cleanText(cat.name, 200).replace(/’/g, "'"))) return null;
+    const mods = list(cat.mods).map((m) => Number(m && typeof m === 'object' ? m.ability_id : m));
+    const items = [...new Set(mods)].filter((id) => usable(itemOf(data, id)));
+    if (!items.length) return null;
+    const name = readableName(cat.name, 60);
+    const note = cleanText(cat.description, 300);
+    const text = `${name} | ${note}`;
+    const phase = phaseFromName(name) || phaseFromCost(items, data);
+    const role = roleOf(cat.optional, name, note);
+    const ordered = isOrdered(text);
+    const limits = limitsOf(text);
+    // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section.
+    if (role === 'core' && (ordered || note.length > 80)) limits.max = null;
+    const label = { core: 'core', counter: 'counter', situational: 'optional' }[role];
+    const fallback = `${phase[0].toUpperCase()}${phase.slice(1)} ${label} items`;
+    return { name: name || fallback, note, phase, role, max: limits.max, min: Math.min(limits.min, items.length), ordered, items };
+  }
+
+  // A build needs something to follow. If the author marked everything optional, promote the most general sections.
+  function ensureCore(sections) {
+    if (!sections.length || sections.some((s) => s.role === 'core')) return sections;
+    const situational = sections.filter((s) => s.role === 'situational');
+    const plain = situational.filter((s) => !OPTIONAL.test(s.name));
+    const firstPerPhase = PHASES.map((p) => sections.find((s) => s.phase === p)).filter(Boolean);
+    const chosen = [plain, situational, firstPerPhase].find((group) => group.length);
+    return sections.map((s) => (chosen.includes(s) ? { ...s, role: 'core' } : s));
+  }
+
+  // Accepts the API answer (a list), one entry of it, or the hero_build itself.
+  function normalizeBuild(apiObject, data) {
+    const entry = (Array.isArray(apiObject) ? apiObject[0] : apiObject) || {};
+    const raw = entry.hero_build && typeof entry.hero_build === 'object' ? entry.hero_build : entry;
+    const details = raw.details && typeof raw.details === 'object' ? raw.details : {};
+    const number = (v) => (v != null && Number.isInteger(Number(v)) ? Number(v) : null);
+    // Ability ids in the order the author upgrades them; an entry per unlock and per upgrade.
+    const steps = list(details.ability_order && details.ability_order.currency_changes).filter((c) => c && Number(c.delta) < 0).map((c) => Number(c.ability_id));
+    const times = {};
+    const skills = steps.filter((id) => Number.isInteger(id) && (times[id] = (times[id] || 0) + 1) <= 4);
+    return {
+      id: number(raw.hero_build_id),
+      name: readableName(raw.name, 80) || 'Unnamed build',
+      heroId: number(raw.hero_id),
+      source: 'online',
+      skills,
+      sections: ensureCore(list(details.mod_categories).map((c) => normalizeSection(c, data)).filter(Boolean)),
+    };
+  }
+
+  const X = { newState, payFor, phaseOf, threatScores, recommend, buy, undoBuy, sell, skip, normalizeBuild };
+  g.DBH_ENGINE = X;
+  if (typeof module !== 'undefined') module.exports = X;
+})(typeof window !== 'undefined' ? window : globalThis);

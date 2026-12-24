@@ -1,0 +1,566 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const E = require('../js/engine.js');
+
+// ---------- fixture ----------
+const item = (id, name, cost, components = [], extra = {}) => ({
+  id, name, cost, tier: { 800: 1, 1600: 2, 3200: 3, 6400: 4, 9999: 5 }[cost], slot: 'spirit', image: '', active: false, desc: '', components, ...extra,
+});
+const data = {
+  items: Object.fromEntries([
+    item(1, 'Extra Charge', 800), item(2, 'Extra Spirit', 800), item(3, 'Improved Spirit', 1600, [2]),
+    item(4, 'Swift Striker', 1600), item(5, 'Boundless Spirit', 6400, [3]),
+    item(10, 'Bullet Vest', 1600), item(11, 'Spirit Vest', 1600), item(12, 'Healbane', 1600),
+    item(20, 'Long Duration', 3200), item(21, 'Toxic Bullets', 3200), item(22, 'Rapid Recharge', 3200, [1]),
+    item(30, 'Metal Skin', 3200), item(31, 'Spirit Ward', 3200),
+    item(40, 'Spiritual Overflow', 6400), item(41, 'Mystic Infuser', 6400), item(42, 'Ricochet', 6400),
+    item(50, 'Plated Armor', 6400, [10]), item(51, 'Spellbreaker', 6400),
+    item(60, 'Long Range', 800), item(61, 'High-Velocity Rounds', 800), item(62, 'Sharpshooter', 3200, [60, 61]),
+    item(90, 'Shrink Ray', 9999), item(91, 'Infinite Rounds', 9999),
+  ].map((i) => [i.id, i])),
+  heroes: { 1: { id: 1, name: 'Haze' }, 2: { id: 2, name: 'Seven' }, 3: { id: 3, name: 'Mixer' }, 4: { id: 4, name: 'Healer' }, 5: { id: 5, name: 'Dodger' } },
+};
+const knowledge = {
+  heroes: {
+    1: { damage: 'gun', traits: [] }, 2: { damage: 'spirit', traits: [] }, 3: { damage: 'mixed', traits: [] },
+    4: { damage: 'spirit', traits: ['healing'] }, 5: { damage: 'gun', traits: ['mobile'] },
+  },
+  threats: {
+    gun: { label: 'Gun damage', items: [30, 50, 10], why: { 10: 'Gives bullet resist', 30: 'Blocks bullets for a moment' } },
+    spirit: { label: 'Spirit damage', items: [51, 31, 11], why: {} },
+    healing: { label: 'Healing', items: [21, 12], why: {} },
+    cc: { label: 'Stuns', items: [], why: {} }, burst: { label: 'Burst', items: [], why: {} },
+    mobile: { label: 'Mobility', items: [999], why: {} }, tank: { label: 'Tanks', items: [], why: {} },
+  },
+};
+const sec = (name, phase, role, items, extra = {}) => ({ name, note: '', phase, role, max: null, min: 0, ordered: false, items, ...extra });
+const build = () => ({
+  id: 7, name: 'Test', heroId: 1, source: 'builtin', sections: [
+    sec('Early', 'early', 'core', [1, 3, 2, 4], { note: 'not l-r, extra spirit is the default' }),
+    sec('Early counters', 'early', 'counter', [10, 11, 12]),
+    sec('Mid', 'mid', 'core', [20, 21, 22], { ordered: true }),
+    sec('Mid counters', 'mid', 'counter', [30, 31], { max: 1 }),
+    sec('Late', 'late', 'core', [42, 41, 40, 5], { note: 'not l - r overflow is the default buy tho then infuser' }),
+    sec('Late counters', 'late', 'counter', [50, 51], { min: 1 }),
+  ],
+});
+const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+const st = (extra = {}) => freeze({ ...E.newState(build()), ...extra });
+const rec = (s) => E.recommend(s, data, knowledge);
+const buyAll = (s, ...itemIds) => itemIds.reduce((x, id) => E.buy(x, id, data), s);
+const foe = (heroId, fed = 0, lane = false) => ({ heroId, fed, lane });
+
+// ---------- state ----------
+test('buy uses up components, pays the difference, and undo gives them back', () => {
+  let s = buyAll(st(), 1, 2);
+  assert.equal(rec({ ...s, skipped: [4, 1] }).next.pay, 800);
+  s = E.buy(s, 3, data);
+  assert.deepEqual(s.owned, [1, 3]);
+  assert.deepEqual(E.undoBuy(freeze(s), 3).owned, [1, 2]);
+  assert.deepEqual(E.undoBuy(E.undoBuy(s, 3), 2).owned, [1]);
+});
+
+test('components of components count, and each owned copy only once', () => {
+  const s = buyAll(st(), 2, 5);
+  assert.deepEqual(s.owned, [5]);
+  assert.deepEqual(E.undoBuy(s, 5).owned, [2]);
+  const twice = { ...data, items: { ...data.items, 70: item(70, 'Double', 3200, [2, 2]) } };
+  const b = { ...build(), sections: [sec('A', 'early', 'core', [70])] };
+  assert.equal(E.recommend({ ...E.newState(b), owned: [2] }, twice, knowledge).next.pay, 2400);
+});
+
+test('an item with two components uses both', () => {
+  const b = { ...build(), sections: [sec('A', 'early', 'core', [62])] };
+  const s = buyAll(E.newState(b), 60, 61);
+  assert.equal(rec(s).next.pay, 1600);
+  assert.equal(rec(E.sell(s, 60)).next.pay, 2400);
+  const done = E.buy(s, 62, data);
+  assert.deepEqual(done.owned, [62]);
+  assert.deepEqual(E.undoBuy(done, 62).owned, [60, 61]);
+});
+
+test('sell, skip and odd calls', () => {
+  let s = E.sell(buyAll(st(), 1), 1);
+  assert.deepEqual([s.owned, s.sold], [[], [1]]);
+  assert.deepEqual(E.sell(s, 1).sold, [1]);
+  s = E.skip(E.skip(s, 2), 2);
+  assert.deepEqual(s.skipped, [2]);
+  assert.deepEqual(E.buy(s, 2, data).skipped, []);
+  assert.deepEqual(buyAll(s, 4, 4, 12345).owned, [4]);
+  assert.deepEqual(E.undoBuy(s, 42).owned, []);
+  assert.notEqual(rec(st({ sold: [2] })).next.itemId, 2);
+});
+
+// ---------- rule 1 ----------
+test('rule 1: phase follows total bought, manual wins', () => {
+  assert.equal(E.phaseOf(st(), data), 'early');
+  assert.equal(E.phaseOf(st({ owned: [20, 4], sold: [1] }), data), 'early'); // 5600
+  assert.equal(E.phaseOf(st({ owned: [20], sold: [21] }), data), 'mid');
+  assert.equal(E.phaseOf(st({ owned: [40, 41, 20] }), data), 'mid');
+  assert.equal(E.phaseOf(st({ owned: [40, 41, 42] }), data), 'late');
+  assert.equal(E.phaseOf(st({ owned: [40, 41, 42], phase: 'early' }), data), 'early');
+});
+
+test('tier 5 items never count for the phase and are never advised', () => {
+  assert.equal(E.phaseOf(st({ owned: [90, 91] }), data), 'early');
+  const b = { ...build(), sections: [sec('A', 'early', 'core', [90, 1]), sec('B', 'early', 'counter', [91])] };
+  const k = structuredClone(knowledge);
+  k.threats.gun.items = [91];
+  const r = E.recommend({ ...E.newState(b), problems: { gun: true } }, data, k);
+  assert.equal(r.next.itemId, 1);
+  assert.deepEqual(r.alternatives, []);
+});
+
+// ---------- rule 2 ----------
+test('rule 2: default first, then upgrades of owned items, then build order', () => {
+  let s = st();
+  const order = [];
+  for (let i = 0; i < 4; i++) { const n = rec(s).next; order.push(n.itemId); s = E.buy(s, n.itemId, data); }
+  assert.deepEqual(order, [2, 3, 1, 4]);
+  const late = st({ phase: 'late' });
+  assert.equal(rec(late).next.itemId, 40);
+  assert.equal(rec(E.buy(late, 40, data)).next.itemId, 41);
+});
+
+test('rule 2: ordered sections go left to right, even past a cheaper upgrade', () => {
+  assert.equal(rec(st({ phase: 'mid', owned: [1] })).next.itemId, 20);
+  assert.equal(rec(st({ phase: 'mid', owned: [1, 20] })).next.itemId, 21);
+});
+
+test('rule 2: moves on when a phase is done, goes back only when later phases are done', () => {
+  assert.equal(rec(st({ phase: 'early', owned: [1, 3, 4] })).next.section, 'Mid');
+  assert.equal(rec(st({ phase: 'mid' })).next.section, 'Mid');
+  const r = rec(st({ phase: 'late', owned: [40, 41, 42, 5, 50] }));
+  assert.equal(r.next.section, 'Mid');
+  assert.match(r.next.reason, /left/);
+});
+
+test('rule 2: a component is not advised once its upgrade is owned, not as a counter either', () => {
+  for (const owned of [[3], [5]]) {
+    const r = rec(st({ owned, phase: 'early' }));
+    [r.next, ...r.alternatives].forEach((p) => assert.ok(![2, ...(owned[0] === 5 ? [3] : [])].includes(p.itemId)));
+  }
+  const r = rec(st({ owned: [50], phase: 'early', problems: { gun: true } }));
+  [r.next, ...r.alternatives].forEach((p) => assert.notEqual(p.itemId, 10));
+});
+
+test('rule 2: a "pick one" core section is finished after one', () => {
+  const b = { ...build(), sections: [sec('One', 'early', 'core', [1, 4], { max: 1 }), sec('Two', 'early', 'core', [2])] };
+  assert.equal(rec({ ...E.newState(b), owned: [4] }).next.itemId, 2);
+});
+
+test('all skipped or all bought gives no next item', () => {
+  const all = build().sections.flatMap((x) => x.items);
+  for (const s of [st({ skipped: all, problems: { gun: true } }), st({ owned: all })]) {
+    assert.equal(rec(s).next, null);
+    assert.deepEqual(rec(s).alternatives, []);
+  }
+});
+
+// ---------- rule 3 ----------
+test('rule 3: scores grow with fed level, lane counts early, mixed is half', () => {
+  const score = (e, extra, key = 'gun') => E.threatScores(st({ enemies: [e], ...extra }), knowledge, data)[key];
+  assert.ok(score(foe(1, 0)) < score(foe(1, 1)) && score(foe(1, 1)) < score(foe(1, 2)));
+  assert.ok(score(foe(1, 1, true)) > score(foe(1, 1)));
+  assert.equal(score(foe(1, 1, true), { phase: 'mid' }), score(foe(1, 1)));
+  assert.equal(score(foe(3, 1)), score(foe(1, 1)) / 2);
+  assert.equal(score(foe(3, 1)), score(foe(3, 1), {}, 'spirit'));
+  assert.ok(score(foe(4, 1), {}, 'healing') > 0);
+  assert.deepEqual(Object.keys(E.threatScores(st(), knowledge)), ['gun', 'spirit', 'healing', 'cc', 'burst', 'mobile', 'tank']);
+});
+
+test('rule 3: six normal enemies never trigger, a problem button always does', () => {
+  const six = Array.from({ length: 6 }, () => foe(1, 0, true));
+  assert.equal(rec(st({ enemies: six })).next.kind, 'core');
+  assert.ok(rec(st({ enemies: six })).alternatives.every((p) => p.kind === 'core'));
+  const next = rec(st({ problems: { gun: true } })).next;
+  assert.deepEqual([next.itemId, next.kind, next.threat], [10, 'counter', 'gun']);
+  assert.equal(rec(st({ enemies: [foe(3, 1)] })).next.kind, 'counter');
+});
+
+test('the same hero twice adds up', () => {
+  const gun = (enemies) => E.threatScores(st({ enemies }), knowledge, data).gun;
+  assert.equal(gun([foe(1, 1), foe(1, 1)]), 2 * gun([foe(1, 1)]));
+});
+
+// ---------- rule 4 ----------
+test('rule 4: best counter of the current phase, else an earlier one, never a later one or outside the build', () => {
+  const p = { problems: { gun: true } };
+  assert.equal(rec(st({ ...p, phase: 'early' })).next.itemId, 10);
+  assert.equal(rec(st({ ...p, phase: 'mid' })).next.itemId, 30);
+  assert.equal(rec(st({ ...p, phase: 'mid', skipped: [30] })).next.itemId, 10);
+  assert.equal(rec(st({ problems: { mobile: true } })).next.kind, 'core');
+});
+
+test('rule 4: a core item can be the counter', () => {
+  const next = rec(st({ phase: 'mid', problems: { healing: true } })).next;
+  assert.deepEqual([next.itemId, next.kind, next.section], [21, 'counter', 'Mid']);
+});
+
+test('rule 4: section max is respected', () => {
+  const s = st({ phase: 'mid', owned: [30], problems: { spirit: true } });
+  assert.equal(rec(s).next.itemId, 11);
+  assert.equal(rec(E.sell(s, 30)).next.itemId, 31);
+});
+
+test('rule 4: covered by an owned counter or its upgrade; a very fed enemy asks for one higher tier item', () => {
+  const strong = st({ phase: 'mid', enemies: [foe(1, 1)], owned: [10, 20] });
+  assert.equal(rec(strong).next.kind, 'core');
+  assert.equal(rec(strong).threats.find((t) => t.key === 'gun').covered, true);
+  assert.equal(rec(st({ enemies: [foe(1, 1)], owned: [50] })).threats[0].covered, true);
+  const very = { phase: 'late', enemies: [foe(1, 2)] };
+  assert.equal(rec(st({ ...very, owned: [10, 20] })).next.itemId, 50);
+  assert.equal(rec(st({ ...very, owned: [10, 30, 20] })).next.kind, 'core');
+});
+
+test('rule 4: no counter spam', () => {
+  // Two strong enemies: counter, core, counter.
+  let s = buyAll(st({ enemies: [foe(1, 1), foe(2, 1)] }), 10);
+  let r = rec(s);
+  assert.equal(r.next.kind, 'core');
+  assert.equal(r.alternatives[0].itemId, 11);
+  s = E.buy(s, r.next.itemId, data);
+  assert.equal(rec(s).next.itemId, 11);
+  // A problem button or a very fed enemy without any answer may follow at once.
+  assert.equal(rec(buyAll(st({ enemies: [foe(1, 1)], problems: { spirit: true } }), 10)).next.kind, 'counter');
+  assert.equal(rec(buyAll(st({ enemies: [foe(1, 2), foe(2, 2)] }), 10)).next.itemId, 11);
+  // A very fed enemy that is already answered on one side may not.
+  assert.equal(rec(buyAll(st({ enemies: [foe(4, 2)] }), 11)).next.kind, 'core');
+});
+
+// ---------- rule 5 ----------
+test('rule 5: a late section with a minimum is offered after two late core items', () => {
+  const one = buyAll(st({ phase: 'late' }), 40);
+  assert.equal(rec(one).next.kind, 'core');
+  const two = E.buy(one, 41, data);
+  assert.deepEqual([rec(two).next.itemId, rec(two).next.threat], [50, null]);
+  assert.equal(rec({ ...two, enemies: [foe(2)] }).next.itemId, 51);
+  assert.equal(rec(E.buy(two, 51, data)).next.kind, 'core');
+  assert.equal(rec({ ...two, skipped: [50, 51] }).next.kind, 'core');
+});
+
+// ---------- rule 6 ----------
+test('rule 6: reasons are one short sentence and name their cause', () => {
+  assert.match(rec(st({ enemies: [foe(1, 2)] })).next.reason, /^Haze is very fed .*gives bullet resist\.$/);
+  assert.match(rec(st({ problems: { gun: true } })).next.reason, /^You are struggling with gun damage/);
+  assert.match(rec(st()).next.reason, /default/);
+  const b = { ...build(), sections: [sec('x'.repeat(400), 'early', 'core', [1])] };
+  assert.ok(rec(E.newState(b)).next.reason.length <= 110);
+});
+
+test('alternatives: at most three, no repeats, core offered next to a counter', () => {
+  const r = rec(st({ problems: { gun: true, spirit: true, healing: true } }));
+  const all = [r.next, ...r.alternatives].map((p) => p.itemId);
+  assert.equal(r.alternatives.length, 3);
+  assert.equal(new Set(all).size, 4);
+  assert.ok(r.alternatives.some((p) => p.kind === 'core'));
+});
+
+test('broken or old saved state does not throw', () => {
+  const states = [null, undefined, {}, { build: null }, { build: { sections: 'x' } }, { build: build() },
+    { build: { sections: [null, {}, { items: [1, null, 'a', 777], phase: 'x', role: 3 }] }, owned: 'no', enemies: [null, {}, { heroId: 999, fed: 'x' }], problems: { gun: 'yes', bogus: true }, phase: 'later', history: [null, {}] },
+    { build: build(), owned: [888], sold: null, skipped: {}, problems: null }];
+  for (const s of states) {
+    const r = rec(s);
+    assert.ok(['early', 'mid', 'late'].includes(r.phase));
+    E.undoBuy(E.sell(E.skip(E.buy(s, 1, data), 2), 9), 1);
+    E.threatScores(s, knowledge);
+  }
+  assert.equal(E.recommend({ build: build() }, data, null).next.itemId, 2);
+  assert.equal(rec({ build: build(), owned: [3] }).next.itemId, 1);
+  assert.deepEqual(E.undoBuy({ build: build(), owned: [3] }, 3).owned, []);
+});
+
+// ---------- fix round ----------
+test('phase boundaries are exact', () => {
+  const d = { ...data, items: { ...data.items, 80: item(80, 'Almost', 6399), 81: item(81, 'Nearly', 19199), 82: item(82, 'One', 1) } };
+  assert.equal(E.phaseOf(st({ owned: [80] }), d), 'early');
+  assert.equal(E.phaseOf(st({ owned: [80, 82] }), d), 'mid');
+  assert.equal(E.phaseOf(st({ owned: [81] }), d), 'mid');
+  assert.equal(E.phaseOf(st({ owned: [81, 82] }), d), 'late');
+});
+
+test('of two triggered threats the higher score comes first', () => {
+  assert.equal(rec(st({ enemies: [foe(1, 1), foe(2, 2)] })).next.threat, 'spirit');
+  assert.equal(rec(st({ enemies: [foe(1, 2), foe(2, 1)] })).next.threat, 'gun');
+  assert.deepEqual(rec(st({ enemies: [foe(1, 1), foe(2, 2)] })).threats.map((t) => t.key), ['spirit', 'gun']);
+});
+
+test('a second counter must be of a higher tier', () => {
+  const b = { ...build(), sections: [sec('Core', 'mid', 'core', [20]), sec('Counters', 'mid', 'counter', [30, 31, 10])] };
+  const k = structuredClone(knowledge);
+  k.threats.gun.items = [30, 31, 10];
+  const next = (owned) => E.recommend({ ...E.newState(b), phase: 'mid', owned, enemies: [foe(1, 2)], history: [{ itemId: 1 }] }, data, k).next;
+  assert.equal(next([10]).itemId, 30);
+  assert.equal(next([31]).itemId, 20);
+});
+
+test('fix 1: a covered threat still decides the late minimum', () => {
+  const s = st({ phase: 'late', owned: [11, 31, 40, 41] });
+  assert.equal(rec({ ...s, enemies: [foe(2, 2)] }).next.itemId, 51);
+});
+
+test('fix 3: the reason for changing phase is true', () => {
+  const only = (...sections) => ({ ...E.newState({ ...build(), sections }), phase: 'mid' });
+  const early = sec('Early', 'early', 'core', [1]);
+  const mid = sec('Mid', 'mid', 'core', [20]);
+  const late = sec('Late', 'late', 'core', [42]);
+  const why = (s) => rec(s).next.reason;
+  assert.match(why({ ...only(early, mid), owned: [20] }), /^Your later core items are done/);
+  assert.match(why({ ...only(early, mid), skipped: [20] }), /^You skipped the rest of the later core items/);
+  assert.match(why(only(early)), /^This build has no later core items/);
+  assert.match(why({ ...only(mid, late), owned: [20] }), /^Your mid core items are done/);
+  assert.match(why({ ...only(mid, late), skipped: [20] }), /^You skipped the rest of the mid core items/);
+  assert.match(why(only(late)), /^This build has no mid core items/);
+});
+
+test('fix 4: a problem button asks once for a higher tier counter', () => {
+  const s = st({ phase: 'late', owned: [10, 20], problems: { gun: true } });
+  const { next } = rec(s);
+  assert.deepEqual([next.itemId, next.kind], [50, 'counter']);
+  assert.match(next.reason, /^You are struggling with gun damage/);
+  assert.equal(rec({ ...s, owned: [10, 30, 20] }).next.kind, 'core');
+  assert.equal(rec({ ...s, phase: 'early' }).next.kind, 'core');
+});
+
+test('fix 5: slots, and what to sell when they are full', () => {
+  const extra = Array.from({ length: 12 }, (_, i) => item(100 + i, `Filler ${i}`, 3200));
+  const d = { ...data, items: { ...data.items, ...Object.fromEntries(extra.map((i) => [i.id, i])) } };
+  const b = { ...build(), sections: [sec('A', 'late', 'core', [42, 5])] };
+  const slots = (owned, more = {}) => E.recommend({ ...E.newState(b), phase: 'late', owned, ...more }, d, knowledge).slots;
+  const fill = (n) => extra.slice(0, n).map((i) => i.id);
+  assert.deepEqual(slots(fill(10)), { used: 10, max: 12, sell: null });
+  assert.deepEqual(slots([4, ...fill(10)]), { used: 11, max: 12, sell: null });
+  assert.deepEqual(slots([4, ...fill(11)]), { used: 12, max: 12, sell: 4 });
+  // Extra Spirit is a part of Boundless Spirit, so it stays, unless that one is skipped.
+  assert.equal(slots([2, 4, ...fill(10)], { skipped: [5] }).sell, 2);
+  // next uses up an owned component, so no slot is needed
+  assert.equal(slots([2, ...fill(11)]).sell, null);
+  const both = { ...b, sections: [sec('A', 'late', 'core', [42, 5], { ordered: true })] };
+  assert.equal(slots([2, 4, ...fill(10)], { build: both }).sell, 4);
+  // an item that answers a triggered threat stays
+  assert.equal(slots([10, 30, ...fill(10)], { problems: { gun: true } }).sell, 100);
+  assert.equal(slots([10, ...fill(11)]).sell, 10);
+  // nothing left to buy: nothing to sell
+  assert.equal(slots([42, 5, ...fill(10)]).sell, null);
+});
+
+const crowded = (cost) => {
+  const extra = Array.from({ length: 12 }, (_, i) => item(100 + i, `Filler ${i}`, cost));
+  return { d: { ...data, items: { ...data.items, ...Object.fromEntries(extra.map((i) => [i.id, i])) } }, fill: (n) => extra.slice(0, n).map((i) => i.id) };
+};
+
+test('full slots: a downgrade or equal swap is passed over for a valid later pick', () => {
+  const { d, fill } = crowded(3200);
+  const b = { ...build(), sections: [sec('A', 'late', 'core', [4, 20, 42], { ordered: true })] };
+  const r = E.recommend({ ...E.newState(b), phase: 'late', owned: fill(12) }, d, knowledge);
+  assert.deepEqual([r.next.itemId, r.slots.sell, r.alternatives], [42, 100, []]);
+  const room = E.recommend({ ...E.newState(b), phase: 'late', owned: fill(11) }, d, knowledge);
+  assert.equal(room.next.itemId, 4);
+  const back = { ...b, sections: [sec('Late', 'late', 'core', [4]), sec('Mid', 'mid', 'core', [42])] };
+  assert.match(E.recommend({ ...E.newState(back), phase: 'late', owned: fill(12) }, d, knowledge).next.reason, /not worth a slot/);
+});
+
+test('full slots: an upgrade of an owned item needs no slot', () => {
+  const { d, fill } = crowded(6400);
+  const b = { ...build(), sections: [sec('A', 'late', 'core', [42, 22], { ordered: true })] };
+  const r = E.recommend({ ...E.newState(b), phase: 'late', owned: [1, ...fill(11)] }, d, knowledge);
+  assert.deepEqual([r.next.itemId, r.slots.sell], [22, null]);
+});
+
+test('full slots: no next item when nothing is worth a swap', () => {
+  const { d, fill } = crowded(6400);
+  const b = { ...build(), sections: [sec('A', 'late', 'core', [42, 20]), sec('C', 'late', 'counter', [51], { min: 1 })] };
+  const r = E.recommend({ ...E.newState(b), phase: 'late', owned: fill(12) }, d, knowledge);
+  assert.deepEqual([r.next, r.alternatives, r.slots], [null, [], { used: 12, max: 12, sell: null }]);
+});
+
+test('full slots: an equal swap is fine against a problem or a very fed enemy only', () => {
+  const { d, fill } = crowded(6400);
+  const b = { ...build(), sections: [sec('C', 'late', 'counter', [51, 31])] };
+  const run = (more) => E.recommend({ ...E.newState(b), phase: 'late', owned: fill(12), ...more }, d, knowledge);
+  for (const more of [{ problems: { spirit: true } }, { enemies: [foe(2, 2)] }]) {
+    assert.deepEqual([run(more).next.itemId, run(more).slots.sell, run(more).alternatives], [51, 100, []]);
+  }
+  assert.equal(run({ enemies: [foe(2, 1)] }).next, null);
+});
+
+test('fix 6: a second counter says what it does', () => {
+  const { reason } = rec(st({ phase: 'mid', owned: [10, 20], enemies: [foe(1, 2)] })).next;
+  assert.match(reason, /blocks bullets for a moment/);
+  assert.doesNotMatch(reason, /stronger/);
+});
+
+test('fix 7: undoing the buy of a skipped item restores the skip', () => {
+  const s = E.buy(st({ skipped: [2, 4] }), 2, data);
+  assert.deepEqual(s.skipped, [4]);
+  assert.deepEqual([...E.undoBuy(s, 2).skipped].sort(), [2, 4]);
+  assert.deepEqual(E.undoBuy(E.buy(st(), 2, data), 2).skipped, []);
+});
+
+test('fix 8: at most two counters in a row, then one core item', () => {
+  let s = st({ phase: 'mid', problems: { gun: true, spirit: true, healing: true } });
+  const kinds = [];
+  for (let i = 0; i < 4; i++) { const { next } = rec(s); kinds.push(next.kind); s = E.buy(s, next.itemId, data); }
+  assert.deepEqual(kinds, ['counter', 'counter', 'core', 'counter']);
+});
+
+// ---------- normalizeBuild ----------
+const cat = (name, items, description = '', optional = null) => ({ name, description, optional, mods: items.map((ability_id) => ({ ability_id })) });
+const norm = (cats, extra = {}) => E.normalizeBuild([{ hero_build: { hero_build_id: 5, hero_id: 1, name: 'N', details: { mod_categories: cats }, ...extra } }], data);
+
+test('normalizeBuild: names, phases, duplicates, unknown and tier 5 items, empty sections', () => {
+  const b = norm([
+    cat('#Citadel_HeroBuilds_EarlyGame', [1, 1, 777, 90, 2]), cat('', [40, 41]), cat('Stuff', [20]), cat('Empty', [777, 90]), cat('DO NOT BUY', [4]),
+  ]);
+  assert.deepEqual([b.id, b.heroId, b.name, b.source], [5, 1, 'N', 'online']);
+  assert.deepEqual(b.sections.map((s) => [s.name, s.phase, s.items]), [['Early Game', 'early', [1, 2]], ['Late core items', 'late', [40, 41]], ['Stuff', 'mid', [20]]]);
+});
+
+test('normalizeBuild: order notes', () => {
+  const ordered = (note, name = 'Mid') => norm([cat(name, [20, 21], note)]).sections[0].ordered;
+  for (const n of ['L-R', 'l-r prio', 'L > R', 'L->R', 'L --> R', 'Left -> Right (order matters)', 'buy left to right', 'in order!']) assert.equal(ordered(n), true, n);
+  for (const n of ['', 'not L - R', 'not l-r please', "don't go L-R", '*NOT* a Strict L-R', 'No order', 'any order', 'no fixed order', 'not in order', 'Flexible buy order']) assert.equal(ordered(n), false, n);
+  assert.equal(ordered('', 'Mid Game (L>R)'), true);
+});
+
+test('normalizeBuild: limits', () => {
+  const lim = (note) => { const s = norm([cat('Counters', [10, 11, 12], note, true), cat('Core', [1])]).sections[0]; return [s.max, s.min]; };
+  const cases = { 'get 1': [1, 0], 'pick one': [1, 0], 'at least 1': [null, 1], 'u have to get atleast 1': [null, 1], 'Pick 2-3, no fixed order': [3, 0], 'Usually buy 1 or 2': [2, 0], 'Usually one of': [1, 0], 'Get 4.8k green spike': [null, 0], 'buy a 1.6k': [null, 0], 'buy 1600 first': [null, 0], 'Get your 1st green': [null, 0] };
+  for (const [note, want] of Object.entries(cases)) assert.deepEqual(lim(note), want, note);
+});
+
+test('normalizeBuild: roles, and always some core', () => {
+  const b = norm([cat('Early', [1]), cat('Anti-Gun', [10], '', true), cat('Late Options', [40], '', true), cat('Mid', [20], 'get these if they are fed'), cat('Core', [21])]);
+  assert.deepEqual(b.sections.map((s) => s.role), ['core', 'counter', 'situational', 'counter', 'core']);
+  assert.deepEqual(norm([cat('Early', [1], '', true), cat('Late Options', [40], '', true)]).sections.map((s) => s.role), ['core', 'situational']);
+  assert.equal(norm([cat('Counters', [10], '', true)]).sections[0].role, 'core');
+});
+
+test('normalizeBuild: odd input never throws; an unknown hero still works', () => {
+  for (const x of [null, undefined, [], {}, 'x', 5, [null], [{ hero_build: null }], [{ hero_build: { details: { mod_categories: [null, 1, {}, { mods: 'x' }, { mods: [null, {}, 'a'] }] } } }]]) {
+    assert.deepEqual(E.normalizeBuild(x, data).sections, []);
+  }
+  const b = norm([cat('Early', [1, 2])], { hero_id: 4242, name: '<b>\u202ehi</b>' });
+  assert.equal(b.heroId, 4242);
+  assert.equal(b.name, '<b> hi</b>');
+  assert.equal(rec({ ...E.newState(b), enemies: [foe(4242, 2)] }).next.itemId, 1);
+});
+
+// ---------- real data ----------
+const at = (p) => new URL(p, import.meta.url);
+const real = existsSync(at('../data/game-data.js')) ? require('../data/game-data.js') : null;
+const realKnowledge = existsSync(at('../data/knowledge.js')) ? require('../data/knowledge.js') : knowledge;
+
+// Follows the advice until there is none left and checks every pick on the way.
+function playThrough(b, extra) {
+  let s = { ...E.newState(b), ...extra };
+  const inBuild = new Set(b.sections.flatMap((x) => x.items));
+  for (let i = 0; ; i++) {
+    assert.ok(i <= inBuild.size, 'advice must end');
+    const r = E.recommend(s, real, realKnowledge);
+    const passed = [...s.owned, ...s.sold];
+    for (const p of [r.next, ...r.alternatives].filter(Boolean)) {
+      assert.ok(inBuild.has(p.itemId) && real.items[p.itemId].tier < 5 && !passed.includes(p.itemId));
+      assert.ok(p.reason.length > 10 && p.reason.length <= 110 && !/undefined|NaN|null/.test(p.reason), p.reason);
+      assert.ok(p.pay >= 0 && p.pay <= real.items[p.itemId].cost);
+    }
+    const upgrades = (id) => real.items[id].components.some((c) => s.owned.includes(c) || real.items[c].components.some((d) => s.owned.includes(d)));
+    if (!r.next) { assert.equal(r.slots.sell, null); return i; }
+    if (r.slots.used >= r.slots.max && !upgrades(r.next.itemId)) {
+      assert.ok(real.items[r.slots.sell].cost <= real.items[r.next.itemId].cost, 'never a downgrade');
+      s = E.sell(s, r.slots.sell);
+    }
+    s = E.buy(s, r.next.itemId, real);
+  }
+}
+const scenarios = [{}, { enemies: [foe(13, 2, true), foe(4, 1), foe(18, 2), foe(6), foe(3, 1), foe(3, 1)], problems: { burst: true, healing: true } }];
+
+test('real data: the builtin build plays to the end', { skip: !real }, () => {
+  scenarios.forEach((x) => assert.ok(playThrough(real.defaultBuild, x) >= 15));
+  const first = E.recommend(E.newState(real.defaultBuild), real, realKnowledge).next;
+  assert.equal(real.items[first.itemId].name, 'Extra Spirit');
+});
+
+test('real data: tier 5 items and two components', { skip: !real }, () => {
+  const t5 = Object.values(real.items).filter((i) => i.tier === 5).map((i) => i.id);
+  assert.ok(t5.length > 0);
+  assert.equal(E.phaseOf({ ...E.newState(real.defaultBuild), owned: t5 }, real), 'early');
+  assert.deepEqual(E.normalizeBuild({ details: { mod_categories: [cat('Early', t5)] } }, real).sections, []);
+  for (const name of ['Sharpshooter', 'Leech']) {
+    const up = Object.values(real.items).find((i) => i.name === name);
+    assert.equal(up.components.length, 2);
+    const b = { ...build(), sections: [sec('A', 'early', 'core', [up.id])] };
+    const s = up.components.reduce((x, id) => E.buy(x, id, real), E.newState(b));
+    const parts = up.components.reduce((sum, id) => sum + real.items[id].cost, 0);
+    assert.equal(E.recommend(s, real, realKnowledge).next.pay, up.cost - parts);
+    assert.deepEqual(E.buy(s, up.id, real).owned, [up.id]);
+  }
+});
+
+const idOf = (name) => Object.values(real.items).find((i) => i.name === name).id;
+const realRec = (s) => E.recommend(s, real, realKnowledge);
+const follow = (s, n) => {
+  const picks = [];
+  for (let i = 0; i < n; i++) {
+    const { next } = realRec(s);
+    if (!next) break;
+    picks.push(next);
+    s = E.buy(s, next.itemId, real);
+  }
+  return { s, picks };
+};
+const longestCounterRun = (picks) => Math.max(0, ...picks.map((p) => (p.kind === 'counter' ? 'x' : ' ')).join('').split(' ').map((x) => x.length));
+
+test('fix 1: the late minimum answers the biggest threat, also when it is covered', { skip: !real }, () => {
+  const owned = ['Spirit Shielding', 'Spirit Resilience', 'Reactive Barrier', 'Dispel Magic', 'Spiritual Overflow', 'Boundless Spirit'].map(idOf);
+  const s = { ...E.newState(real.defaultBuild), phase: 'late', owned };
+  // The last buy is a core item here, so nothing is held back.
+  assert.equal(real.items[realRec({ ...s, enemies: [foe(2, 2)] }).next.itemId].name, 'Spellbreaker');
+  assert.doesNotMatch(realRec(s).next.reason, /against/);
+});
+
+test('fix 2: counters that are also core items do not come in a row', { skip: !real }, () => {
+  const { s } = follow(E.newState(real.defaultBuild), 5);
+  const { picks } = follow({ ...s, enemies: [foe(6, 2)] }, 6);
+  assert.ok(picks.some((p) => p.kind === 'counter'));
+  assert.ok(longestCounterRun(picks) <= 1, picks.map((p) => p.kind).join());
+});
+
+test('fix 6: Dispel Magic is not sold as an answer to being stunned', { skip: !real }, () => {
+  const s = { ...E.newState(real.defaultBuild), phase: 'mid', owned: [idOf('Reactive Barrier'), idOf('Rapid Recharge')], enemies: [foe(13, 2)], skipped: [idOf('Metal Skin'), idOf('Warp Stone')] };
+  const r = realRec(E.buy(s, idOf('Weapon Shielding'), real));
+  const dispel = [r.next, ...r.alternatives].find((p) => p.itemId === idOf('Dispel Magic'));
+  assert.equal(dispel.threat, 'cc');
+  assert.match(dispel.reason, /not while stunned/);
+  assert.doesNotMatch(dispel.reason, /stronger/);
+});
+
+// Raw API answers are too big for the project. Set DBH_SAMPLES to the folder that holds them to run this test.
+const samples = process.env.DBH_SAMPLES;
+const files = !samples ? [] : ['builds', 'b1', 'b2', 'b3'].map((f) => `${samples}/${f}.json`).filter((f) => existsSync(f));
+test('fix 2: online build 1084803 with Abrams very fed', { skip: !real || !files.length }, () => {
+  const entry = files.flatMap((f) => JSON.parse(readFileSync(f, 'utf8'))).find((x) => x.hero_build.hero_build_id === 1084803);
+  const { picks } = follow({ ...E.newState(E.normalizeBuild([entry], real)), enemies: [foe(6, 2)] }, 12);
+  assert.ok(longestCounterRun(picks) <= 1, picks.map((p) => p.kind).join());
+});
+
+test('real samples: every build is usable and plays to the end', { skip: !real || !files.length }, () => {
+  let usable = 0;
+  for (const entry of files.flatMap((f) => JSON.parse(readFileSync(f, 'utf8')))) {
+    const b = E.normalizeBuild([entry], real);
+    if (!b.sections.length) continue;
+    usable++;
+    assert.ok(b.sections.some((s) => s.role === 'core'));
+    for (const s of b.sections) {
+      assert.ok(s.items.length && new Set(s.items).size === s.items.length && s.name && !s.name.startsWith('#Citadel'));
+      assert.ok(s.max === null || s.max >= Math.max(1, s.min));
+    }
+    scenarios.forEach((x) => assert.ok(playThrough(b, x) > 0));
+  }
+  assert.ok(usable > 0);
+});

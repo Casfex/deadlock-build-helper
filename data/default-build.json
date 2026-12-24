@@ -1,0 +1,9 @@
+{ "id": "builtin-thanos-infernus", "name": "thanos infernus build", "heroId": 1, "source": "builtin", "sections": [
+ { "name": "Early", "note": "not l-r please get what u need extra spirit is the default if u need a starting point", "phase": "early", "role": "core", "max": null, "min": 0, "ordered": false, "items": [3776945997,968099481,7409189,2356412290,4104549924,876563814,2603935618] },
+ { "name": "Lane sustain", "note": "", "phase": "early", "role": "situational", "max": null, "min": 0, "ordered": false, "items": [2829638276] },
+ { "name": "Early counters", "note": "please get these if they are fed", "phase": "early", "role": "counter", "max": null, "min": 0, "ordered": false, "items": [805079544,112198670,1644605047,1047818222,1813726886] },
+ { "name": "Mid Game", "note": "not L - R", "phase": "mid", "role": "core", "max": null, "min": 0, "ordered": false, "items": [787198704,2717651715,3696726732,4075861416,2739107182,3731635960] },
+ { "name": "counters/optional", "note": "get 1", "phase": "mid", "role": "counter", "max": 1, "min": 0, "ordered": false, "items": [2163598980,3270001687,1378931225,3585132399] },
+ { "name": "el late game", "note": "not l - r overflow is the default buy tho then infuser", "phase": "late", "role": "core", "max": null, "min": 0, "ordered": false, "items": [2226497419,2480592370,2519598785,3005970438,3919289022,343572757] },
+ { "name": "Late Game counters", "note": "u have to get atleast 1", "phase": "late", "role": "counter", "max": null, "min": 1, "ordered": false, "items": [3491236900,3357231760,951866250,2037039379,1250307611,1955841979] }
+] }

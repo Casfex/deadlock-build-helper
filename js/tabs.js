@@ -1,0 +1,111 @@
+/* The tabs at the top: your match, a comparison of builds on real results, and the reports of your last matches. */
+(function (g) {
+  'use strict';
+  const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
+  const DAYS = 14, DAY = 86400, LEAST = 200; // matches a build needs
+  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1';
+
+  /** Best builds first, by what is at least likely: with few matches a high number can be luck. */
+  function rank(rows, least = LEAST) {
+    const all = rows.reduce((n, r) => [n[0] + r.wins, n[1] + r.matches], [0, 0]);
+    if (!all[1]) return { average: null, list: [] };
+    const average = all[0] / all[1];
+    const list = rows.filter((r) => r.matches >= least).map((r) => {
+      const win = r.wins / r.matches, error = Math.sqrt(win * (1 - win) / r.matches);
+      const diff = win - average;
+      return { id: r.hero_build_id, matches: r.matches, win: win * 100, diff: diff * 100, sure: Math.abs(diff) > 1.96 * error, floor: diff - 1.96 * error };
+    }).sort((a, b) => b.floor - a.floor);
+    return { average: average * 100, list };
+  }
+  if (typeof module !== 'undefined') module.exports = { rank };
+  const app = g.DBH_APP, COACH = g.DBH_COACH;
+  if (typeof document === 'undefined' || !app) return;
+
+  const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
+  const PAGES = [['match', 'Your match'], ['builds', 'Compare builds'], ['reports', 'Match reports']];
+  let page = 'match', chosen = null, ctrl = null;
+  const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
+
+  function open(name) {
+    page = name;
+    fill($('tabs'), PAGES.map(([id, text]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': id === page, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, text)));
+    for (const [id] of PAGES) $('page-' + id).hidden = id !== page;
+    if (page === 'builds') showBuilds(app.state().build.heroId);
+    if (page === 'reports') showReports();
+  }
+
+  /* ---------- compare builds ---------- */
+  async function get(url, signal) {
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(r.status === 429 ? 'busy' : 'HTTP ' + r.status);
+    return r.json();
+  }
+  /** Results per hero, kept for a day. */
+  async function results(heroId, signal) {
+    const kept = load(KEY_STATS) || {}, now = Date.now() / 1000;
+    if (kept[heroId] && now - kept[heroId].at < DAY) return kept[heroId].rows;
+    const from = Math.floor(now / DAY - DAYS) * DAY;
+    const rows = (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30`, signal)).filter((r) => r.hero_id === heroId)
+      .map(({ hero_build_id, wins, matches }) => ({ hero_build_id, wins, matches }));
+    kept[heroId] = { at: now, rows };
+    save(KEY_STATS, Object.fromEntries(Object.entries(kept).filter(([, v]) => now - v.at < DAY)));
+    return rows;
+  }
+  async function build(heroId, id, signal) {
+    const list = await get(`${BUILDS}?build_id=${id}&only_latest=true`, signal).catch(() => []);
+    return list.map(readOnline).find((x) => x && x.build.id === id && x.build.heroId === heroId) || null;
+  }
+
+  async function showBuilds(heroId) {
+    chosen = heroId;
+    if (ctrl) ctrl.abort();
+    const mine = ctrl = new AbortController(), timer = setTimeout(() => mine.abort(), 30000), box = h('div', { class: 'compare', role: 'status' }, h('p', {}, 'Looking up real matches.'));
+    const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
+    const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
+    fill($('page-builds'), h('h2', { class: 'head' }, 'Which build wins most?'),
+      h('p', { class: 'hint' }, `Real matches of the last ${DAYS} days. A build used by better players looks better too, so small differences mean little.`),
+      h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
+    try {
+      const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
+      const top = list.slice(0, 8), used = list.find((r) => r.id === current);
+      if (used && !top.includes(used)) top.push(used);
+      const found = await Promise.all(top.map(async (r) => ({ r, b: await build(heroId, r.id, mine.signal) })));
+      if (mine !== ctrl) return;
+      const shown = found.filter((x) => x.b || x.r.id === current);
+      if (!shown.length) { fill(box, h('p', {}, 'Not enough matches with a public build for this hero.')); return; }
+      fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
+        h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
+          h('div', { class: 'build-win' }, h('strong', {}, r.win.toFixed(1) + '%'), h('span', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, !r.sure ? r.matches < 1000 ? 'not sure yet' : 'about average' : Math.abs(r.win - average).toFixed(1) + (r.diff > 0 ? ' above' : ' below'))),
+          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, num(r.matches) + ' matches')),
+          r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))));
+    } catch (e) {
+      if (mine !== ctrl) return;
+      fill(box, h('p', {}, e.message === 'busy' ? 'The match website is busy. Try again in a while.' : 'Could not reach the match website. Check your internet.'),
+        h('button', { type: 'button', class: 'btn', 'data-k': 'c-again', on: { click: () => showBuilds(heroId) } }, 'Try again'));
+    } finally { clearTimeout(timer); }
+  }
+
+  /* ---------- match reports ---------- */
+  const reports = () => (Array.isArray(load(KEY)) ? load(KEY) : []).filter((r) => r && Array.isArray(r.deaths) && g.DBH_DATA.heroes[r.heroId]);
+  let last = '';
+  /** The newest version of the report of this match. */
+  function keep(r) {
+    const text = JSON.stringify(r);
+    if (text === last) return;
+    last = text;
+    save(KEY, [r].concat(reports().filter((x) => x.id !== r.id)).sort((a, b) => b.id - a.id).slice(0, KEEP));
+    if (page === 'reports') showReports();
+  }
+  function showReports() {
+    const list = reports();
+    fill($('page-reports'), h('h2', { class: 'head' }, 'Your last matches'),
+      list.length ? list.map((r, i) => h('article', { class: 'report' },
+        h('header', {}, heroPic(hero(r.heroId)), h('div', {}, h('h3', {}, hero(r.heroId).name), h('p', {}, new Date(r.id * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ', ' + r.minutes + ' minutes watched, ' + r.buys + ' items bought'))),
+        h('dl', {}, COACH.lines(r, list.slice(i + 1)).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))))
+        : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
+  }
+
+  g.DBH_TABS = { open, keep };
+  open('match');
+})(typeof window !== 'undefined' ? window : globalThis);
