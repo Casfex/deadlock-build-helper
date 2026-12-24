@@ -108,7 +108,7 @@
   }
 
   const { cleanBuild, readMatch, writeMatch } = makeReader(DATA, KNOW, ENGINE);
-  const KEY = 'dbh.match.v1', KEY_BUILDS = 'dbh.builds.v1', KEY_BROKER = 'dbh.broker.v1';
+  const KEY = 'dbh.match.v1', KEY_BUILDS = 'dbh.builds.v1', KEY_OPEN = 'dbh.open.v1';
   const API = 'https://api.deadlock-api.com/v1/builds';
   const TAP_GAP = 600; // ms
   const PHASE_NAME = { early: 'Early', mid: 'Mid', late: 'Late' };
@@ -136,11 +136,31 @@
     tick: 'M9.500 19 2.500 12l2.800-2.800 4.200 4.200L18.700 4.200 21.500 7z',
     undo: 'M9 3v5h5a6.500 6.500 0 0 1 0 13H6v-3h8a3.500 3.500 0 0 0 0-7H9v5L2 9.500z'
   };
+  /** Drawn with a line instead of a fill. */
+  const LINES = {
+    counter: 'M12 3l8 3v6c0 5-3.500 8-8 9.500C7.500 20 4 17 4 12V6zM12 8v5M12 16v.5',
+    down: 'M6 9l6 6 6-6',
+    swap: 'M8 10l4-4 4 4M8 14l4 4 4-4',
+    fresh: 'M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5',
+    bag: 'M5 8h14l1 12H4zM8.500 8a3.500 3.500 0 0 1 7 0',
+    plus: 'M12 5v14M5 12h14',
+    clock: 'M12 3a9 9 0 1 0 .01 0M12 7.500V12l3 2',
+    danger: 'M12 4l9 16H3zM12 10v4.500M12 17v.5',
+    power: 'M13 2L5 13.500h6L10 22l8-11.500h-6z',
+    farm: 'M12 21V10M12 13c-5 0-7-3-7-7 4 0 7 2 7 7zM12 11c0-4 2.500-6 7-6 0 4-2.500 6-7 6z',
+    calm: 'M5 12.500l4.500 4.500L19 7.500',
+    hurt: 'M12 20C5 15.500 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15.500 12 20zM12 7l-2 4 4 2-2 3',
+    book: 'M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14',
+    broker: 'M4 4h16v16H4zM8.500 8.500v.01M15.500 8.500v.01M12 12v.01M8.500 15.500v.01M15.500 15.500v.01',
+    layers: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5',
+    app: 'M3 5h18v12H3zM8 21h8M12 17v4',
+    key: 'M4 6h16v12H4zM8 14h8'
+  };
   function icon(name) {
     const NS = 'http://www.w3.org/2000/svg';
     const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
-    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true');
-    p.setAttribute('d', ICONS[name]); s.append(p);
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', LINES[name] ? 'ico line' : 'ico'); s.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', LINES[name] || ICONS[name]); s.append(p);
     return s;
   }
   const num = (n) => Number(n || 0).toLocaleString('en-US');
@@ -175,7 +195,7 @@
   const INSTEAD = {
     alt: ['buy', 'unskip', 'undo'], buy: ['unskip', 'undo'], skip: ['buy', 'unskip', 'undo'], unskip: ['buy', 'undo'], sellfirst: ['buy', 'undo'],
     new: ['new'], undo: ['buy', 'unskip', 'new'], add: ['edit-enemies', 'add-enemies'], edit: ['add-enemies'],
-    fed: ['edit-enemies', 'add-enemies'], lane: ['edit-enemies', 'add-enemies'], chip: ['other-item']
+    fed: ['edit-enemies', 'add-enemies'], lane: ['edit-enemies', 'add-enemies'], chip: ['other-item'], phase: ['phases']
   };
   const refocus = (key) => focusKey(key, ...(INSTEAD[key.split('-')[0]] || ['buy', 'undo']));
 
@@ -186,6 +206,23 @@
     el.replaceChildren(...kids.flat(3).filter(Boolean));
     if (key) refocus(key);
   }
+
+  /* ---------- parts that open and close ---------- */
+  let opens = null;
+  const isOpen = (id) => {
+    if (!opens) { try { opens = JSON.parse(read(KEY_OPEN)); } catch (e) { opens = null; } }
+    if (!opens || typeof opens !== 'object') opens = {};
+    return opens[id] === true;
+  };
+  const setOpen = (id, on) => { if (isOpen(id) !== on) { opens[id] = on; store(KEY_OPEN, JSON.stringify(opens)); } };
+  /** A native <details>, closed until you open it. What you opened stays open when the page redraws. */
+  function fold(id, key, head, ...body) {
+    const d = h('details', { class: 'fold', open: isOpen(id), on: { toggle: () => { if (d.isConnected) setOpen(id, d.open); } } },
+      h('summary', { 'data-k': key }, head, icon('down')), h('div', { class: 'fold-body' }, ...body));
+    return d;
+  }
+  const foldHead = (pic, id, title, sub) => [h('span', { class: 'fold-ico' }, icon(pic)),
+    h('span', { class: 'fold-text' }, h('h2', { id }, title), sub && h('span', { class: 'fold-sub' }, sub))];
 
   /* ---------- storage ---------- */
   let canSave = true;
@@ -274,6 +311,8 @@
     document.querySelectorAll('[data-pay]').forEach((el) => {
       const can = purse !== null && Number(el.getAttribute('data-pay')) <= purse;
       el.classList.toggle('afford', can);
+      const bar = el.querySelector('.saved');
+      if (bar) bar.style.transform = 'scaleX(' + (purse === null ? 0 : Math.min(1, purse / Math.max(1, Number(el.getAttribute('data-pay'))))) + ')';
       const note = el.querySelector('.afford-text');
       if (note) note.textContent = purse === null ? '' : can ? 'You can buy this now' : num(Number(el.getAttribute('data-pay')) - purse) + ' souls to go';
     });
@@ -282,33 +321,34 @@
 
   const slots = () => (result && result.slots) || { used: state.owned.length, max: 12, sell: null };
 
+  let phaseOpen = false; // small windows only; wide ones always show the phases
   function renderTop() {
     const hr = hero(state.build.heroId), now = result ? result.phase : ENGINE.phaseOf(state, DATA);
     const seg = (key, label) => {
       const on = state.phase === key, current = state.phase === 'auto' && key === now;
       return h('button', {
         type: 'button', class: 'seg' + (current ? ' current' : ''), 'aria-pressed': on, 'data-k': 'phase-' + key,
-        on: { click: () => { if (!on) act(key === 'auto' ? 'Phase set to auto' : 'Phase set to ' + label.toLowerCase(), { ...state, phase: key }); } }
+        on: { click: () => { phaseOpen = false; if (on) renderTop(); else act(key === 'auto' ? 'Phase set to auto' : 'Phase set to ' + label.toLowerCase(), { ...state, phase: key }); } }
       }, label, current && h('span', { class: 'now' }, 'now'));
     };
-    const slotCount = () => h('span', { class: 'slots' + (slots().used >= slots().max ? ' full-up' : '') }, 'Slots ' + slots().used + '/' + slots().max);
+    $('top').className = 'top' + (phaseOpen ? ' show-phase' : '') + (askNew ? ' asking' : '');
     fill($('top'),
-      h('div', { class: 'who' },
+      h('button', { type: 'button', class: 'who', 'data-k': 'change', title: state.build.name, 'aria-label': 'Change build. Now: ' + state.build.name + ', ' + hr.name, on: { click: openBuilds } },
         heroPic(hr),
-        h('div', { class: 'who-text' },
-          h('strong', { title: state.build.name }, state.build.name),
-          h('span', { class: 'who-hero' }, hr.name),
-          h('span', { class: 'who-spent' }, price(spent()), ' ', slotCount()))),
-      h('button', { type: 'button', class: 'btn change', 'data-k': 'change', on: { click: openBuilds } }, h('span', {}, 'Change', h('span', { class: 'wide' }, ' build'))),
+        h('span', { class: 'who-text' },
+          h('strong', {}, state.build.name),
+          h('span', { class: 'who-line' }, h('span', { class: 'who-hero' }, hr.name), price(spent()),
+            h('span', { class: 'slots' + (slots().used >= slots().max ? ' full-up' : '') }, 'Slots ' + slots().used + '/' + slots().max))),
+        h('span', { class: 'who-change' }, h('span', {}, 'Change'), icon('swap'))),
+      h('button', { type: 'button', class: 'btn phase-btn', 'data-k': 'phases', 'aria-expanded': phaseOpen, 'aria-label': 'Game phase: ' + PHASE_NAME[now] + (state.phase === 'auto' ? ', auto' : ''), on: { click: () => { phaseOpen = !phaseOpen; renderTop(); } } }, icon('clock'), PHASE_NAME[now]),
       h('div', { class: 'phase', role: 'group', 'aria-label': 'Game phase' },
         seg('auto', 'Auto'), PHASES.map((p) => seg(p, PHASE_NAME[p]))),
-      h('p', { class: 'spent' }, h('span', {}, 'Spent ', price(spent())), slotCount()),
       askNew
         ? h('div', { class: 'ask', role: 'group', 'aria-label': 'Start a new match?' },
           h('span', {}, 'Clear items and enemies?'),
           h('button', { type: 'button', class: 'btn danger', 'data-k': 'new-yes', on: { click: () => act('Started a new match', ENGINE.newState(state.build)) } }, 'New match'),
           h('button', { type: 'button', class: 'btn', 'data-k': 'new', on: { click: () => { askNew = false; renderTop(); } } }, 'Keep playing'))
-        : h('button', { type: 'button', class: 'btn new', 'data-k': 'new', on: { click: () => { askNew = true; renderTop(); } } }, h('span', {}, 'New', h('span', { class: 'wide' }, ' match')))
+        : h('button', { type: 'button', class: 'btn new', 'data-k': 'new', title: 'New match', 'aria-label': 'New match', on: { click: () => { askNew = true; renderTop(); } } }, icon('fresh'), h('span', { class: 'wide' }, 'New match'))
     );
   }
 
@@ -332,6 +372,7 @@
           : skipped ? ['Nothing left except what you skipped', 'Bring the skipped items back, or tap any item in the build below.']
             : ['Build finished', 'You have had everything in this build. Tap any item below if you buy more.'];
       fill(box, h('div', { class: 'card empty' }, h('h2', {}, title), h('p', {}, text),
+        !isOpen('overview') && h('button', { type: 'button', class: 'btn', 'data-k': 'show-build', on: { click: () => { setOpen('overview', true); render(); $('overview').scrollIntoView(); focusKey('overview'); } } }, 'Show the whole build'),
         skipped ? h('button', { type: 'button', class: 'btn big', 'data-k': 'unskip', on: { click: pickTap(() => act('Brought back skipped items', { ...state, skipped: [] })) } }, 'Bring back ' + skipped + ' skipped') : null));
       shownPick = null;
       return;
@@ -339,29 +380,33 @@
     const it = item(p.itemId), counter = p.kind === 'counter', fresh = shownPick !== p.itemId + p.kind;
     shownPick = p.itemId + p.kind;
     const sellId = sl.sell !== null && item(sl.sell) ? sl.sell : null;
+    // The build item this counter jumps ahead of: the engine puts it first among the alternatives.
+    const first = counter && result.alternatives[0], ahead = first && first.kind === 'core' && !first.upgrade ? item(first.itemId) : null;
     const extra = [];
     if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
     if (it.active) extra.push('You have to press a key to use it.');
+    const more = [!repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' '))].filter(Boolean);
     fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
-      h('div', { class: 'band' }, h('h2', {}, 'Buy next'),
-        h('span', { class: 'kind' }, counter ? 'Counter' + (p.threat ? ': ' + threatLabel(p.threat) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
+      h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
+        h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + threatLabel(p.threat) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
       h('div', { class: 'card-top' },
         itemPic(it, 'xl'),
         h('div', { class: 'title' },
           h('h3', {}, it.name),
           h('p', { class: 'meta' }, h('span', { class: 'ticket' }, price(p.pay)), slotTag(it), h('span', { class: 'afford-text' })))),
       h('div', { class: 'actions' },
+        h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { class: 'saved' })),
         h('button', { type: 'button', class: 'btn big buy', 'data-k': 'buy', on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'),
         h('button', { type: 'button', class: 'btn big skip', 'data-k': 'skip', on: { click: pickTap(() => skip(it.id)) } }, 'Skip')),
       sellId && h('div', { class: 'sellfirst' },
         h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), 'All ' + sl.max + ' slots are full.'),
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, 'All ' + sl.max + ' slots are full. Sell something before you buy this.'),
-      h('div', { class: 'card-body' },
-        h('p', { class: 'reason' }, p.reason),
-        !repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc),
-        extra.length > 0 && h('p', { class: 'extra' }, extra.join(' ')))
+      more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
+        h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
+        : h('p', { class: 'why reason' }, p.reason),
+      ahead && h('p', { class: 'before' }, 'Goes before', itemPic(ahead), h('strong', {}, ahead.name))
     ));
   }
 
@@ -370,22 +415,26 @@
     fill($('last'),
       h('p', {}, h('span', { class: 'last-text' }, lastText || 'Tap Bought when you buy an item in the game.'),
         next && h('a', { class: 'last-next', href: '#next' }, 'Next: ' + next)),
+      h('button', { type: 'button', class: 'btn', 'data-k': 'other-item', title: 'Bought an item not in this build', 'aria-label': 'Bought an item not in this build', on: { click: openShop } }, icon('bag'), 'Other item'),
       h('button', { type: 'button', class: 'btn', 'data-k': 'undo', disabled: !undoStack.length, on: { click: undo } }, icon('undo'), 'Undo'));
   }
 
+  let altOpen = 0; // the tile whose reason is shown
   function renderAlts() {
     const alts = (result && result.alternatives || []).slice(0, 3);
     if (!alts.length) { fill($('alts')); return; }
+    const why = alts.find((p) => p.itemId === altOpen);
     fill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
       h('ul', { class: 'alts' }, alts.map((p) => {
-        const it = item(p.itemId);
-        return h('li', { class: 'alt ' + p.kind, 'data-pay': p.pay },
-          itemPic(it),
-          h('div', { class: 'alt-text' }, h('strong', {}, it.name),
-            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core'))),
-          h('p', {}, p.reason),
-          h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, 'Bought'));
-      })));
+        const it = item(p.itemId), on = p === why;
+        return h('li', { class: 'alt ' + p.kind + (on ? ' on' : ''), 'data-pay': p.pay },
+          h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: 'Why this item', on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
+            itemPic(it),
+            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
+            h('strong', {}, it.name)),
+          h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
+      })),
+      h('p', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason]));
   }
 
   function patchEnemy(heroId, change) {
@@ -393,34 +442,34 @@
   }
 
   function renderEnemies() {
-    const list = state.enemies;
+    const list = state.enemies, lanes = isOpen('lanes');
     fill($('enemies'),
       h('div', { class: 'headrow' }, h('h2', { class: 'head', id: 'enemies-h' }, 'Enemies'),
-        list.length ? h('button', { type: 'button', class: 'btn', 'data-k': 'edit-enemies', on: { click: openEnemies } }, 'Edit team') : null),
+        list.length ? [h('button', { type: 'button', class: 'btn', 'data-k': 'lanes', 'aria-expanded': lanes, on: { click: () => { setOpen('lanes', !lanes); renderEnemies(); } } }, 'My lane', icon('down')),
+          h('button', { type: 'button', class: 'btn', 'data-k': 'edit-enemies', on: { click: openEnemies } }, 'Edit team')] : null),
       list.length
-        ? [h('p', { class: 'hint' }, 'Tap a hero who gets strong. Tap again if very fed.'),
-          h('ul', { class: 'enemies' }, list.map((e) => {
+        ? [h('ul', { class: 'enemies' + (lanes ? ' lanes' : '') }, list.map((e) => {
             const hr = hero(e.heroId);
             return h('li', { class: 'enemy fed' + e.fed },
               h('button', {
-                type: 'button', class: 'fed-btn', 'data-k': 'fed-' + e.heroId, 'aria-label': hr.name + ': ' + FED[e.fed] + '. Tap to change.',
+                type: 'button', class: 'fed-btn', 'data-k': 'fed-' + e.heroId, title: hr.name, 'aria-label': hr.name + ': ' + FED[e.fed] + (e.lane ? ', in your lane' : '') + '. Tap to change.',
                 on: { click: () => { const f = (e.fed + 1) % 3; act(hr.name + ' marked ' + FED[f].toLowerCase(), patchEnemy(e.heroId, { fed: f })); } }
-              }, heroPic(hr), h('span', { class: 'enemy-name' }, hr.name),
-              h('span', { class: 'fed-text' }, h('i', { class: 'bars' }, h('b'), h('b'), h('b')), FED[e.fed])),
-              h('button', {
+              }, heroPic(hr), e.lane && h('span', { class: 'lane-tag' }, 'Lane'), h('span', { class: 'enemy-name' }, hr.name),
+              h('i', { class: 'bars' }, h('b'), h('b'), h('b')), h('span', { class: 'fed-text' }, FED[e.fed])),
+              lanes && h('button', {
                 type: 'button', class: 'lane', 'data-k': 'lane-' + e.heroId, 'aria-pressed': e.lane, 'aria-label': hr.name + ' is in my lane',
                 on: { click: () => act(hr.name + (e.lane ? ' no longer in your lane' : ' marked as in your lane'), patchEnemy(e.heroId, { lane: !e.lane })) }
-              }, e.lane && icon('tick'), 'My lane'));
-          }))]
+              }, e.lane && icon('tick'), 'Lane'));
+          })), lanes && h('p', { class: 'hint' }, 'Tap a hero who gets strong. Tap again if very fed.')]
         : h('button', { type: 'button', class: 'btn big add', 'data-k': 'add-enemies', on: { click: openEnemies } },
-          h('strong', {}, 'Pick the enemy team'), h('span', {}, 'Then the helper can spot who you need to counter')));
+          h('strong', {}, icon('plus'), 'Pick the enemy team'), h('span', {}, 'Then the helper can spot who you need to counter')));
   }
 
   function renderProblems() {
     const info = {};
     for (const t of (result && result.threats) || []) info[t.key] = t;
-    fill($('problems'),
-      h('h2', { class: 'head', id: 'problems-h' }, 'What is hurting you?'),
+    const marked = THREATS.filter((k) => state.problems[k]).map(threatLabel);
+    fill($('problems'), fold('problems', 'problems', foldHead('hurt', 'problems-h', 'What is hurting you?', marked.join(', ') || 'Nothing marked'),
       h('div', { class: 'problems' }, THREATS.map((k) => {
         const on = !!state.problems[k], label = threatLabel(k), covered = info[k] && info[k].covered;
         return h('button', {
@@ -432,7 +481,7 @@
           } }
         }, h('span', { class: 'box' }, on && icon('tick')), h('span', { class: 'problem-label' }, label),
         covered && h('span', { class: 'covered' }, 'have an answer'));
-      })));
+      }))));
   }
 
   /** How to play this build: per stage, and what matters right now. */
@@ -444,16 +493,15 @@
     const now = JSON.stringify([guide, phase, tips]);
     if (now === playFor) return;
     playFor = now;
-    fill($('play'),
-      h('h2', { class: 'head', id: 'play-h' }, 'How to play this build'),
+    fill($('play'), fold('play', 'play', foldHead('book', 'play-h', 'How to play this build', tips.length ? tips.length + (tips.length === 1 ? ' tip' : ' tips') + ' for right now' : PHASE_NAME[phase] + ' game'),
       h('p', { class: 'play-style' }, guide.style),
       tips.length > 0 && h('div', { class: 'play-now' }, h('h3', {}, 'Right now'), h('ul', {}, tips.map((t) => h('li', {}, t)))),
       h('dl', { class: 'play' }, PHASES.map((p) => h('div', { class: p === phase ? 'on' : '' },
-        h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p])))));
+        h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p]))))));
   }
 
   /** One line at the top: the most important thing right now, from js/coach.js. */
-  let coachText = '';
+  let coachText = null;
   function renderCoach() {
     const el = $('coach'), msg = coach && coach.message, text = msg ? msg.kind + msg.text : '';
     el.hidden = !coach;
@@ -461,7 +509,7 @@
     if (text === coachText) return;
     coachText = text;
     el.setAttribute('data-kind', msg ? msg.kind : 'calm');
-    fill(el, h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
+    fill(el, icon(msg && (LINES[msg.kind] ? msg.kind : msg.kind === 'shop' && 'bag') || 'calm'), h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
   }
 
   let skillsFor = '';
@@ -490,31 +538,30 @@
     if (!pick) { fill($('skills')); return; }
     const name = (id) => (S.names[id] || ['Ability'])[0], what = (s) => name(s.id) + (s.tier ? ' upgrade ' + s.tier : ' (unlock)');
     const next = pick.steps[at], done = at < 0 ? pick.steps.length : at;
-    fill($('skills'), h('h2', { class: 'head', id: 'skills-h' }, 'Skill order'),
+    fill($('skills'), fold('skills', 'skills', [
+      next ? picture((S.names[next.id] || [])[1], name(next.id), 'ability') : h('span', { class: 'fold-ico' }, icon('tick')),
+      h('span', { class: 'fold-text' }, h('h2', { id: 'skills-h' }, next ? 'Next skill' : 'Skill order'),
+        h('strong', {}, next ? what(next) : 'Every upgrade is yours')),
+      next && h('span', { class: 'skill-from' }, 'from ', price(next.souls))],
       h('p', { class: 'skill-next' }, next ? ['You should have the first ' + done + ' of ' + pick.steps.length + ' steps. Next: ', h('strong', {}, what(next)), ', from ' + num(next.souls) + ' souls.'] : 'You can have every upgrade now.'),
       h('ol', { class: 'skills' }, pick.steps.map((s, i) => h('li', { class: i < done ? 'got' : i === at ? 'on' : '', title: what(s) + ', from ' + num(s.souls) + ' souls' },
         picture((S.names[s.id] || [])[1], name(s.id), 'ability'), h('span', { class: 'sr' }, name(s.id)), h('b', {}, s.tier ? '+' + s.tier : 'new')))),
       h('p', { class: 'hint' }, pick.from === 'build' ? 'This is the order from your build.' : 'Your build has no skill order, so this is one that wins often in recent matches.',
-        pick.other && ' In recent matches, players who finished ' + name(pick.other) + ' first won more often.'));
+        pick.other && ' In recent matches, players who finished ' + name(pick.other) + ' first won more often.')));
   }
 
   /** The Broker offers three random items, so show a few good ones per tier to compare with. */
-  let brokerFor = null, brokerOpen = null;
+  let brokerFor = null;
   function renderBroker() {
     if (!g.DBH_BROKER) return;
-    if (brokerOpen === null) brokerOpen = read(KEY_BROKER) !== 'closed';
-    const now = state.build.heroId + '|' + state.build.id + '|' + brokerOpen;
+    const now = state.build.heroId + '|' + state.build.id;
     if (now === brokerFor) return;
     brokerFor = now;
-    fill($('broker'),
-      h('div', { class: 'broker-bar' }, h('h2', { class: 'head', id: 'broker-h' }, 'Broker picks for this build'),
-        h('button', { type: 'button', class: 'btn', 'aria-expanded': String(brokerOpen), 'data-k': 'broker', on: { click: () => {
-          brokerOpen = !brokerOpen; store(KEY_BROKER, brokerOpen ? 'open' : 'closed'); renderBroker();
-        } } }, brokerOpen ? 'Hide' : 'Show')),
-      brokerOpen && h('p', { class: 'broker-note' }, 'Best first. Check the drawback too: it is random, and a bad one can spoil a good item.'),
-      brokerOpen && h('div', { class: 'broker' }, g.DBH_BROKER.pick(state.build, DATA, KNOW).map((t) =>
+    fill($('broker'), fold('broker', 'broker', foldHead('broker', 'broker-h', 'Broker picks', 'Good ones for this build'),
+      h('p', { class: 'broker-note' }, 'Best first. Check the drawback too: it is random, and a bad one can spoil a good item.'),
+      h('div', { class: 'broker' }, g.DBH_BROKER.pick(state.build, DATA, KNOW).map((t) =>
         h('div', { class: 'broker-tier' }, h('h3', {}, 'Tier ' + t.tier, h('span', {}, ' from ' + t.minute + ' min')),
-          h('ol', {}, t.items.map((it) => h('li', {}, itemPic(it), h('span', { class: 'broker-text' }, h('strong', {}, it.name), h('span', {}, it.why)))))))));
+          h('ol', {}, t.items.map((it) => h('li', {}, itemPic(it), h('span', { class: 'broker-text' }, h('strong', {}, it.name), h('span', {}, it.why))))))))));
   }
 
   /** Items that were used up to build something you own, e.g. Extra Spirit inside Improved Spirit. */
@@ -556,12 +603,9 @@
     };
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
     const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
-    const phaseNow = result ? result.phase : null;
-    fill($('overview'),
-      h('h2', { class: 'head', id: 'overview-h' }, 'The whole build'),
-      h('div', { class: 'overview-bar' },
-        h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
-        h('button', { type: 'button', class: 'btn', 'data-k': 'other-item', on: { click: openShop } }, 'Bought an item not in this build')),
+    const phaseNow = result ? result.phase : null, all = [...inBuild].filter(item);
+    fill($('overview'), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
+      h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
       outside.length ? h('section', { class: 'part outside' },
         h('h3', {}, 'Not in this build'),
         h('ul', { class: 'chips' }, outside.map(chip))) : null,
@@ -569,7 +613,7 @@
         const parts = state.build.sections.filter((s) => s.phase === p);
         return parts.length ? h('div', { class: 'phase-col' + (p === phaseNow ? ' current' : '') },
           h('h3', {}, PHASE_NAME[p] + ' game', p === phaseNow && h('span', { class: 'now' }, 'now')), parts.map(section)) : null;
-      })));
+      }))));
   }
 
   /* ---------- dialogs ---------- */
@@ -763,8 +807,8 @@
       h('h3', { class: 'head' }, 'Online builds'),
       h('div', { class: 'fields three' },
         h('div', {}, h('label', { for: 'b-hero' }, 'Hero'), heroSel),
-        h('div', {}, h('label', { for: 'b-name' }, 'Build name'), q),
-        h('div', {}, h('label', { for: 'b-sort' }, 'Show'), sort)),
+        h('div', {}, h('label', { for: 'b-sort' }, 'Show'), sort),
+        h('div', {}, h('label', { for: 'b-name' }, 'Build name'), q)),
       results);
     d.onclose = () => { clearTimeout(timer); const c = ctrl; ctrl = null; if (c) c.abort(); };
     openDialog(d); search();
@@ -791,6 +835,24 @@
   ['dlg-build', 'dlg-enemies', 'dlg-item', 'dlg-shop'].forEach((id) => setUpDialog($(id)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && askNew) { askNew = false; renderTop(); } });
   boot();
+
+  /** Desktop app: its switches (js/desktop.js, js/auto.js) go into a part you can open, what they say stays in view. */
+  document.addEventListener('DOMContentLoaded', () => {
+    const parts = [...document.querySelectorAll('body > .pin, body > .watch, body > .hotkey-off')], box = $('app');
+    if (!parts.length) return;
+    const line = h('p', { class: 'status' });
+    box.hidden = false;
+    fill(box, fold('app', 'app', foldHead('app', 'app-h', 'App settings', 'Watching, sound, on top'), parts));
+    document.querySelector('.bar').after(line);
+    const show = () => {
+      const watch = box.querySelector('.watch'), text = watch ? watch.querySelector('p').textContent : '', off = box.querySelector('.hotkey-off'), sub = box.querySelector('.fold-sub');
+      line.classList.toggle('on', !!watch && watch.classList.contains('on'));
+      if (line.textContent !== text) line.textContent = text;
+      if (off && sub.textContent !== off.textContent) sub.textContent = off.textContent;
+    };
+    new MutationObserver(show).observe(box, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    show();
+  });
 
   /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
   async function buildFor(heroId, items, fresh, gameBuild) {
@@ -824,6 +886,6 @@
     setLead(n) { lead = n; renderPlay(); },
     next() { const p = result && result.next; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
-    ui: { h, fill, num, hero, heroPic, readOnline }
+    ui: { h, fill, num, hero, heroPic, readOnline, icon }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

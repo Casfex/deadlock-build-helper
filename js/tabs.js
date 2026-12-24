@@ -63,7 +63,7 @@
     const mine = ctrl = new AbortController(), timer = setTimeout(() => mine.abort(), 30000), box = h('div', { class: 'compare', role: 'status' }, h('p', {}, 'Looking up real matches.'));
     const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
     const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
-    fill($('page-builds'), h('h2', { class: 'head' }, 'Which build wins most?'),
+    fill($('page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, 'wins'), ' most?'),
       h('p', { class: 'hint' }, `Real matches of the last ${DAYS} days. A build used by better players looks better too, so small differences mean little.`),
       h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
     try {
@@ -99,7 +99,7 @@
   }
   function showReports() {
     const list = reports();
-    fill($('page-reports'), h('h2', { class: 'head' }, 'Your last matches'),
+    fill($('page-reports'), h('h2', { class: 'head page-head' }, 'Your last ', h('em', {}, 'matches')),
       list.length ? list.map((r, i) => h('article', { class: 'report' },
         h('header', {}, heroPic(hero(r.heroId)), h('div', {}, h('h3', {}, hero(r.heroId).name), h('p', {}, new Date(r.id * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ', ' + r.minutes + ' minutes watched, ' + r.buys + ' items bought'))),
         h('dl', {}, COACH.lines(r, list.slice(i + 1)).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))))

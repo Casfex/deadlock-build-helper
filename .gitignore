@@ -9,3 +9,4 @@ src-tauri/tests/pictures/
 .claude/settings.local.json
 reader-mod/base/
 reader-mod/dist/
+previews/

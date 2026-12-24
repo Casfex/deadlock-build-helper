@@ -7,7 +7,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "Deadlock Build Helper", "width": 460, "height": 900, "minWidth": 340, "minHeight": 420, "alwaysOnTop": true, "theme": "Dark", "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required", "backgroundColor": "#101a1a" }
+      { "label": "main", "title": "Deadlock Build Helper", "width": 460, "height": 900, "minWidth": 340, "minHeight": 420, "alwaysOnTop": true, "theme": "Dark", "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required", "backgroundColor": "#101011" }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: https://assets-bucket.deadlock-api.com; connect-src ipc: http://ipc.localhost https://api.deadlock-api.com; font-src 'self' http://gamefont.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'"

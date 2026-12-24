@@ -56,3 +56,14 @@ test('with full slots the item goes that real players can best miss', () => {
   const s = { ...E.newState({ id: 1, name: 'x', heroId: 17, source: 'online', sections: [{ name: 'Late', note: '', phase: 'late', role: 'core', max: null, min: 0, ordered: true, items: [big] }] }), owned: cheap, slots: 12 };
   assert.equal(E.recommend(s, D, { ...know({}), sell: { 17: { [cheap[5]]: 2 } } }).slots.sell, cheap[5]);
 });
+test('while laning a strong lane opponent is countered first, later on or outside the lane not', () => {
+  const lane = (more = {}, on = true) => { const s = state([VEST], 1, { phase: 'early', ...more }); s.enemies[0].lane = on; return s; }, k = know({ [VEST]: 0.2 });
+  const p = next(lane(), k); assert.equal(p.itemId, VEST); assert.match(p.reason, /^Haze in your lane is strong/); assert.ok(p.reason.length <= 110);
+  assert.equal(next(lane({}, false), k).itemId, CORE[1]);
+  assert.equal(next(lane({ phase: 'mid' }), k).itemId, CORE[1]);
+  assert.equal(next(lane(), know({ [VEST]: 0.2, [CORE[1]]: 1 })).itemId, CORE[1]); // the build item does better, so that one first
+});
+test('while laning, what an item does against a strong lane opponent counts double', () => {
+  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.7 }, { 13: { [METAL]: 0.2 } });
+  assert.equal(next(s, k).itemId, VEST); s.enemies[0].lane = true; assert.equal(next(s, k).itemId, METAL);
+});

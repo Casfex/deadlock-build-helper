@@ -27,6 +27,8 @@
   const FED_POINTS = [0.15, 3, 6];
   const TRAIT_FACTOR = 0.8; // a trait weighs a little less than the main damage type
   const LANE_FACTOR = 1.5;
+  const LANE_GATE = 0; // while laning, a counter to a strong lane opponent goes first unless the next build item does better
+  const LANE_WEIGHT = 2; // and what an item does against that opponent counts this many times
   const PROBLEM_POINTS = 10;
   const TRIGGER = 1.5;
   const GATE = 0.5; // points a counter has to be better than the next item of the build, to go first
@@ -194,6 +196,7 @@
       const problem = has(problems, key) && problems[key] === true;
       const score = Math.round((enemyPoints + (problem ? PROBLEM_POINTS : 0)) * 100) / 100;
       out[key] = { key, score, enemyPoints, problem, strong: sources.filter((e) => e.fed > 0), triggered: score >= TRIGGER };
+      out[key].laned = early && sources.some((e) => e.lane && e.fed > 0);
       out[key].wantsSecond = problem || enemyPoints >= VERY_FED;
     });
     return out;
@@ -263,9 +266,9 @@
     const info = ((ctx.knowledge && ctx.knowledge.threats) || {})[threat.key] || {};
     const why = typeof (info.why || {})[id] === 'string' ? info.why[id].trim().replace(/\.$/, '') : '';
     const [does, noun] = THREAT_TEXT[threat.key];
-    const top = threat.strong[0];
+    const top = (threat.laned && threat.strong.find((e) => e.lane)) || threat.strong[0];
     const heroes = (ctx.data && ctx.data.heroes) || {};
-    const who = top && has(heroes, top.heroId) ? short(heroes[top.heroId].name, 24) : 'An enemy';
+    const who = top && has(heroes, top.heroId) ? short(heroes[top.heroId].name, 24) + (threat.laned ? ' in your lane' : '') : 'An enemy';
     const state = top && (top.fed === 2 ? 'very fed' : 'strong');
     let start;
     if (second) start = threat.problem ? `You are struggling with ${noun}, so a second counter can help` : `${who} is ${state}, so a second counter can help`;
@@ -353,7 +356,8 @@
     // What real matches say (data/evidence.js), in points of win chance: how much an item helps your own hero, plus how much
     // better or worse than usual it does against each hero of the enemy team. How rich those are makes no clear difference.
     const own = ((knowledge && knowledge.own) || {})[s.build && s.build.heroId] || null;
-    const foes = enemiesOf(s).map((e) => ((knowledge && knowledge.foe) || {})[e.heroId]).filter(Boolean);
+    // While laning you mostly fight your lane opponents, so a strong one counts extra.
+    const foes = enemiesOf(s).flatMap((e) => Array(phase === 'early' && e.lane && e.fed ? LANE_WEIGHT : 1).fill(((knowledge && knowledge.foe) || {})[e.heroId])).filter(Boolean);
     const proven = !!own;
     const spentNow = total(data, gone), stage = spentNow < SPENT[0] ? 0 : spentNow < SPENT[1] ? 1 : 2;
     const when = (((knowledge && knowledge.when) || [])[stage] || {})[s.build && s.build.heroId] || {};
@@ -418,7 +422,7 @@
         .sort((a, b) => good.indexOf(a.id) - good.indexOf(b.id)));
     };
 
-    const sorted = THREATS.map((k) => threats[k]).sort((a, b) => b.score - a.score);
+    const sorted = THREATS.map((k) => threats[k]).sort((a, b) => (b.problem || b.laned) - (a.problem || a.laned) || b.score - a.score);
     const triggered = sorted.filter((t) => t.triggered);
 
     // With all slots full, a new item needs room: sell the cheapest one that has no more use in this build.
@@ -533,7 +537,7 @@
     // "Left to right" or something else first? Only what real matches call better goes before the next item of the build.
     const ahead = corePicks[0];
     const gain = (p) => (ahead ? worth(p.itemId) - worth(ahead.itemId) : 0);
-    const wins = (a) => !proven || !ahead || a.threat.problem || gain(a.picks[0]) >= GATE;
+    const wins = (a) => !proven || !ahead || a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE);
     const tierOf = (p) => itemOf(data, p.itemId).tier;
     const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))

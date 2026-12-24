@@ -4,32 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#101a1a">
+<meta name="theme-color" content="#101011">
 <meta name="description" content="Tells you which Deadlock item to buy next from your build, and why.">
 <title>Deadlock Build Helper</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1 31 16 16 31 1 16z' fill='%23d9a441'/%3E%3Cpath d='M16 8 24 16 16 24 8 16z' fill='%23101a1a'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1 31 16 16 31 1 16z' fill='%23daed6e'/%3E%3Cpath d='M16 8 24 16 16 24 8 16z' fill='%23161616'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <h1 class="sr">Deadlock Build Helper</h1>
-<header id="top" class="top"></header>
+<div class="bar">
+  <header id="top" class="top"></header>
+  <nav class="tabs" id="tabs" aria-label="Pages"></nav>
+</div>
 <div id="notice" class="notice" role="status" hidden></div>
-<nav class="tabs" id="tabs" aria-label="Pages"></nav>
 <main class="desk" id="page-match">
   <div class="col-pick">
     <div id="coach" class="coach" role="status" hidden></div>
     <section id="next" aria-label="Buy next"></section>
     <div id="last" class="last"></div>
     <section id="alts" aria-label="Other good buys"></section>
-    <section id="skills" aria-labelledby="skills-h"></section>
-    <section id="play" aria-labelledby="play-h"></section>
   </div>
   <div class="col-enemy">
+    <section id="skills" aria-labelledby="skills-h"></section>
     <section id="enemies" aria-labelledby="enemies-h"></section>
     <section id="problems" aria-labelledby="problems-h"></section>
+    <section id="play" aria-labelledby="play-h"></section>
     <section id="broker" aria-labelledby="broker-h"></section>
   </div>
   <section id="overview" class="overview" aria-labelledby="overview-h"></section>
+  <section id="app" aria-labelledby="app-h" hidden></section>
 </main>
 <section class="page" id="page-builds" aria-label="Compare builds" hidden></section>
 <section class="page" id="page-reports" aria-label="Match reports" hidden></section>
