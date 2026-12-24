@@ -16,6 +16,11 @@
   // 9 slots plus 3 flex slots that open during the match. The asset API does not list this; in 20 real matches of
   // 40+ minutes (December 2026) players filled up to 12 slots and stopped there.
   const MAX_SLOTS = 12;
+  // Items you press a key for: the game lets you own four. knowledge.maxActive raises it during an event (data/broker.js).
+  // Checked in 150 normal matches: nobody ever held more.
+  const MAX_ACTIVE = 4;
+  /** How many active items you may own now. */
+  const activeLimit = (knowledge) => (Number.isInteger(knowledge && knowledge.maxActive) && knowledge.maxActive >= 1 ? knowledge.maxActive : MAX_ACTIVE);
   const MAX_COUNTERS_IN_A_ROW = 2;
   const LATE_COST = 3200; // cheapest item worth buying as a late upgrade
   const MIN_GAIN = 1600; // how much more expensive a swap has to be
@@ -434,16 +439,25 @@
     // Which item to sell: the one that real players of this hero can best miss (data/evidence.js), otherwise the cheapest.
     const sells = ((knowledge && knowledge.sell) || {})[s.build && s.build.heroId] || {};
     const giveUp = (a, b) => (sells[b] || 0) - (sells[a] || 0) || costOf(data, a) - costOf(data, b);
-    const spare = held.filter((id) => usable(itemOf(data, id)) && !needed.has(id)
+    const spares = held.filter((id) => usable(itemOf(data, id)) && !needed.has(id)
       && !triggered.some((t) => covering(t.key, [id]).length))
-      .sort(giveUp)[0] || null;
+      .sort(giveUp);
     const usesOwned = (id) => consumedBy(data, id, s.owned).length > 0;
+    // One active item too many? Then another active item has to go, also with open slots. An upgrade of an active item is fine.
+    const isActive = (id) => itemOf(data, id).active === true;
+    const maxActive = activeLimit(knowledge);
+    const actives = held.filter(isActive).length;
+    const tooActive = (id) => isActive(id) && actives - consumedBy(data, id, s.owned).filter(isActive).length >= maxActive;
+    const needsRoom = (id) => tooActive(id) || (full && !usesOwned(id));
+    const spareFor = (id) => (tooActive(id) ? spares.find(isActive) : spares[0]) || null;
     // Never advise a downgrade. An equal swap is only worth it against a problem button or a very fed enemy.
     const fits = (id, threat) => {
-      if (!full || usesOwned(id)) return true;
+      if (!needsRoom(id)) return true;
+      const spare = spareFor(id);
       if (!spare) return false;
       const gain = costOf(data, id) - costOf(data, spare);
-      return gain > 0 || (gain === 0 && !!threat && (threat.problem || threat.strong.some((e) => e.fed === 2)));
+      // With open slots a passive item is the better buy, unless the swap is a real step up.
+      return gain >= (full ? 1 : MIN_GAIN) || (gain === 0 && !!threat && (threat.problem || threat.strong.some((e) => e.fed === 2)));
     };
 
     const answers = (group, second) => group.map((t) => {
@@ -515,18 +529,18 @@
         .filter((id) => open(id) && costOf(data, id) >= LATE_COST)
         .map((id, index) => {
           const from = consumedBy(data, id, s.owned);
-          const give = from.length || !full ? null : held.filter((o) => usable(itemOf(data, o)) && !treeOf(data, id).has(o)
+          const give = !needsRoom(id) ? null : held.filter((o) => usable(itemOf(data, o)) && !treeOf(data, id).has(o) && (!tooActive(id) || isActive(o))
             && !triggered.some((t) => covering(t.key, [o]).length)).sort(giveUp)[0] || null;
           return { id, section, index, from, give, answers: triggered.some((t) => listFor(t.key).includes(id)) };
         })
-        .filter((c) => c.from.length || !full || (c.give && costOf(data, c.id) - costOf(data, c.give) >= MIN_GAIN))
+        .filter((c) => !needsRoom(c.id) || (c.give && costOf(data, c.id) - costOf(data, c.give) >= MIN_GAIN))
         .sort((a, b) => b.answers - a.answers || !!b.from.length - !!a.from.length || costOf(data, b.id) - costOf(data, a.id) || a.index - b.index));
       // One from every section in turn, so the choices differ.
       for (let i = 0; options.some((o) => i < o.length); i++) {
         options.filter((o) => i < o.length).map((o) => o[i])
           .sort((a, b) => b.answers - a.answers || !!b.from.length - !!a.from.length || (b.section.role === 'situational') - (a.section.role === 'situational'))
           .forEach((c) => {
-            const reason = c.from.length ? fit(`Your core items are done. This upgrades your ${itemOf(data, c.from[0]).name}, so it needs no extra slot.`)
+            const reason = c.from.length && !c.give ? fit(`Your core items are done. This upgrades your ${itemOf(data, c.from[0]).name}, so it needs no extra slot.`)
               : c.give ? fit(`Your core items are done. This does more late in the game than your ${itemOf(data, c.give).name}.`)
                 : fit(`Your core items are done. This is a strong extra from ${quote(c.section)}.`);
             upgrades.push({ ...pick(c.id, 'core', null, c.section, reason), upgrade: true, sell: c.give });
@@ -553,7 +567,11 @@
       ? [...firsts(urgent.filter(wins)), ...corePicks, ...firsts(counters), ...wanted]
       : [...firsts(counters.filter(wins)), ...early, ...wanted, ...corePicks, ...firsts(counters)])[0] || upgrades[0] || null;
 
-    const slots = { used: held.length, max: maxSlots, sell: !full || !next || usesOwned(next.itemId) ? null : next.upgrade ? next.sell : spare };
+    /** What has to go before you can buy this. Null when there is room. */
+    const sellFor = (p) => (!needsRoom(p.itemId) ? null : p.upgrade ? p.sell : spareFor(p.itemId));
+    const slots = { used: held.length, max: maxSlots, sell: next ? sellFor(next) : null };
+    // Only there when the limit on active items is what stands in the way, so the page can say so.
+    if (next ? tooActive(next.itemId) : sections.some((sec) => hasRoom(sec) && sec.items.some((id) => open(id) && tooActive(id)))) slots.active = maxActive;
 
     const alternatives = [];
     const pool = next && next.kind === 'counter'
@@ -562,7 +580,8 @@
     pool.forEach((p) => {
       if (!p || alternatives.length >= MAX_ALTERNATIVES) return;
       if ([next, ...alternatives].some((x) => x.itemId === p.itemId)) return;
-      alternatives.push(p);
+      // room: why something has to go first, 'active' (too many active items) or 'slots' (all slots full). limit: how many fit.
+      alternatives.push({ ...p, sell: sellFor(p), room: !needsRoom(p.itemId) ? null : tooActive(p.itemId) ? 'active' : 'slots', limit: tooActive(p.itemId) ? maxActive : maxSlots });
     });
 
     const labels = (knowledge && knowledge.threats) || {};
@@ -704,7 +723,7 @@
     };
   }
 
-  const X = { newState, payFor, phaseOf, threatScores, recommend, buy, undoBuy, sell, skip, normalizeBuild };
+  const X = { activeLimit, newState, payFor, phaseOf, threatScores, recommend, buy, undoBuy, sell, skip, normalizeBuild };
   g.DBH_ENGINE = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,9 +1,9 @@
 // Downloads whole real matches (souls over time, purchases with their time) and keeps only what the measurements need.
 // Usage: node sim/matches.mjs <data dir> [matches per day]. Days 20-9 ago are for tuning, days 8-1 for testing.
-import fs from 'node:fs'; import zlib from 'node:zlib';
+import fs from 'node:fs'; import zlib from 'node:zlib'; import { special } from './events.mjs';
 const OUT = process.argv[2] + '/real', EACH = Number(process.argv[3] || 300), DAY = 86400, now = Math.floor(Date.now() / 1000 / DAY) * DAY;
 fs.mkdirSync(OUT, { recursive: true });
-const jobs = []; for (let d = 1; d <= 20; d++) for (let k = 0; k < EACH / 50; k++) { const a = now - d * DAY + Math.floor(k * DAY / (EACH / 50)); const f = `${OUT}/${d > 8 ? 'tune' : 'test'}-${a}.json.gz`; if (!fs.existsSync(f)) jobs.push([a, f]); }
+const jobs = []; for (let d = 1; d <= 20; d++) for (let k = 0; k < EACH / 50; k++) { const a = now - d * DAY + Math.floor(k * DAY / (EACH / 50)); const f = `${OUT}/${d > 8 ? 'tune' : 'test'}-${a}.json.gz`; if (!special(a) && !fs.existsSync(f)) jobs.push([a, f]); }
 const stop = Date.now() + 9 * 60000; let units = 0, bad = 0, got = 0;
 await Promise.all(Array.from({ length: 4 }, async () => { while (jobs.length && Date.now() < stop && units < 25000 && bad < 8) { const [a, f] = jobs.shift(); try {
   const q = new URLSearchParams({ include_info: true, include_player_info: true, include_player_stats: true, include_player_items: true, min_unix_timestamp: a, max_unix_timestamp: a + 3600, min_duration_s: 1200, game_mode: 'normal', limit: 50 });

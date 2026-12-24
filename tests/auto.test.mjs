@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 require('../data/game-data.js'); require('../data/knowledge.js');
 const DATA = globalThis.DBH_DATA, KNOW = globalThis.DBH_KNOWLEDGE;
-const ENGINE = require('../js/engine.js'), { makeTracker } = require('../js/auto.js');
+const ENGINE = require('../js/engine.js'), { makeTracker } = require('../js/auto.js'), { keepLevels, weaker } = require('../js/app.js');
 
 const hero = (n) => Object.values(DATA.heroes).find((h) => h.name === n).id;
 const item = (n) => Object.values(DATA.items).find((i) => i.name === n).id;
@@ -221,4 +221,58 @@ test('a build for the hero of a teammate does not make you that teammate', () =>
   const t = makeTracker(DATA, ENGINE), s = { ...start(), build: { ...DATA.defaultBuild, heroId: hero('Haze') } }, r = look(), seen = new Set(); // Infernus has the mark
   let now = s; for (let i = 0; i < 8; i++) { const o = t.step(r, now); now = o.state; if (o.me) seen.add(o.me); }
   assert.deepEqual([...seen], [hero('Infernus')]);
+});
+
+test('undoing a purchase does not bring back an old level of an enemy', () => {
+  const t = makeTracker(DATA, ENGINE), rich = look({ souls: { Seven: 13 } });
+  let s = run(t, start(), rich).s; assert.equal(s.enemies[5].fed, 2);
+  // You tap Bought, then Seven becomes normal by itself.
+  let undo = [{ text: 'Seven is very fed', state: { ...s, enemies: s.enemies.map((e) => ({ ...e, fed: 0 })) } }, { text: 'Bought Extra Spirit', state: s }];
+  s = ENGINE.buy(s, item('Extra Spirit'), DATA);
+  const after = run(t, s, look({ items: ['Extra Spirit'] }), 4).s; assert.equal(after.enemies[5].fed, 0);
+  undo = keepLevels(undo, s, after);
+  assert.deepEqual(undo.map((u) => u.state.enemies[5].fed), [0, 0]);
+  s = run(t, undo.pop().state, look(), 4).s; assert.equal(s.enemies[5].fed, 0);
+  assert.equal(run(t, s, rich, 4).s.enemies[5].fed, 2, 'the app still follows this enemy');
+});
+test('keepLevels stops at the step where the level itself changed', () => {
+  const at = (fed) => ({ enemies: [{ heroId: 1, fed }] }), steps = [at(2), at(1), at(2)].map((state) => ({ text: '', state }));
+  assert.deepEqual(keepLevels(steps, at(2), at(0)).map((u) => u.state.enemies[0].fed), [2, 1, 0]);
+  assert.deepEqual(steps.map((u) => u.state.enemies[0].fed), [2, 1, 2], 'the old list is not changed');
+  assert.deepEqual([weaker(at(2), at(0)), weaker(at(0), at(2)), weaker(at(2), { enemies: [] })].map((x) => x.enemies[0].fed), [0, 0, 2]);
+});
+test('undoing your own choice for an enemy gives that enemy back to the app', () => {
+  const t = makeTracker(DATA, ENGINE), before = run(t, start(), look()).s;
+  const mine = { ...before, enemies: before.enemies.map((e, i) => (i === 5 ? { ...e, fed: 1 } : e)) };
+  assert.equal(run(t, mine, look(), 4).s.enemies[5].fed, 1);
+  assert.equal(run(t, before, look({ souls: { Seven: 13 } }), 4).s.enemies[5].fed, 2);
+});
+test('New match pressed by accident during a match: your items come back', () => {
+  const t = makeTracker(DATA, ENGINE), bar = look({ items: ['Headshot Booster', 'Extra Health', 'Sprint Boots'] });
+  assert.equal(run(t, start(), bar, 5).s.owned.length, 3);
+  const { s } = run(t, start(), bar, 5); // what the button does: an empty match with the same build
+  assert.equal(s.owned.length, 3); assert.equal(s.enemies.length, 6);
+});
+test('a swap with all slots full is seen quickly, also when your souls hardly change', () => {
+  const nine = ['Headshot Booster', 'Extra Health', 'Sprint Boots', 'Extra Spirit', 'Extra Regen', 'Extra Stamina', 'High-Velocity Rounds', 'Rapid Rounds', 'Healing Rite'];
+  const bar = (items, free, purse, o) => ({ ...look({ items, ...o }), free, purse });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), bar(nine, 0, 900), 8); assert.equal(s.owned.length, 9);
+  const swapped = ['Mystic Burst', ...nine.slice(1)];
+  s = run(t, s, bar(swapped, 0, 700), 5).s;
+  assert.deepEqual(new Set(s.owned), new Set(swapped.map(item))); assert.deepEqual(s.sold, [item('Headshot Booster')]);
+});
+test('a dark icon is not taken for a sale', () => {
+  const nine = ['Headshot Booster', 'Extra Health', 'Sprint Boots', 'Extra Spirit', 'Extra Regen', 'Extra Stamina', 'High-Velocity Rounds', 'Healing Rite'];
+  const bar = (items, free) => ({ ...look({ items }), free, purse: 900 });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), bar(nine, 1), 8); assert.equal(s.owned.length, 8);
+  // Healing Rite recharges: not recognised, and its slot counts as nothing, or as an empty one.
+  assert.equal(run(t, s, bar(nine.slice(0, 7), 1), 6).s.owned.length, 8);
+  assert.equal(run(t, s, bar(nine.slice(0, 7), 2), 6).s.owned.length, 8);
+});
+test('the icon and the right price in the same look: bought at once', () => {
+  const t = makeTracker(DATA, ENGINE), bar = (items, purse) => ({ ...look({ items }), free: 9 - items.length, purse });
+  let { s } = run(t, start(), bar([], 900), 4);
+  assert.deepEqual(t.step(bar(['Extra Spirit'], 890), s).state.owned, [], 'the souls did not drop, so wait');
+  const u = makeTracker(DATA, ENGINE); s = run(u, start(), bar([], 900), 4).s;
+  assert.deepEqual(u.step(bar(['Extra Spirit'], 100), s).state.owned, [item('Extra Spirit')]);
 });

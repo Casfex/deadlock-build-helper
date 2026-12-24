@@ -17,7 +17,9 @@
     }).sort((a, b) => b.floor - a.floor);
     return { average: average * 100, list };
   }
-  if (typeof module !== 'undefined') module.exports = { rank };
+  /** Saved results that can be read; anything damaged is left out and fetched again. */
+  const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
+  if (typeof module !== 'undefined') module.exports = { rank, usable };
   const app = g.DBH_APP, COACH = g.DBH_COACH;
   if (typeof document === 'undefined' || !app) return;
 
@@ -31,6 +33,9 @@
     page = name;
     fill($('tabs'), PAGES.map(([id, text]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': id === page, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, text)));
     for (const [id] of PAGES) $('page-' + id).hidden = id !== page;
+    // The alert line of the desktop app stays in view on every page.
+    const coach = $('coach');
+    if (page === 'match') $('page-match').querySelector('.col-pick').prepend(coach); else $('page-match').before(coach);
     if (page === 'builds') showBuilds(app.state().build.heroId);
     if (page === 'reports') showReports();
   }
@@ -43,7 +48,7 @@
   }
   /** Results per hero, kept for a day. */
   async function results(heroId, signal) {
-    const kept = load(KEY_STATS) || {}, now = Date.now() / 1000;
+    const kept = usable(load(KEY_STATS)), now = Date.now() / 1000;
     if (kept[heroId] && now - kept[heroId].at < DAY) return kept[heroId].rows;
     const from = Math.floor(now / DAY - DAYS) * DAY;
     const rows = (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30`, signal)).filter((r) => r.hero_id === heroId)
@@ -52,11 +57,14 @@
     save(KEY_STATS, Object.fromEntries(Object.entries(kept).filter(([, v]) => now - v.at < DAY)));
     return rows;
   }
+  /** The build, null when it is not public, or { failed } when the website did not answer. */
   async function build(heroId, id, signal) {
-    const list = await get(`${BUILDS}?build_id=${id}&only_latest=true`, signal).catch(() => []);
+    let list;
+    try { list = await get(`${BUILDS}?build_id=${id}&only_latest=true`, signal); } catch (failed) { return { failed }; }
     return list.map(readOnline).find((x) => x && x.build.id === id && x.build.heroId === heroId) || null;
   }
 
+  const again = (heroId) => h('button', { type: 'button', class: 'btn', 'data-k': 'c-again', on: { click: () => showBuilds(heroId) } }, 'Try again');
   async function showBuilds(heroId) {
     chosen = heroId;
     if (ctrl) ctrl.abort();
@@ -70,19 +78,22 @@
       const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
       const top = list.slice(0, 8), used = list.find((r) => r.id === current);
       if (used && !top.includes(used)) top.push(used);
-      const found = await Promise.all(top.map(async (r) => ({ r, b: await build(heroId, r.id, mine.signal) })));
+      const answers = await Promise.all(top.map(async (r) => ({ r, b: await build(heroId, r.id, mine.signal) })));
       if (mine !== ctrl) return;
+      const missed = answers.filter((x) => x.b && x.b.failed), found = answers.map((x) => (missed.includes(x) ? { r: x.r, b: null } : x));
+      if (missed.length && !found.some((x) => x.b)) throw missed[0].b.failed; // not one build came through: say so, with Try again
       const shown = found.filter((x) => x.b || x.r.id === current);
       if (!shown.length) { fill(box, h('p', {}, 'Not enough matches with a public build for this hero.')); return; }
       fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
         h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
           h('div', { class: 'build-win' }, h('strong', {}, r.win.toFixed(1) + '%'), h('span', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, !r.sure ? r.matches < 1000 ? 'not sure yet' : 'about average' : Math.abs(r.win - average).toFixed(1) + (r.diff > 0 ? ' above' : ' below'))),
           h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, num(r.matches) + ' matches')),
-          r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))));
+          r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))),
+        missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {
       if (mine !== ctrl) return;
       fill(box, h('p', {}, e.message === 'busy' ? 'The match website is busy. Try again in a while.' : 'Could not reach the match website. Check your internet.'),
-        h('button', { type: 'button', class: 'btn', 'data-k': 'c-again', on: { click: () => showBuilds(heroId) } }, 'Try again'));
+        again(heroId));
     } finally { clearTimeout(timer); }
   }
 
@@ -106,6 +117,6 @@
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
-  g.DBH_TABS = { open, keep };
+  g.DBH_TABS = { open, keep, page: () => page };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);

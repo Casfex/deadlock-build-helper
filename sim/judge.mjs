@@ -1,5 +1,6 @@
 // Replays real matches of the newest days with every version of the advice: real enemy team, real souls of everybody, real income.
 // Judged with scores learned on those days, while the advice only knows older days. Usage: node sim/judge.mjs <data dir>
+import { normalFile } from './events.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import zlib from 'node:zlib'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const r = createRequire(import.meta.url), D = r('../data/game-data.js'), K = { ...r('../data/knowledge.js') }, S = process.argv[2], day0 = Math.floor(Date.now() / 86400000) * 86400;
 const src = fs.readFileSync(new URL('../js/engine.js', import.meta.url), 'utf8'), make = (o = {}) => { let t = src; for (const [k, v] of Object.entries(o)) t = t.replace(new RegExp(`const ${k} = [-\\d.]+`), `const ${k} = ${v}`); const m = { exports: {} }; new Function('module', t)(m); return m.exports; };
@@ -15,7 +16,7 @@ if (part === undefined) {
   show('Everybody', got); show('Ahead (1.1x+ at 15 minutes)', got.filter((x) => x.lead >= 1.1)); show('Behind', got.filter((x) => x.lead < 0.95)); process.exit(0);
 }
 const builds = Object.fromEntries(Object.keys(raw).map((h) => [h, raw[h].map((b) => E.normalizeBuild(b, D)).filter((b) => b.sections.length).slice(0, 3)])), out = [], TIMES = [180, 360, 540, 720, 900, 1200, 1500, 1800, 2100];
-const files = fs.readdirSync(S + '/real').filter((f) => day0 - Number(f.match(/-(\d+)/)[1]) <= 5 * 86400).filter((_, i) => i % PARTS === Number(part)), stop = Date.now() + 40000; let n = 0;
+const files = fs.readdirSync(S + '/real').filter(normalFile).filter((f) => day0 - Number(f.match(/-(\d+)/)[1]) <= 5 * 86400).filter((_, i) => i % PARTS === Number(part)), stop = Date.now() + 40000; let n = 0;
 for (const f of files) for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f))).slice(0, 12)) { if (Date.now() > stop) break;
   const i = n++ % 12, p = m.p[i], b = builds[p.h]?.[n % (builds[p.h]?.length || 1)]; if (!b || !fresh.own[p.h]) continue;
   const steps = TIMES.map((t) => [t, m.p.map((q) => q.s.find((s) => s[0] === t)?.[1])]).filter((x) => x[1].every(Boolean)); if (steps.length < 5) continue;

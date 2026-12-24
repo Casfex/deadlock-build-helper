@@ -95,7 +95,36 @@
     return list.map((b, i) => [score(b, i), b]).sort((a, b) => b[0] - a[0]).map((x) => x[1])[0] || null;
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeReader, repeats, stillOpen, fitOf, pickBuild };
+  /** How strong an enemy is changes by itself while the app watches. Older undo steps get the new level too, back to the step
+   *  where the level last changed. Otherwise undoing something else would bring the old level back. */
+  function keepLevels(undo, before, after) {
+    const levels = (s) => new Map(s.enemies.map((e) => [e.heroId, e.fed])), was = levels(before), now = levels(after);
+    const moved = new Set([...now.keys()].filter((id) => was.has(id) && was.get(id) !== now.get(id)));
+    const out = undo.slice();
+    for (let i = out.length - 1; i >= 0 && moved.size; i--) {
+      const state = out[i].state, there = levels(state);
+      for (const id of [...moved]) if (there.get(id) !== was.get(id)) moved.delete(id);
+      if (moved.size) out[i] = { ...out[i], state: { ...state, enemies: state.enemies.map((e) => (moved.has(e.heroId) ? { ...e, fed: now.get(e.heroId) } : e)) } };
+    }
+    return out;
+  }
+  /** The part of a change that is not in the undo text: enemies who got weaker. */
+  function weaker(before, after) {
+    const now = new Map(after.enemies.map((e) => [e.heroId, e.fed]));
+    return { ...before, enemies: before.enemies.map((e) => (now.get(e.heroId) < e.fed ? { ...e, fed: now.get(e.heroId) } : e)) };
+  }
+
+  /** Searching by name without minding spaces, signs and accents: "mo k" finds Mo & Krill, "metalskin" finds Metal Skin. */
+  const plain = (t) => String(t).toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+  const nameHas = (name, q) => plain(name).includes(plain(q));
+
+  /** You marked more active items than the game allows, so one of them must be wrong. '' when it is fine. */
+  function tooMany(owned, data, max) {
+    const n = owned.filter((id) => (data.items[id] || {}).active).length;
+    return n > max ? `You marked ${n} active items, but the game allows ${max}. Tap one you do not have in "The whole build" and take it off.` : '';
+  }
+
+  if (typeof module !== 'undefined') module.exports = { nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -166,6 +195,11 @@
   const num = (n) => Number(n || 0).toLocaleString('en-US');
   const price = (n) => h('span', { class: 'price' }, icon('souls'), num(n), h('span', { class: 'sr' }, ' souls'));
   const item = (id) => DATA.items[id];
+  /** When to use an active item, or '' for items that work by themselves. */
+  const whenOf = (it) => (it.active && g.DBH_PLAY && g.DBH_PLAY.WHEN[it.id]) || '';
+  const whenLine = (it) => whenOf(it) && h('p', { class: 'when' }, h('strong', {}, 'When to use it: '), whenOf(it));
+  /** The text you see when the mouse rests on an item. */
+  const hover = (it) => [it.desc, whenOf(it) && 'When to use it: ' + whenOf(it)].filter(Boolean).join('\n\n') || null;
   const hero = (id) => DATA.heroes[id] || { id, name: 'Unknown hero', image: '' };
   const byName = (a, b) => a.name.localeCompare(b.name);
 
@@ -299,7 +333,8 @@
 
   function renderNotice() {
     const n = $('notice');
-    const text = notice || news || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
+    // While the app watches, it corrects your items by itself.
+    const text = notice || (!coach && tooMany(state.owned, DATA, ENGINE.activeLimit(KNOW))) || news || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
     n.hidden = !text; n.textContent = text;
   }
 
@@ -366,7 +401,9 @@
     const p = result.next, sl = slots(), full = sl.used >= sl.max;
     if (!p) {
       const skipped = state.skipped.length, left = stillOpen(state, DATA).length;
-      const [title, text] = left && full
+      const [title, text] = left && !full && sl.active
+        ? ['You have ' + sl.active + ' active items', 'That is the most the game allows. To make room, tap an active item you own in the build below and choose "Sold it".']
+        : left && full
         ? ['All ' + sl.max + ' item slots are full', 'Nothing left in this build looks worth a swap right now. To make room anyway, tap an owned item in the build below and choose "Sold it".']
         : left ? ['Nothing you need right now', (left === 1 ? '1 item is' : left + ' items are') + ' left in this build, for when an enemy becomes a problem. Mark who is strong or what hurts you.']
           : skipped ? ['Nothing left except what you skipped', 'Bring the skipped items back, or tap any item in the build below.']
@@ -384,13 +421,13 @@
     const first = counter && result.alternatives[0], ahead = first && first.kind === 'core' && !first.upgrade ? item(first.itemId) : null;
     const extra = [];
     if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
-    if (it.active) extra.push('You have to press a key to use it.');
-    const more = [!repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' '))].filter(Boolean);
+    if (it.active && !whenOf(it)) extra.push('You have to press a key to use it.');
+    const more = [!repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' ')), whenLine(it)].filter(Boolean);
     fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
         h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + threatLabel(p.threat) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
-      h('div', { class: 'card-top' },
+      h('div', { class: 'card-top', title: hover(it) },
         itemPic(it, 'xl'),
         h('div', { class: 'title' },
           h('h3', {}, it.name),
@@ -400,7 +437,7 @@
         h('button', { type: 'button', class: 'btn big buy', 'data-k': 'buy', on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'),
         h('button', { type: 'button', class: 'btn big skip', 'data-k': 'skip', on: { click: pickTap(() => skip(it.id)) } }, 'Skip')),
       sellId && h('div', { class: 'sellfirst' },
-        h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), 'All ' + sl.max + ' slots are full.'),
+        h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), sl.active ? 'You can have only ' + sl.active + ' active items.' : 'All ' + sl.max + ' slots are full.'),
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, 'All ' + sl.max + ' slots are full. Sell something before you buy this.'),
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
@@ -424,17 +461,21 @@
     const alts = (result && result.alternatives || []).slice(0, 3);
     if (!alts.length) { fill($('alts')); return; }
     const why = alts.find((p) => p.itemId === altOpen);
+    const sellOf = (p) => (p.sell ? 'Sell ' + item(p.sell).name + ' first' : p.room ? 'Sell something first' : '');
+    const sellWhy = (p) => (p.room === 'active' ? 'You can have only ' + p.limit + ' active items.' : 'All ' + p.limit + ' slots are full.');
     fill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
       h('ul', { class: 'alts' }, alts.map((p) => {
         const it = item(p.itemId), on = p === why;
         return h('li', { class: 'alt ' + p.kind + (on ? ' on' : ''), 'data-pay': p.pay },
-          h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: 'Why this item', on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
+          h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: hover(it), on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
             itemPic(it),
             h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
-            h('strong', {}, it.name)),
+            h('strong', {}, it.name), p.room && h('span', { class: 'alt-sell' }, sellOf(p))),
           h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
       })),
-      h('p', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason]));
+      h('div', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason, whenLine(item(why.itemId)),
+        why.room && h('div', { class: 'sellfirst' }, h('p', {}, h('strong', {}, sellOf(why)), sellWhy(why)),
+          why.sell && h('button', { type: 'button', class: 'btn', 'data-k': 'alt-sold', on: { click: pickTap(() => sell(why.sell)) } }, 'Sold it'))]));
   }
 
   function patchEnemy(heroId, change) {
@@ -585,7 +626,7 @@
       else if (state.sold.includes(id)) { st = 'sold'; text = 'Sold'; }
       const click = st === 'owned' || st === 'skipped' ? pickTap(() => openItem(id)) : pickTap(() => buy(id));
       return h('li', {}, h('button', {
-        type: 'button', class: 'chip ' + st, 'data-pay': st === '' || st === 'next' ? payOf(id) : null, 'data-k': 'chip-' + id, title: it.desc || null, on: { click },
+        type: 'button', class: 'chip ' + st, 'data-pay': st === '' || st === 'next' ? payOf(id) : null, 'data-k': 'chip-' + id, title: hover(it), on: { click },
         'aria-label': it.name + ', ' + num(it.cost) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
       }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
         text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(it.cost))));
@@ -647,7 +688,7 @@
     const opt = (label, small, fn, cls) => h('button', { type: 'button', class: 'btn option ' + (cls || ''), on: { click: go(fn) } }, h('strong', {}, label), small && h('span', {}, small));
     d.replaceChildren(
       h('div', { class: 'dlg-item-top' }, itemPic(it), h('div', {}, h('h2', { id: 'dlg-item-h' }, it.name), slotTag(it))),
-      it.desc ? h('p', { class: 'desc' }, it.desc) : '',
+      it.desc ? h('p', { class: 'desc' }, it.desc) : '', whenLine(it) || '',
       ...(owned
         ? [opt('Sold it', 'You sold this item in the shop', () => sell(id)),
           opt('Never bought it', 'Marked by mistake, take it off the list', () => act('Took ' + it.name + ' off the list', ENGINE.undoBuy(state, id)))]
@@ -663,12 +704,12 @@
     const search = h('input', { type: 'search', id: 'shop-q', placeholder: 'Type a name', autocomplete: 'off', spellcheck: 'false' });
     const list = h('ul', { class: 'chips shop' });
     const take = (id) => { d.close(); buy(id); };
-    const found = () => { const q = search.value.trim().toLowerCase(); return all.filter((it) => it.name.toLowerCase().includes(q)); };
+    const found = () => all.filter((it) => nameHas(it.name, search.value));
     function draw() {
       const some = found();
       list.replaceChildren(...(some.length ? some.map((it) => {
         const owned = state.owned.includes(it.id);
-        return h('li', {}, h('button', { type: 'button', class: 'chip' + (owned ? ' owned' : ''), disabled: owned, title: it.desc || null, on: { click: pickTap(() => take(it.id)) } },
+        return h('li', {}, h('button', { type: 'button', class: 'chip' + (owned ? ' owned' : ''), disabled: owned, title: hover(it), on: { click: pickTap(() => take(it.id)) } },
           itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
             owned ? h('span', { class: 'chip-state' }, icon('tick'), 'Owned') : price(it.cost))));
       }) : [h('li', { class: 'none' }, 'No item with that name.')]));
@@ -698,10 +739,11 @@
       undoStack = changed ? before.undoStack.concat({ text: lastText, state: before.state }).slice(-MAX_UNDO) : before.undoStack.slice();
       askNew = false; save(); render();
     };
-    const heroes = Object.values(DATA.heroes).sort(byName);
+    // Every hero is in a match only once, so your own cannot be an enemy.
+    const heroes = Object.values(DATA.heroes).filter((x) => x.id !== state.build.heroId || state.enemies.some((e) => e.heroId === x.id)).sort(byName);
     const count = h('p', { class: 'hint', role: 'status' }), grid = h('ul', { class: 'hero-grid' });
     const search = h('input', { type: 'search', id: 'enemy-q', placeholder: 'Type a name', autocomplete: 'off', spellcheck: 'false' });
-    const matches = () => { const q = search.value.trim().toLowerCase(); return heroes.filter((x) => x.name.toLowerCase().includes(q)); };
+    const matches = () => heroes.filter((x) => nameHas(x.name, search.value));
     const toggle = (id) => {
       if (draft.some((e) => e.heroId === id)) draft = draft.filter((e) => e.heroId !== id);
       else if (draft.length < MAX_ENEMIES) draft = draft.concat(before.state.enemies.find((e) => e.heroId === id) || { heroId: id, fed: 0, lane: false });
@@ -735,7 +777,7 @@
 
   function useBuild(build, auto) {
     const same = build.heroId === state.build.heroId;
-    const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies };
+    const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
@@ -878,13 +920,15 @@
   }
   // For js/auto.js (desktop app): reads the match and changes it the same way a tap does.
   g.DBH_APP = {
-    gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), act, useBuild, buildFor, fit: (items) => fitOf(state.build, items, DATA),
-    quiet(next) { state = next; save(); render(); },
+    gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), useBuild, buildFor, fit: (items) => fitOf(state.build, items, DATA),
+    quiet(next) { undoStack = keepLevels(undoStack, state, next); state = next; save(); render(); },
+    /** A change the app saw by itself, as one undo step. */
+    seen(text, next) { const calm = weaker(state, next); undoStack = keepLevels(undoStack, state, calm); state = calm; act(text, next); },
     tell(text) { news = text; render(); }, // stays until the app closes
 
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
-    next() { const p = result && result.next; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay } : null; },
+    next() { const p = result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, readOnline, icon }
   };

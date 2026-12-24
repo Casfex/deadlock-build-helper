@@ -28,7 +28,8 @@ build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and the
 
 ## After a game patch
 1. `node tools/build-data.mjs` gets the new items and prices.
-2. `node --test tests/*.test.mjs` checks the rules. `data/knowledge.js` holds which item counters what. `data/playstyle.js` holds the text of "How to play this build". `data/broker.js` holds which Christmas Broker items suit which build (judged by hand; remove it when the Broker leaves).
+2. `node --test tests/*.test.mjs` checks the rules. `data/knowledge.js` holds which item counters what. `data/playstyle.js` holds the text of "How to play this build". `data/broker.js` holds which Christmas Broker items suit which build (judged by hand; remove it when the Broker leaves; it also
+   raises the limit on active items from four to five until 28 December 2026). `sim/events.mjs` lists event days, which stay out of the item scores.
 3. In `src-tauri`: `cargo build --release`. The new app is in `src-tauri/target/release`.
 
    `data/evidence.js` holds what about 100,000 real matches say about items: how much each helps your hero win, and how much better or worse

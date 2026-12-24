@@ -59,6 +59,12 @@
     ],
   };
 
+  // While the Broker is in town you can own five active items instead of four (Valve, 22 December 2026). Valve gave no end date,
+  // only "around Christmas" and maybe a weekend extra. After this date the app goes back to four: too careful is better than wrong.
+  const LEAVES = Date.UTC(2026, 11, 28);
+  const activeLimit = (now) => (now < LEAVES ? 5 : 4);
+  if (g.DBH_KNOWLEDGE) g.DBH_KNOWLEDGE.maxActive = activeLimit(Date.now());
+
   const { profile } = g.DBH_PLAY || require('./playstyle.js');
 
   /** The three best Broker items of every tier for this build, best first. */
@@ -73,7 +79,7 @@
     }));
   }
 
-  const DBH_BROKER = { TIERS, pick };
+  const DBH_BROKER = { TIERS, pick, activeLimit };
   g.DBH_BROKER = DBH_BROKER;
   if (typeof module !== 'undefined') module.exports = DBH_BROKER;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { makeReader, repeats, stillOpen } = require('../js/app.js');
+const { makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -76,4 +76,14 @@ test('a build counts as finished only when nothing is left to buy', () => {
   assert.ok(stillOpen(s, DATA).length > 0);
   s = { ...s, sold: all.slice(0, 10), skipped: all.slice(10) };
   assert.deepEqual(stillOpen(s, DATA), []);
+});
+test('more active items than the game allows gives a warning', () => {
+  const on = Object.values(DATA.items).filter((i) => i.active).map((i) => i.id), off = Object.values(DATA.items).filter((i) => !i.active).map((i) => i.id);
+  assert.equal(tooMany([...on.slice(0, 4), ...off.slice(0, 8)], DATA, 4), '');
+  assert.match(tooMany(on.slice(0, 5), DATA, 4), /5 active items, but the game allows 4/);
+  assert.deepEqual([ENGINE.activeLimit(null), ENGINE.activeLimit({ maxActive: 5 })], [4, 5]);
+});
+test('search does not mind spaces, signs and capitals', () => {
+  for (const [name, q] of [['Mo & Krill', 'mo k'], ['Metal Skin', 'metalskin'], ["Enchanter's Emblem", 'enchanters'], ['High-Velocity Rounds', 'high velocity'], ['Haze', '']]) assert.ok(nameHas(name, q), q);
+  assert.ok(!nameHas('Metal Skin', 'haze'));
 });

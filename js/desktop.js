@@ -41,7 +41,10 @@
   document.body.prepend(button);
 
   // F8 presses Bought and F9 presses Sold it on the Buy next card, also while the game has focus. Not while a dialog is open.
+  // On another page you cannot see which item that is, so the first press only brings the card back.
   const press = (event, button) => tauri.event.listen(event, () => {
+    const tabs = window.DBH_TABS;
+    if (tabs && tabs.page() !== 'match') { if (!document.querySelector('dialog[open]')) tabs.open('match'); return; }
     if (!document.querySelector('dialog[open]')) document.querySelector('#next [data-k="' + button + '"]')?.click();
   });
   Promise.all([press('bought', 'buy'), press('sold', 'sellfirst')]).then(() => tauri.core.invoke('hotkey_ready')).then((ready) => {

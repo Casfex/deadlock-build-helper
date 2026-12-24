@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines } = r('../js/coach.js'), { rank } = r('../js/tabs.js'), S = r('../js/skills.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
 const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
@@ -50,4 +50,15 @@ test('skill steps follow the souls you have', () => {
   assert.ok(p.every((s, i) => !i || s.souls >= p[i - 1].souls)); assert.equal(S.firstMax(order), 1);
   const data = { levels, names: {}, best: { 17: { order: [2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 4] } } };
   assert.equal(S.choose({ heroId: 17, skills: order }, data).other, 2); assert.equal(S.choose({ heroId: 17 }, data).from, 'matches'); assert.equal(S.choose({ heroId: 5 }, data), null);
+});
+test('the shop alert says what to sell first', () => {
+  const next = { ...NEXT, sell: 'Healing Rite' }, text = (o) => setup()(3, { purse: 3300, ...o }, {}, next).message.text;
+  assert.match(text({}), /^Go shop now: sell Healing Rite, then buy Metal Skin\. You carry 3,300 souls\.$/);
+  assert.match(text({ souls: 30000 }), /^When you pass the shop, sell Healing Rite, then buy Metal Skin\./);
+  assert.match(text({ dead: true }), /^When you are back, first sell Healing Rite, then buy Metal Skin\./);
+});
+test('damaged saved results are fetched again', () => {
+  const good = { at: 5, rows: [] };
+  for (const x of [null, 5, 'x', [], { 1: null, 2: { at: 'x', rows: [] }, 3: { at: 1 } }]) assert.deepEqual(usable(x), {});
+  assert.deepEqual(usable({ 1: good, 2: 7 }), { 1: good });
 });

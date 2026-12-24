@@ -1,4 +1,5 @@
 // Turns the downloaded matches into one table: a row per purchase, with the souls of everybody just before it.
+import { normalFile } from './events.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import zlib from 'node:zlib'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const D = createRequire(import.meta.url)('../data/game-data.js');
 export const HEROES = Object.keys(D.heroes).map(Number).sort((a, b) => a - b), ITEMS = Object.keys(D.items).map(Number).filter((i) => D.items[i].tier < 5).sort((a, b) => a - b);
@@ -7,7 +8,7 @@ const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 if (process.env.TABLE_PART) {
   const [S, part, parts] = [process.argv[2], Number(process.env.TABLE_PART), Number(process.env.TABLE_PARTS)], hi = new Map(HEROES.map((h, i) => [h, i])), ii = new Map(ITEMS.map((h, i) => [h, i]));
   const F = [], B = [], seen = new Set(), day0 = Math.floor(Date.now() / 86400000) * 86400;
-  for (const f of fs.readdirSync(S + '/real').filter((_, i) => i % parts === part)) { const day = Math.ceil((day0 - Number(f.match(/-(\d+)/)[1])) / 86400);
+  for (const f of fs.readdirSync(S + '/real').filter(normalFile).filter((_, i) => i % parts === part)) { const day = Math.ceil((day0 - Number(f.match(/-(\d+)/)[1])) / 86400);
     for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f)))) { if (seen.has(m.id)) continue; seen.add(m.id);
       const at = m.p.map((p) => new Map(p.s)), team = m.p.map((p) => Number(p.t.slice(4))); if (m.p.some((p) => !hi.has(p.h))) continue;
       for (const [t, to] of [[180, 360], [360, 540], [540, 720], [720, 900], [900, 1200], [1200, 1500], [1500, 1800], [1800, 2100], [2100, 2400]]) { const b = at.map((x) => x.get(t)); if (b.some((x) => !x)) continue;
@@ -17,7 +18,7 @@ if (process.env.TABLE_PART) {
   fs.writeFileSync(`${S}/table-${part}.bin`, Buffer.concat([Buffer.from(new Float64Array(F).buffer), Buffer.from(new Uint8Array(B))])); process.exit(0);
 }
 export async function table(S) {
-  const parts = Math.max(2, Math.min(8, os.cpus().length - 4)), files = fs.readdirSync(S + '/real').length, mark = `${S}/table.json`;
+  const parts = Math.max(2, Math.min(8, os.cpus().length - 4)), files = fs.readdirSync(S + '/real').filter(normalFile).length, mark = `${S}/table.json`;
   const old = fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark)) : {};
   if (old.files !== files || old.parts !== parts) { await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((ok, no) => { const p = spawn(process.execPath, ['--max-old-space-size=4000', fileURLToPath(import.meta.url), S], { env: { ...process.env, TABLE_PART: String(i), TABLE_PARTS: String(parts) }, stdio: 'inherit' }); try { os.setPriority(p.pid, 10); } catch { /* not important */ } p.on('close', (c) => (c ? no(new Error('part ' + i)) : ok())); }))); fs.writeFileSync(mark, JSON.stringify({ files, parts })); }
   const owner = new Map(), P = [];

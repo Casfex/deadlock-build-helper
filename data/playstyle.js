@@ -19,6 +19,54 @@
       head: has(HEAD, 1) * gun, melee: has(MELEE, 2), leech: has(LEECH, 1) };
   }
 
+  /** When to press the key of an active item. Hand-written from the item descriptions in the game (December 2026). */
+  const WHEN = {
+    2462046703: 'Hatch it as late as you can: it is worth more the longer you keep it.', // Golden Goose Egg
+    1672893796: 'At the start of a fight, or just before a big hit lands. Not when the fight is already over.', // Grit
+    1710079648: 'Between fights, on you or a hurt teammate. Damage from enemy players stops it, so do not use it in a fight.', // Healing Rite
+    2922054143: 'At the start of a duel, on the enemy who shoots you. Good against gun heroes.', // Rusted Barrel
+    1976391348: 'When enemies are close: to catch someone who runs, or to slow a group that runs at you.', // Cold Front
+    3403085434: 'To chase, to run away, or when an enemy slows you.', // Fleetfoot
+    857669956: 'On a teammate who is being attacked: it comes back twice as fast than when you use it on yourself.', // Guardian Ward
+    2059712766: 'Hurt or out of stamina in a fight, after enemies used many abilities near you. More stacks heal more.', // Restorative Locket
+    3361075077: 'The moment someone starts to shoot you, best when several enemies do.', // Return Fire
+    1813726886: 'On a hero who wants to jump or dash away, before they do it. It blocks movement abilities.', // Slowing Hex
+    1219329868: 'Just before your team uses its spirit abilities on one enemy.', // Spirit Sap
+    3647584222: 'With a full magazine, when enemies stand close together or a wave is in front of you.', // Split Shot
+    1932939246: 'Where enemies have to stay: a narrow path, an objective, or on someone who is slowed or stunned.', // Alchemical Fire
+    989206714: 'Turn it on when you start shooting and off right after. It keeps costing health.', // Blood Tribute
+    709540378: 'As soon as it is ready, on an enemy NPC that gives many souls. The buff lasts long, so do it before a fight.', // Cultist Sacrifice
+    3144988365: 'Early in a fight, on a healthy enemy with a lot of health. It cannot kill, so do not save it for the last hit.', // Decay
+    2061878743: 'On the enemy with the strongest gun, when they start to shoot you or a teammate.', // Disarming Hex
+    3731635960: 'Right after a bad effect hits you: a slow, silence, burn or curse. It does not work while you are stunned or asleep.', // Dispel Magic
+    1409190604: 'When you can keep shooting for a few seconds. Use your abilities and dashes first: you cannot during it.', // Fury Trance
+    2956256701: 'In a team fight, when you and teammates close to you are all hurt.', // Healing Nova
+    2108215830: 'When your team starts a fight or attacks an objective, with teammates and minions close to you.', // Heroic Aura
+    1254091416: 'On an enemy in the air, or one who flies or uses a big ability. The stun comes 2 seconds later, so be early.', // Knockdown
+    600033864: 'Before the fight, to get high ground or to jump in, or to leave early. It is blocked for 5 seconds after an enemy hero hits you.', // Majestic Leap
+    1378931225: 'When a gun hero starts to shoot you, or when you jump at one. It does not stop spirit damage.', // Metal Skin
+    1804594021: 'On a teammate who is low or caught: it heals and can pull them to you.', // Rescue Beam
+    1798666702: 'Before the fight, to walk up to someone unseen. Your first hits after it are stronger.', // Shadow Weave
+    619484391: 'Just before enemies use their abilities, on several at once. It does not stop an ability that is already going.', // Silence Wave
+    3270001687: 'To step out of danger or around a corner, or to get close enough for a kill.', // Warp Stone
+    3812615317: 'In the middle of a group of enemies, so your team can hit them while they are frozen.', // Arctic Blast
+    710436191: 'On a hero who gets away with dashes or movement abilities, at the start of the fight.', // Capacitor
+    2407781327: 'When you go in first and enemies are close: you take less damage and they are slowed.', // Colossus
+    2617435668: 'On the most dangerous enemy, when they start their big ability or go in. Let your team do the damage: yours is lower.', // Cursed Relic
+    1662311306: 'On a teammate who is slowed, silenced or in trouble: it comes back twice as fast than on yourself. It does not remove a stun.', // Divine Barrier
+    630839635: 'Right after you used the ability it is linked to, so you can use that one again at once.', // Echo Shard
+    2533252781: 'Just before a big ability hits you, or when everybody attacks you. Look for a way out before it ends.', // Ethereal Shift
+    2142980412: 'Just before your team bursts one enemy: part of that damage hits them again at the end.', // Focus Lens
+    1797283378: 'Just before you use your abilities, best when you are hurt: their damage then heals you.', // Infuser
+    2800629741: 'Between fights, to reach a lane or your team fast. Shooting or using an ability ends it.', // Magic Carpet
+    1371725689: 'On an enemy far back or in the air, when your team is close enough to follow.', // Phantom Strike
+    677738769: 'In a big fight, after you used your ultimate and other abilities. It takes 5 minutes to come back.', // Refresher
+    2417568017: 'On the one who stands closest to the enemies, at the start of a team fight.', // Scourge
+    3357231760: 'Just before you go in or use your ultimate, or before a stun comes. Once you are stunned or asleep it is too late.', // Unstoppable
+    1055679805: 'In the middle of a gun fight, when you are hurt and have an enemy in sight.', // Vampiric Burst
+    1152158042: 'When enemies are near each other, just before your team uses its big abilities on that spot.', // Vortex Web
+  };
+
   const ROLES = {
     far: { style: 'Fight from far away. Hit first, and leave before they reach you.',
       early: 'Take safe last hits and hit the enemy when they step up for theirs.',
@@ -111,7 +159,7 @@
     return out.slice(0, 3);
   }
 
-  const DBH_PLAY = { profile, guide, rightNow, ROLES, HEROES };
+  const DBH_PLAY = { WHEN, profile, guide, rightNow, ROLES, HEROES };
   g.DBH_PLAY = DBH_PLAY;
   if (typeof module !== 'undefined') module.exports = DBH_PLAY;
 })(typeof window !== 'undefined' ? window : globalThis);

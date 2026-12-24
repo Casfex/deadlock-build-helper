@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js'), KNOW = require('../data/knowledge.js'), P = require('../data/playstyle.js'), E = require('../js/engine.js');
 const id = (n) => { const it = Object.values(DATA.items).find((x) => x.name === n); assert.ok(it, n); return it.id; };
@@ -30,4 +31,14 @@ test('right now follows souls, strong enemies and what kills you', () => {
   assert.deepEqual(P.rightNow(base, DATA, KNOW), []);
   const t = P.rightNow({ ...base, purse: 8627, lead: .8, state: { enemies: [{ heroId: 2, fed: 1 }, { heroId: 76, fed: 2 }], problems: { spirit: true } } }, DATA, KNOW);
   assert.equal(t.length, 3); assert.match(t[0], /8,627 souls. Buy Boundless Spirit/); assert.match(t[1], /behind/); assert.match(t[2], /^Graves is very fed/);
+});
+
+test('every active item in the shop says when to use it, and no other item does', () => {
+  const need = Object.values(DATA.items).filter((i) => i.active && i.tier < 5).map((i) => i.id).sort(), have = Object.keys(P.WHEN).map(Number).sort();
+  assert.deepEqual(have, need);
+  // The name behind each tip is the item it belongs to.
+  const source = readFileSync(new URL('../data/playstyle.js', import.meta.url), 'utf8');
+  for (const [, key, tip, name] of source.matchAll(/^ {4}(\d+): '(.+)', \/\/ (.+)$/gm)) {
+    assert.equal(DATA.items[key].name, name); assert.equal(P.WHEN[key], tip); assert.ok(tip.length <= 140, name);
+  }
 });

@@ -1,4 +1,5 @@
 // Which item can you best sell late in the game? Learned on older days, tested on the newest. Usage: node sim/sell.mjs <data dir>
+import { normalFile } from './events.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import zlib from 'node:zlib'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const D = createRequire(import.meta.url)('../data/game-data.js'), S = process.argv[2], PARTS = Math.max(2, Math.min(8, os.cpus().length - 4)), mean = (v) => v.reduce((a, b) => a + b, 0) / v.length, day0 = Math.floor(Date.now() / 86400000) * 86400;
 if (process.env.PART === undefined) {
@@ -30,7 +31,7 @@ if (process.env.PART === undefined) {
   console.log('best to sell:', [...by].filter((x) => x[1][1] > 1500).map((x) => [D.items[x[0]].name, D.items[x[0]].cost, score(x[0]).toFixed(1), x[1][1]].join(' ')).sort((a, b) => b.split(' ').slice(-2)[0] - a.split(' ').slice(-2)[0]).filter((_, i, a) => i < 6 || i >= a.length - 6).join(' | ')); process.exit(0);
 }
 const out = [], seen = new Set();
-for (const f of fs.readdirSync(S + '/real').filter((_, i) => i % PARTS === Number(process.env.PART))) { const day = Math.ceil((day0 - Number(f.match(/-(\d+)/)[1])) / 86400); for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f)))) { if (m.id % 4 || seen.has(m.id)) continue; seen.add(m.id); // a quarter of the matches is plenty
+for (const f of fs.readdirSync(S + '/real').filter(normalFile).filter((_, i) => i % PARTS === Number(process.env.PART))) { const day = Math.ceil((day0 - Number(f.match(/-(\d+)/)[1])) / 86400); for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f)))) { if (m.id % 4 || seen.has(m.id)) continue; seen.add(m.id); // a quarter of the matches is plenty
   m.p.forEach((p, i) => { const it = p.i.filter((x) => D.items[x[1]]?.tier < 5); for (const [, id, sold] of it) { if (sold < 1080) continue;
     const held = it.filter((x) => x[0] < sold && (!x[2] || x[2] >= sold)), buy = it.find((x) => Math.abs(x[0] - sold) <= 20 && x[1] !== id); if (held.length < 9 || !buy) continue; // sold to make room, not used up in an upgrade
     if ((function has(a) { return (D.items[a]?.components || []).some((c) => c === id || has(c)); })(buy[1])) continue;

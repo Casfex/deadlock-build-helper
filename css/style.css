@@ -140,6 +140,7 @@ summary::-webkit-details-marker { display: none; }
 /* alert: a fixed height, so the Bought button below never moves */
 .coach { display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 14px; overflow: hidden; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); font-size: 17px; line-height: 1.2; }
 .coach .ico { width: 26px; height: 26px; }
+body > .coach { width: min(1180px, 100% - 16px); margin: 10px auto 0; } /* on the other pages */
 .coach[data-kind="calm"] { color: var(--dim); }
 .coach[data-kind="shop"] { background: var(--lime); border-color: var(--lime); color: var(--ink); font-weight: 700; }
 .coach[data-kind="danger"] { background: var(--red); border-color: var(--red); color: #210b06; font-weight: 700; }
@@ -218,6 +219,7 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .alt-info .pic { width: 38px; height: 38px; }
 .alt-info strong { grid-column: 1 / -1; font: 400 15px/1.1 var(--poster); hyphens: auto; overflow-wrap: anywhere; }
 .alt-info:hover strong { color: var(--lime); }
+.alt-sell { grid-column: 1 / -1; font-size: 13px; line-height: 1.2; color: var(--red); overflow-wrap: anywhere; }
 .alt-meta { display: grid; align-content: center; font-size: 15px; line-height: 1.25; }
 .alt-kind { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--dim); }
 .alt.counter .alt-kind { justify-self: start; padding: 1px 5px; border-radius: 5px; background: var(--cream); color: var(--coal); font-weight: 700; }
@@ -225,6 +227,8 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .alt .btn { min-height: 40px; margin: 0 5px 5px; font-size: 15px; border-radius: 8px; }
 .alt.afford .btn .ico { color: var(--lime); }
 .alt-why { margin-top: 6px; padding: 9px 12px; font-size: 15px; line-height: 1.35; background: var(--tile-2); border-radius: 9px; }
+.when { margin-top: 8px; font-size: 15px; line-height: 1.35; }
+.when strong { font-weight: 700; }
 
 /* enemies */
 .enemies { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -526,6 +530,11 @@ dialog .chip.owned { background: #eeeee8; }
   .last [data-k="other-item"] { font-size: 0; gap: 0; }
   .last [data-k="other-item"] .ico { width: 20px; height: 20px; }
 }
+/* very low window: the dock would cover the Bought button, so it goes along with the page */
+@media (max-height: 560px) {
+  .last { position: static; transform: none; width: auto; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .card.fresh { animation: lay .2s cubic-bezier(.075, .82, .165, 1); }
   @keyframes lay { from { transform: translateY(-8px); opacity: .3; } }

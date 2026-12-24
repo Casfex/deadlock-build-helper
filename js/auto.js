@@ -16,7 +16,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), freeWith: new Map(), most: 0, deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -170,6 +170,11 @@
         says.push('New match');
         if (!slots) return { state, says, hero: null, foes: 0, purse: null };
       }
+      // You pressed New match while this match goes on: read your items again instead of taking them for removed by you.
+      if (m.fed.size && !state.enemies.length && !state.owned.length && !state.sold.length) {
+        for (const x of [m.auto, m.ignored, m.fed, m.manual, m.seen, m.missing, m.absent, m.insisted, m.freeWith]) x.clear();
+        m.hurt = {};
+      }
       if (m.build !== state.build.heroId) { m.auto.clear(); m.ignored.clear(); m.fed.clear(); m.build = state.build.heroId; }
 
       // Enemies and who is strong
@@ -183,7 +188,8 @@
         const average = rich.length >= 8 ? rich.reduce((a, b) => a + b, 0) / rich.length : 0;
         const enemies = team.map((id) => {
           const e = old.get(id) || { heroId: id, fed: 0, lane: false };
-          if (m.fed.has(id) && m.fed.get(id) !== e.fed) m.manual.add(id); // you changed it yourself, so leave it
+          // You changed it yourself, so leave it. Back to what the app had set (Undo): the app follows this enemy again.
+          if (m.fed.has(id)) { if (m.fed.get(id) !== e.fed) m.manual.add(id); else m.manual.delete(id); }
           const mine = (now.find((x) => x.hero === id) || {}).souls;
           if (m.manual.has(id) || !average || !mine) return e;
           const fed = level(mine, average, e.fed);
@@ -213,6 +219,13 @@
           if (!deep.has(id)) m.ignored.add(id); // you took it off the list, so do not put it back
         }
         const there = r.items.filter((id) => DATA.items[id]);
+        // Every slot that ever opened is accounted for: a known item or empty. Then nothing can hide behind a dark icon.
+        if (r.free != null && !r.maybe.length && room <= 12 && m.roomCount >= SURE) m.most = Math.max(m.most, room);
+        const allSeen = r.free != null && !r.maybe.length && m.most >= 9 && room >= m.most;
+        /** Something else is in its place: no more empty slots than when we last saw it. A dark icon could pass for an empty slot,
+         *  so for an item with a key that only counts when no slot is empty. */
+        const replaced = (id) => allSeen && r.free <= m.freeWith.get(id) && (r.free === 0 || !DATA.items[id].active);
+        if (r.free != null) there.forEach((id) => m.freeWith.set(id, r.free));
         if (!m.carried.checked && there.length && now.length >= 4) {
           m.carried.checked = true;
           const sameTeam = now.filter((e) => m.carried.enemies.includes(e.hero)).length >= 3;
@@ -225,13 +238,16 @@
         }
         for (const id of [...m.seen.keys()]) if (!there.includes(id) && !r.maybe.includes(id)) m.seen.delete(id);
         there.forEach((id) => m.seen.set(id, (m.seen.get(id) || 0) + 1));
-        // Buying costs souls. Without a drop in your souls an item has to stay in view longer: an empty slot can look like one.
-        const paid = (id) => {
+        // Buying costs souls. The icon and the right drop in your souls in the same look: bought.
+        // Without a drop an item has to stay in view longer: an empty slot can look like one.
+        const paid = (id, looks) => {
           const parts = [...inside(id)].filter((c) => state.owned.includes(c)).reduce((sum, c) => sum + DATA.items[c].cost, 0);
-          const price = Math.max(DATA.items[id].cost - parts, 400) * 0.8;
-          return m.purses.some((p, i) => i && m.purses[i - 1] - p >= price);
+          // Sold something in the same visit? Half its price came back, so your souls dropped less.
+          const back = state.owned.filter((o) => m.auto.has(o) && !there.includes(o) && replaced(o) && !inside(id).has(o)).reduce((sum, o) => sum + DATA.items[o].cost / 2, 0);
+          const price = Math.max(DATA.items[id].cost - parts - back, 400) * 0.8;
+          return m.purses.some((p, i) => i && i >= m.purses.length - looks && m.purses[i - 1] - p >= price);
         };
-        const bought = there.filter((id) => m.seen.get(id) >= (m.purses.length < 2 || paid(id) ? SURE : 5) && !state.owned.includes(id) && !m.ignored.has(id))
+        const bought = there.filter((id) => m.seen.get(id) >= (r.purse != null && paid(id, 1) ? 1 : m.purses.length < 2 || paid(id, 8) ? SURE : 5) && !state.owned.includes(id) && !m.ignored.has(id))
           .sort((a, b) => DATA.items[a].cost - DATA.items[b].cost);
         for (const id of bought) { state = ENGINE.buy(state, id, DATA); m.auto.add(id); }
         if (bought.length) says.push('Saw you buy ' + bought.map((id) => DATA.items[id].name).join(', '));
@@ -254,7 +270,7 @@
           // Selling gives souls back, and an upgrade uses its parts. Otherwise the icon is probably dark while it recharges.
           const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4);
           const usedUp = there.some((x) => inside(x).has(id));
-          if (m.missing.get(id) < (m.purses.length < 2 || back || usedUp ? GONE : 15)) continue;
+          if (m.missing.get(id) < (m.purses.length < 2 || back || usedUp || replaced(id) ? GONE : 15)) continue;
           m.missing.delete(id); m.auto.delete(id); m.ignored.delete(id); m.carried.owned.delete(id);
           if (state.owned.includes(id)) { state = ENGINE.sell(state, id); says.push('No longer in your item bar: ' + DATA.items[id].name); }
         }
@@ -338,7 +354,7 @@
   if (typeof document === 'undefined' || !tauri || !app) return;
 
   const KEY = 'dbh-watch';
-  let on = true, line = '', bad = '';
+  let on = true, line = '', bad = '', failed = false; // failed = the watcher stopped by itself
   try { on = localStorage.getItem(KEY) !== 'no'; } catch { /* storage blocked */ }
   const tracker = makeTracker(DATA, g.DBH_ENGINE);
   const box = document.createElement('div'), text = document.createElement('p'), button = document.createElement('button');
@@ -364,12 +380,12 @@
     logButton.hidden = !on;
     logButton.textContent = 'Match log: ' + (logging ? 'on' : 'off');
     logButton.setAttribute('aria-pressed', String(logging));
-    button.textContent = on ? 'Stop watching' : 'Watch the game';
+    button.textContent = failed ? 'Try again' : on ? 'Stop watching' : 'Watch the game';
   };
   const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
   const tell = () => tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); });
   button.addEventListener('click', () => {
-    on = !on; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
+    on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
     try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
     tell(); show();
   });
@@ -398,18 +414,18 @@
   soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); beep(); });
   showSound();
 
-  tauri.event.listen('watch-failed', (e) => { bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
+  tauri.event.listen('watch-failed', (e) => { failed = true; bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
   tauri.event.listen('reading', (e) => {
     if (!on || app.busy()) return;
     const before = app.state(), out = tracker.step(e.payload, before);
-    if (out.state !== before) { if (out.says.length) app.act(out.says.join('. '), out.state); else app.quiet(out.state); }
+    if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     app.setPurse(out.purse);
     if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
     if (heard.ring) beep();
     line = !e.payload ? 'Waiting until Deadlock is in front'
-      : out.foes ? 'Watching your match: ' + out.foes + ' of 6 enemies, ' + out.state.owned.length + ' items' + (out.purse === null ? '' : ', ' + out.purse.toLocaleString('en-US') + ' souls to spend') + (out.death ? '. Last death: ' + out.death + ' damage' : '') : 'Watching. No match on screen yet';
+      : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : 'Watching. No match on screen yet';
     show();
     if (logging) {
       const saving = record(e.payload, out, { gameBuild: out.me ? inGame(out.me) : null });

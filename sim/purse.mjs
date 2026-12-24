@@ -1,4 +1,5 @@
 // What do unspent souls cost? Same souls earned, same team score: does the player who spent more win more? Usage: node sim/purse.mjs <data dir>
+import { normalFile } from './events.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import zlib from 'node:zlib'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const D = createRequire(import.meta.url)('../data/game-data.js'), S = process.argv[2], PARTS = Math.max(2, Math.min(8, os.cpus().length - 4)), TIMES = [360, 540, 720, 900, 1200, 1500, 1800, 2100], mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 if (process.env.PART === undefined) {
@@ -17,7 +18,7 @@ if (process.env.PART === undefined) {
   process.exit(0);
 }
 const day0 = Math.floor(Date.now() / 86400000) * 86400, tree = (id, out = new Set()) => { for (const c of D.items[id]?.components || []) if (!out.has(c)) { out.add(c); tree(c, out); } return out; }, T = Object.fromEntries(Object.keys(D.items).map((i) => [i, tree(i)])), out = [], seen = new Set();
-for (const f of fs.readdirSync(S + '/real').filter((_, i) => i % PARTS === Number(process.env.PART)).filter((_, i) => i % 2 === 0)) for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f)))) { if (seen.has(m.id)) continue; seen.add(m.id);
+for (const f of fs.readdirSync(S + '/real').filter(normalFile).filter((_, i) => i % PARTS === Number(process.env.PART)).filter((_, i) => i % 2 === 0)) for (const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/real/' + f)))) { if (seen.has(m.id)) continue; seen.add(m.id);
   // Souls spent by a moment: the price of every purchase, less the parts that went into it and half back for what was sold.
   const paid = m.p.map((p) => { const have = new Map(), pay = []; for (const [s, id, sold] of p.i.filter((x) => D.items[x[1]]?.tier < 5).sort((a, b) => a[0] - b[0])) { let c = D.items[id].cost; for (const k of T[id]) if (have.has(k)) { c -= D.items[k].cost; have.delete(k); } have.set(id, s); pay.push([s, Math.max(0, c)]); if (sold) pay.push([sold, -D.items[id].cost / 2]); } return pay; });
   for (const t of TIMES) { const b = m.p.map((q) => q.s.find((s) => s[0] === t)?.[1]); if (b.some((x) => !x)) continue; const side = [0, 1].map((k) => mean(b.filter((_, j) => m.p[j].t === 'Team' + k)));
