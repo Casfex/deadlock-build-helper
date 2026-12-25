@@ -587,3 +587,14 @@ test('the item after the advised one is what the advice becomes once you have it
   }
   assert.ok(steps > 5); assert.equal(E.after(s, D, K, { next: null }), null);
 });
+
+test('an early item you passed by comes back when it does clearly better than the next one', () => {
+  const build = { heroId: 1, name: 'Test', sections: [
+    { name: 'Early', note: '', phase: 'early', role: 'core', max: null, min: 0, ordered: true, items: [1, 4] },
+    { name: 'Mid', note: '', phase: 'mid', role: 'core', max: null, min: 0, ordered: true, items: [20, 21] },
+  ] };
+  const next = (score, phase = 'mid') => E.recommend({ ...E.newState(build), owned: [1], phase }, data, { threats: {}, heroes: {}, own: { 1: { 4: score } } }).next;
+  assert.equal(next(0.9).itemId, 4);
+  assert.match(next(0.9).reason, /passed this by/);
+  assert.equal(next(0.3).itemId, 20, 'a small difference keeps the order of the build');
+});

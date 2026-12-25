@@ -43,6 +43,8 @@
   const GATE = 0.5; // points a counter has to be better than the next item of the build, to go first
   const EARLY = 1; // the same for an optional item when no enemy is strong yet
   const ORDER = 0.75; // the same for a later item of the same part of the build
+  const LEFT = 0.5; // the same for an item you passed by in an earlier part of the build
+  const LEFT_COST = 1600; // cheaper ones are not worth going back for
   const LOOK = 8; // how many items ahead
   const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
   const HELPS = 0; // points of win chance (data/evidence.js) a counter from the build needs
@@ -510,6 +512,17 @@
       if (best && worth(best.itemId) - worth(first.itemId) >= ORDER) {
         corePicks.splice(corePicks.indexOf(best), 1);
         corePicks.unshift({ ...best, reason: fit(`Before ${itemOf(data, first.itemId).name}: at this point it does better on your hero in real matches.`, 'At this point it does better on your hero in real matches than the next one in line.') });
+      }
+    }
+
+    // Something from an earlier part of the build that you passed by goes first when it does better than the next item.
+    if (proven && corePicks.length > 1 && !(core[0] && core[0].missed)) {
+      const first = corePicks[0], at = (p) => PHASES.indexOf(core.find((c) => c.id === p.itemId).section.phase);
+      const best = corePicks.slice(1).filter((p) => at(p) < now && at(p) < at(first) && costOf(data, p.itemId) >= LEFT_COST && p.pay <= first.pay && !treeOf(data, first.itemId).has(p.itemId))
+        .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
+      if (best && worth(best.itemId) - worth(first.itemId) >= LEFT) {
+        corePicks.splice(corePicks.indexOf(best), 1);
+        corePicks.unshift({ ...best, reason: fit(`You passed this by in ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'You passed this by earlier, and it does better on your hero in real matches than the next one in line.') });
       }
     }
 
