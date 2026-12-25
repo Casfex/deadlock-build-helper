@@ -333,6 +333,8 @@
     document.body.classList.toggle('waiting', waiting);
     try { result = ENGINE.recommend(state, DATA, KNOW); }
     catch (e) { console.error(e); result = null; }
+    try { coming = ENGINE.after(state, DATA, KNOW, result); }
+    catch (e) { console.error(e); coming = null; }
     renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
     const say = waiting ? 'No match yet.' : (prefix || lastText ? (prefix || lastText) + '. ' : '') +
@@ -407,7 +409,7 @@
   const slotTag = (it) => h('span', { class: 'slot slot-' + it.slot }, icon(it.slot), SLOT[it.slot]);
   const threatLabel = (k) => (k && KNOW.threats[k] ? KNOW.threats[k].label : '');
 
-  let shownPick = null;
+  let shownPick = null, coming = null; // coming = the item that most likely follows the advised one
   const allFull = (max) => 'All ' + max + (max < 12 ? ' open' : '') + ' slots are full.';
 
   function renderNext() {
@@ -472,7 +474,8 @@
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
         : h('p', { class: 'why reason' }, p.reason),
-      ahead && h('p', { class: 'before' }, 'Goes before', itemPic(ahead), h('strong', {}, ahead.name))
+      coming && h('p', { class: 'before then' }, 'Then probably', itemPic(item(coming.itemId)), h('strong', {}, item(coming.itemId).name), price(coming.pay)),
+      ahead && !(coming && coming.itemId === ahead.id) && h('p', { class: 'before' }, 'Goes before', itemPic(ahead), h('strong', {}, ahead.name))
     ));
   }
 

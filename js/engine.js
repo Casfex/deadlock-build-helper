@@ -751,7 +751,15 @@
     };
   }
 
-  const X = { activeLimit, newState, payFor, phaseOf, threatScores, recommend, buy, undoBuy, sell, skip, normalizeBuild };
+  /** What comes after the advised item, when nothing else changes: the advice for the match as it is once you have that item. Null when nothing is left. */
+  function after(state, data, knowledge, result) {
+    const first = result && result.next, out = first && result.slots && result.slots.sell;
+    if (!first) return null;
+    const then = recommend(buy(out ? sell(state, out) : state, first.itemId, data), data, knowledge).next;
+    return then && then.itemId !== first.itemId ? then : null;
+  }
+
+  const X = { activeLimit, newState, payFor, phaseOf, threatScores, recommend, after, buy, undoBuy, sell, skip, normalizeBuild };
   g.DBH_ENGINE = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -205,6 +205,10 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .before { display: flex; align-items: center; gap: 7px; height: 34px; border-top: 1px solid #cfc5b0; font-size: 14px; color: #5a4f40; white-space: nowrap; }
 .before .pic { width: 24px; height: 24px; padding: 1px; border-radius: 5px; }
 .before strong { font: 400 16px/1.2 var(--poster); overflow: hidden; text-overflow: ellipsis; }
+/* the item that probably follows, so you can get ready for it; also on the dark card */
+.before.then .price { margin-left: auto; }
+.card:not(.counter) .before { border-top-color: var(--line); color: var(--dim); }
+.card:not(.counter) .before strong { color: var(--cream); }
 /* enough souls: the price lights up */
 .card.afford { border-color: var(--lime); }
 .card.counter.afford { border-color: var(--cream); }

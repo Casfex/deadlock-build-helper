@@ -574,3 +574,16 @@ test('a counter of 6400 waits until 12000 is spent, a cheaper one does not', () 
   assert.equal(at([20, 21], { skipped: [30] }).kind, 'core'); // none left: on with the build
   assert.equal(at([20, 21, 31, 22]).itemId, 50); // 12800 spent
 });
+
+test('the item after the advised one is what the advice becomes once you have it', () => {
+  const D = require('../data/game-data.js'), K = require('../data/knowledge.js');
+  let s = E.newState(D.defaultBuild), steps = 0;
+  for (let r = E.recommend(s, D, K); r.next && steps < 25; steps++) {
+    const before = JSON.stringify(s), then = E.after(s, D, K, r);
+    assert.equal(JSON.stringify(s), before, 'looking ahead changes nothing');
+    if (r.slots.sell) s = E.sell(s, r.slots.sell);
+    s = E.buy(s, r.next.itemId, D); r = E.recommend(s, D, K);
+    assert.equal(then && then.itemId, r.next && r.next.itemId);
+  }
+  assert.ok(steps > 5); assert.equal(E.after(s, D, K, { next: null }), null);
+});
