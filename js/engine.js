@@ -24,6 +24,9 @@
   const MAX_COUNTERS_IN_A_ROW = 2;
   const LATE_COST = 3200; // cheapest item worth buying as a late upgrade
   const MISSED = 1; // points of win chance from which a part of a later item may be sold too: real players do better without it
+  // Saving for a 6,400 item only pays off from about 12,000 souls spent (103,000 real matches: +1.6 points of win chance from
+  // there, nothing before). Until then a counter that costs more than this waits, and the build goes on.
+  const DEAR_FROM = 12000, EARLY_COUNTER = 3200;
   const MIN_GAIN = 1600; // how much more expensive a swap has to be
   const MAX_REASON = 110;
   const THREATS = ['gun', 'spirit', 'healing', 'cc', 'burst', 'mobile', 'tank'];
@@ -407,12 +410,13 @@
     const cover = Object.fromEntries(THREATS.map((k) => [k, covering(k, s.owned)]));
 
     // Items of this build against a threat, best first: this phase, then earlier ones. Never from a later phase.
+    const tooDear = (id) => phase !== 'late' && spentNow < DEAR_FROM && core.length > 0 && payFor(data, id, s.owned) > EARLY_COUNTER;
     const countersFor = (key, minTier) => {
       const good = listFor(key);
       const t = threats[key];
       if (proven) {
         const best = (a, b) => worth(b.id) - worth(a.id) || good.indexOf(a.id) - good.indexOf(b.id);
-        const suits = (id) => open(id) && itemOf(data, id).tier >= minTier;
+        const suits = (id) => open(id) && !tooDear(id) && itemOf(data, id).tier >= minTier;
         const found = sections.filter((sec) => PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
           .flatMap((sec) => sec.items.map((id) => ({ id, section: sec })))
           .filter((c) => good.includes(c.id) && suits(c.id) && (t.problem || worth(c.id) >= HELPS)).sort(best);
@@ -424,7 +428,7 @@
       return PHASES.slice(0, now + 1).reverse().flatMap((p) => sections
         .filter((sec) => sec.phase === p && hasRoom(sec))
         .flatMap((sec) => sec.items.map((id) => ({ id, section: sec })))
-        .filter((c) => good.includes(c.id) && open(c.id) && itemOf(data, c.id).tier >= minTier)
+        .filter((c) => good.includes(c.id) && open(c.id) && !tooDear(c.id) && itemOf(data, c.id).tier >= minTier)
         .sort((a, b) => good.indexOf(a.id) - good.indexOf(b.id)));
     };
 
@@ -561,7 +565,7 @@
     const tierOf = (p) => itemOf(data, p.itemId).tier;
     const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
-      .flatMap((sec) => sec.items.filter((id) => open(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
+      .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
       .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY)
       .sort((a, b) => worth(b.itemId) - worth(a.itemId))
       .slice(0, 1)

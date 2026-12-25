@@ -564,3 +564,13 @@ test('real samples: every build is usable and plays to the end', { skip: !real |
   }
   assert.ok(usable > 0);
 });
+
+test('a counter of 6400 waits until 12000 is spent, a cheaper one does not', () => {
+  const b = build();
+  b.sections.find((s) => s.name === 'Mid counters').items = [50, 30];
+  const know = { ...knowledge, threats: { ...knowledge.threats, gun: { ...knowledge.threats.gun, items: [50, 30] } } };
+  const at = (owned, more = {}) => E.recommend(freeze({ ...E.newState(b), problems: { gun: true }, owned, ...more }), data, know).next;
+  assert.equal(at([20, 21]).itemId, 30); // 6400 spent: the cheaper answer
+  assert.equal(at([20, 21], { skipped: [30] }).kind, 'core'); // none left: on with the build
+  assert.equal(at([20, 21, 31, 22]).itemId, 50); // 12800 spent
+});
