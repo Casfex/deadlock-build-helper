@@ -1,9 +1,9 @@
 /* Watches how the match goes: when to shop, what keeps killing you, when to fight, and a short report. Pure, so tests can run it in Node. */
 (function (g) {
   'use strict';
-  const REMIND = 90, TIMES = 3;       // seconds between two alerts for the same item, and how many
+  const WAITED = 60, SPARE = 1600;    // urgent from this many seconds after you could pay, or with this many souls more than you need
+  const REMIND = 45, TIMES = 6;       // seconds between two urgent alerts, and how many alerts until you buy something
   const WORTH = 1600;                 // cheaper items can wait until you pass the shop anyway
-  const MUCH = 3200;                  // from here the alert comes back sooner: unspent souls cost most between 9 and 20 minutes (sim/purse.mjs)
   const LATE = 25000;                 // own souls after about 27 minutes; from then on waiting costs next to nothing, so one alert is enough
   const SPIKE = 90, BIG = 3200;      // a big item gives you a good moment for this many seconds
   const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs
@@ -18,7 +18,7 @@
   function makeCoach(DATA, clock = () => Date.now()) {
     let c;
     const reset = (now) => {
-      c = { start: now, last: now, foes: [], can: 0, near: 0, slow: 0, slowAt: -Infinity, rung: null, rings: 0, rungAt: 0, up: 9, dying: null, deaths: [], owned: null, spike: null,
+      c = { start: now, last: now, foes: [], can: 0, near: 0, slow: 0, slowAt: -Infinity, since: null, rings: 0, rungAt: -Infinity, urged: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null, spike: null,
         damage: '', broker: null, brokerAt: 0, band: 0, bandAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
@@ -53,25 +53,33 @@
 
       // Items
       const owned = out.state.owned;
-      if (c.owned) for (const id of owned) if (!c.owned.includes(id)) { c.buys++; if (DATA.items[id].cost >= BIG) c.spike = { id, at: now }; }
+      if (c.owned) for (const id of owned) if (!c.owned.includes(id)) { c.buys++; c.since = null; if (DATA.items[id].cost >= BIG) c.spike = { id, at: now }; }
       c.owned = owned.slice();
 
       const can = !!next && purse !== null && purse >= next.pay;
       if (!out.dead && next && purse !== null) { c.watched += passed; if (can) c.waited += passed; c.most = Math.max(c.most, purse); }
       c.can = can ? c.can + 1 : 0;
+      // How long you walk around with enough souls. Another advice in between does not start it again, a purchase does.
+      if (!next || (purse !== null && !can)) c.since = null;
+      if (c.since === null) { c.rings = 0; c.rungAt = -Infinity; c.urged = false; if (can) c.since = now; }
+      if (!out.dead) c.diedAt = false;
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
-      let ring = false;
+      let ring = false, urgent = false;
       const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
       const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
-        if (c.rung !== next.id) { c.rung = next.id; c.rings = 0; c.rungAt = -Infinity; }
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
-        const late = out.souls >= LATE, much = !late && purse >= MUCH;
-        if (!out.dead && c.rings < (late ? 1 : TIMES) && now - c.rungAt >= (much ? REMIND / 2 : REMIND)) { ring = true; c.rings++; c.rungAt = now; }
-        if (out.dead) all.push({ kind: 'shop', text: `When you are back, first ${buy}. You carry ${num(purse)} souls.` });
-        else if (pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
-        else all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
+        const late = out.souls >= LATE, waited = now - c.since;
+        urgent = !late && !out.dead && (waited >= WAITED || purse >= next.pay + SPARE);
+        // One sound when you can pay, one when it gets urgent, and then again and again until you buy something.
+        if (!out.dead && c.rings < (late ? 1 : TIMES) && (!c.rings || (urgent && (!c.urged || now - c.rungAt >= REMIND)))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
+        // While you are dead you cannot do anything else, and the shop opens.
+        if (out.dead && !c.diedAt) { ring = true; c.diedAt = true; }
+        if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
+        if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
+        if (!out.dead && pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
+        else if (!out.dead && !urgent) all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.
       const short = next && purse !== null ? next.pay - purse : 0;
@@ -90,7 +98,7 @@
       else if (tell) all.push({ kind: 'farm', text: `Your team is ${Math.round((1 - out.teamLead) * 100)}% behind on souls. Farm safe lanes, and fight only near your own objectives.` });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) ring = true; }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
-      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, report: report() };
+      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, report: report() };
     }
 
     /** Null until the app followed the match for five minutes. */

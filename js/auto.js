@@ -483,16 +483,18 @@
   try { sound = localStorage.getItem('dbh-sound') !== 'no'; } catch { /* storage blocked */ }
   const soundButton = document.createElement('button');
   soundButton.type = 'button'; soundButton.className = 'btn';
-  soundButton.title = 'A short sound when you have enough souls for the next item.';
+  soundButton.title = 'A short sound when you have enough souls for the next item, and a longer one when you keep walking around with them.';
   box.insertBefore(soundButton, logButton);
-  function beep() {
+  function beep(urgent) {
     if (!sound) return;
+    const tones = [[660, 0], [990, .14]], loud = urgent ? .26 : .18;
     try {
       audio = audio || new AudioContext();
       audio.resume();
-      [[660, 0], [990, .14]].forEach(([tone, at]) => {
+      // Urgent: the same two tones, three times in a row and a little louder.
+      (urgent ? [0, .4, .8].flatMap((later) => tones.map(([tone, at]) => [tone, at + later])) : tones).forEach(([tone, at]) => {
         const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + at;
-        o.frequency.value = tone; v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(.18, t + .02); v.gain.exponentialRampToValueAtTime(.0001, t + .22);
+        o.frequency.value = tone; v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(loud, t + .02); v.gain.exponentialRampToValueAtTime(.0001, t + .22);
         o.connect(v).connect(audio.destination); o.start(t); o.stop(t + .25);
       });
     } catch { /* no sound device */ }
@@ -514,7 +516,7 @@
     if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
-    if (heard.ring) beep();
+    if (heard.ring) beep(heard.urgent);
     line = !e.payload ? 'Waiting until Deadlock is in front'
       : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : lobby ? 'In the lobby as ' + lobby + '. Another hero in the match? Then the build changes by itself' : 'Watching. No match on screen yet';
     show();

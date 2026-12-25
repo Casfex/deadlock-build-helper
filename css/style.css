@@ -147,8 +147,11 @@ body > .coach { width: min(1180px, 100% - 16px); margin: 10px auto 0; } /* on th
 .coach[data-kind="power"] { border-color: var(--lime); font-weight: 700; }
 .coach[data-kind="power"] .ico { color: var(--lime); }
 .coach[data-kind="farm"] { border-color: var(--edge); font-weight: 700; }
+.coach[data-kind="urgent"] { background: var(--red); border-color: var(--red); color: #210b06; font-weight: 700; }
+@keyframes ring-urgent { 50% { box-shadow: 0 0 0 7px rgba(255, 138, 115, .75); } }
 @keyframes ring { 50% { box-shadow: 0 0 0 5px rgba(218, 237, 110, .6); } }
 .coach.ring { animation: ring .5s 4; }
+.coach.ring[data-kind="urgent"] { animation: ring-urgent .5s 8; }
 
 /* the next item */
 .card { position: relative; padding: 12px 14px 0; background: var(--tile); border: 2px solid var(--line); border-radius: 14px; }

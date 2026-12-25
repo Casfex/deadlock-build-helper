@@ -579,10 +579,11 @@
     const el = $('coach'), msg = coach && coach.message, text = msg ? msg.kind + msg.text : '';
     el.hidden = !coach;
     if (coach && coach.ring) { el.classList.remove('ring'); void el.offsetWidth; el.classList.add('ring'); }
+    else if (!msg) el.classList.remove('ring');
     if (text === coachText) return;
     coachText = text;
     el.setAttribute('data-kind', msg ? msg.kind : 'calm');
-    fill(el, icon(msg && (LINES[msg.kind] ? msg.kind : msg.kind === 'shop' && 'bag') || 'calm'), h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
+    fill(el, icon(msg && (LINES[msg.kind] ? msg.kind : ['shop', 'urgent'].includes(msg.kind) && 'bag') || 'calm'), h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
   }
 
   let skillsFor = '';

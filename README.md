@@ -97,7 +97,7 @@ It also:
 - reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the
   damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The newest 10 matches stay, all on this computer. "Match log: on" turns it off.
-- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off), what keeps
+- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and comes back every 45 seconds when you keep walking around with enough souls), what keeps
   killing you, or a good moment to fight. "Enemies look dead" is a guess from grey portraits.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
