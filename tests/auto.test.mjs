@@ -347,3 +347,11 @@ test('selling one item for another between two readings changes both', () => {
   ({ t, s } = go()); const y = t.glance(g(810), s);
   assert.deepEqual(y.state.owned, [old.id, keep.id, big.id], 'the full price was paid, so the other icon is only hard to read');
 });
+
+const CHEAP = [...new Set(start().build.sections.flatMap((x) => x.items))].filter((i) => DATA.items[i].cost === 800 && !DATA.items[i].components.length);
+const inShop = (o = {}) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), { ...look({ items: [DATA.items[CHEAP[0]].name] }), purse: 5000 }, 6); return { t, s, g: { drop: 0, before: 0, purse: null, items: CHEAP.slice(0, 2), maybe: [], shop: true, ...o } }; };
+test('Undo in the shop stays undone, also while your souls are hidden', () => {
+  const { t, s, g } = inShop(); t.glance(g, s);
+  assert.deepEqual(t.glance(g, s).state.owned, CHEAP.slice(0, 2));
+  for (let i = 0; i < 4; i++) assert.equal(t.glance(g, s), null); // s = the list from before the purchase, as Undo leaves it
+});

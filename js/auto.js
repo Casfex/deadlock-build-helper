@@ -147,6 +147,16 @@
     /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
     const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
 
+    /** Items the app saw you buy that are off the list now: you took them off, so do not put them back. Parts of an upgrade are not. */
+    function leaveOut(owned) {
+      const deep = new Set(owned.flatMap((id) => [...inside(id)]));
+      for (const id of [...m.auto]) {
+        if (owned.includes(id)) continue;
+        m.auto.delete(id);
+        if (!deep.has(id)) m.ignored.add(id);
+      }
+    }
+
     /** Between two readings: is there an item in the bar that you just paid for? It only adds that one item (and takes off one you sold
      *  for it) and leaves everything that counts readings alone. g = { drop, before, purse, items, maybe, shop }; purse is null while the
      *  shop hides your souls. Returns null, or { state, says, id, purse }. */
@@ -155,6 +165,7 @@
       if (!g || !m.full || !m.bar || (m.dim && !g.shop) || state.build.heroId !== m.build) return null;
       const hidden = g.purse == null;
       if (hidden ? !g.shop : g.drop === m.drop) return null;
+      leaveOut(state.owned); // Undo pressed since the last reading
       const parts = (id) => [...inside(id)].filter((c) => state.owned.includes(c));
       const price = (id) => DATA.items[id].cost - parts(id).reduce((sum, c) => sum + DATA.items[c].cost, 0);
       const gone = m.bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
@@ -266,7 +277,6 @@
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
-        const deep = new Set(state.owned.flatMap((id) => [...inside(id)]));
         const there = r.items.filter((id) => DATA.items[id]);
         m.bar = there; m.dim = false;
         // Slots that are open now. The last ones unlock during the match.
@@ -280,11 +290,7 @@
         m.held = m.held.concat(Math.min(12, there.length)).sort((a, b) => b - a).slice(0, 2);
         const slots = Math.max(openSlots(m.closed), m.held[1]);
         if (m.closed.length >= SURE && state.slots !== slots) state = { ...state, slots };
-        for (const id of [...m.auto]) {
-          if (state.owned.includes(id)) continue;
-          m.auto.delete(id);
-          if (!deep.has(id)) m.ignored.add(id); // you took it off the list, so do not put it back
-        }
+        leaveOut(state.owned);
         // Every slot that ever opened is accounted for: a known item or empty. Then nothing can hide behind a dark icon.
         if (r.free != null && !r.maybe.length && room <= 12 && m.roomCount >= SURE) m.most = Math.max(m.most, room);
         const allSeen = r.free != null && !r.maybe.length && m.most >= 9 && room >= m.most;
