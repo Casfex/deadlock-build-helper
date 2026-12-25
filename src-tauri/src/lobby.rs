@@ -1,15 +1,19 @@
-//! Which hero you are in your own lobby (the hideout), from the log the game writes when it is started with `-condebug`.
+//! Which hero you are in your own lobby (the hideout) and when the match started, from the log the game writes when it is started with `-condebug`.
 //! Read-only. Without that log, or in a friend's hideout, there is no answer and the app waits for the match.
 use std::{collections::HashSet, fs::File, io::{Read, Seek, SeekFrom}, path::PathBuf};
 
 const HIDEOUT: &str = "dl_hideout";
 
 #[derive(serde::Serialize, Clone, Debug, Default, PartialEq)]
-pub struct Lobby { pub here: bool, pub hero: Option<String> }
+pub struct Lobby {
+    pub here: bool, pub hero: Option<String>,
+    /// Local time at which the match clock started, as the log writes it: "12/25 03:27:12".
+    pub start: Option<String>,
+}
 
 /// Follows the log: every look only reads what is new.
 #[derive(Default)]
-pub struct Log { path: PathBuf, start: Vec<u8>, at: u64, rest: Vec<u8>, now: Lobby, bots: HashSet<String> }
+pub struct Log { path: PathBuf, start: Vec<u8>, at: u64, rest: Vec<u8>, now: Lobby, bots: HashSet<String>, countdown: bool }
 
 impl Log {
     pub fn new(path: PathBuf) -> Log { Log { path, ..Log::default() } }
@@ -38,10 +42,20 @@ impl Log {
         if let Some(map) = after("[Client] Map: ") {
             let map = map.trim_matches('"');
             // Between two maps there is an empty one.
-            self.now = Lobby { here: map == HIDEOUT || (map == "<empty>" && self.now.here), hero: None };
+            let here = map == HIDEOUT || (map == "<empty>" && self.now.here);
+            self.now = Lobby { here, hero: None, start: self.now.start.take().filter(|_| !here) };
+            self.countdown = false;
             self.bots.clear();
         } else if after("Host activate: Quitting").is_some() {
             self.now = Lobby::default();
+        } else if let (Some(state), false) = (after("OnGameStateChanged: "), self.now.here) {
+            // Coming back after a lost connection skips the countdown. Then the clock we had is the right one.
+            match state.split(' ').next() {
+                Some("PreGameWait") => { self.countdown = true; self.now.start = None; }
+                Some("GameInProgress") if self.countdown => { self.countdown = false; self.now.start = line.get(..14).map(String::from); }
+                Some("PostGame" | "End") => self.now.start = None,
+                _ => {}
+            }
         } else if let Some(bot) = after("Created bot ") {
             if let Some((id, _)) = bot.split_once('/') { self.bots.insert(id.into()); }
         } else if let Some((id, hero)) = after("[Server] Loaded hero ").and_then(|x| x.split_once('/')) {
@@ -65,7 +79,7 @@ mod tests {
         let add = |t: &str| std::fs::OpenOptions::new().append(true).create(true).open(&path).unwrap().write_all(t.as_bytes()).unwrap();
         let _ = std::fs::remove_file(&path);
         let mut log = Log::new(path.clone());
-        let is = |here: bool, hero: Option<&str>| Some(Lobby { here, hero: hero.map(String::from) });
+        let is = |here: bool, hero: Option<&str>| Some(Lobby { here, hero: hero.map(String::from), start: None });
         assert_eq!(log.look(), None);
         add(HOME);
         assert_eq!(log.look(), is(true, Some("orion"))); // not the bot
@@ -77,6 +91,15 @@ mod tests {
         assert_eq!(log.look(), is(true, None)); // in a friend's hideout
         add("12/25 01:27:26 [Client] Map: \"start\"\n12/25 01:27:30 [Server] Loaded hero 9/hero_haze\n");
         assert_eq!(log.look(), is(false, None)); // in a match
+        let clock = |t: Option<&str>| Some(Lobby { start: t.map(String::from), ..Lobby::default() });
+        add("12/25 01:27:40 OnGameStateChanged: PreGameWait (6)\n");
+        assert_eq!(log.look(), clock(None));
+        add("12/25 01:28:10 OnGameStateChanged: GameInProgress (7)\n");
+        assert_eq!(log.look(), clock(Some("12/25 01:28:10")));
+        add("12/25 01:40:00 [Client] Map: \"<empty>\"\n12/25 01:40:20 [Client] Map: \"start\"\n12/25 01:40:25 OnGameStateChanged: GameInProgress (7)\n");
+        assert_eq!(log.look(), clock(Some("12/25 01:28:10"))); // lost the connection and came back
+        add("12/25 02:01:59 OnGameStateChanged: PostGame (8)\n");
+        assert_eq!(log.look(), clock(None));
         std::fs::write(&path, HOME.replace("01:2", "03:1").repeat(30)).unwrap(); // the game was started again
         assert_eq!(log.look(), is(true, Some("orion")));
         add("12/25 04:00:00 [HostStateManager] Host activate: Quitting\n");

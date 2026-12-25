@@ -59,6 +59,15 @@
     ],
   };
 
+  // A new tier is free at its minute. Nothing on screen tells the app that you took it, so it stops saying so after a while.
+  const SAY = 4; // minutes
+  /** The tier you can pick up now, or null. minutes = on the match clock. */
+  const ready = (minutes, now = Date.now()) => {
+    if (!(minutes >= 0) || now >= LEAVES) return null;
+    const tier = [4, 3, 2, 1].find((t) => minutes >= TIMES[t]);
+    return tier && minutes < TIMES[tier] + SAY ? tier : null;
+  };
+
   // While the Broker is in town you can own five active items instead of four (Valve, 22 December 2026). Valve gave no end date,
   // only "around Christmas" and maybe a weekend extra. After this date the app goes back to four: too careful is better than wrong.
   const LEAVES = Date.UTC(2026, 11, 28);
@@ -79,7 +88,7 @@
     }));
   }
 
-  const DBH_BROKER = { TIERS, pick, activeLimit };
+  const DBH_BROKER = { TIERS, pick, activeLimit, ready };
   g.DBH_BROKER = DBH_BROKER;
   if (typeof module !== 'undefined') module.exports = DBH_BROKER;
 })(typeof window !== 'undefined' ? window : globalThis);

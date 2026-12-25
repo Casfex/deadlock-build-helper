@@ -379,7 +379,16 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog, openSlots, makeStart };
+  /** Minutes since a moment the game's log wrote down as "12/25 03:27:12", without a year. */
+  function minutesSince(stamp, now = new Date()) {
+    const v = /^(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(stamp || '');
+    if (!v) return null;
+    const [mo, d, h, m, s] = v.slice(1).map(Number), at = (y) => new Date(y, mo - 1, d, h, m, s);
+    const then = at(now.getFullYear()) - now > 86400000 ? at(now.getFullYear() - 1) : at(now.getFullYear());
+    return (now - then) / 60000;
+  }
+
+  if (typeof module !== 'undefined') module.exports = { minutesSince, makeTracker, makeLog, openSlots, makeStart };
   const tauri = g.__TAURI__, app = g.DBH_APP, DATA = g.DBH_DATA;
   if (typeof document === 'undefined' || !tauri || !app) return;
 
@@ -454,6 +463,7 @@
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
     app.setPurse(out.purse);
+    out.broker = app.broker(minutesSince(clock), clock);
     if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
@@ -474,8 +484,9 @@
   }).then(tell);
 
   // The hero you are in the lobby. Often not the one you get, so it only fills the screen until the match shows who you are.
-  let shown = null, lobby = '', left = false; // left = the old match is behind you
+  let shown = null, lobby = '', left = false, clock = null; // left = the old match is behind you, clock = when this one started
   tauri.event.listen('lobby', (e) => {
+    clock = (e.payload && e.payload.start) || null;
     const { here, hero: code } = e.payload || {}, hero = code && Object.values(DATA.heroes).find((x) => x.code === code);
     if (!here) { shown = null; lobby = ''; return; }
     if (hero) lobby = hero.name;

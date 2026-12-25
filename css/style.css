@@ -305,6 +305,10 @@ summary:hover .fold-ico { background: #303035; }
 .play-tag { margin-left: 7px; padding: 2px 6px; font: 700 12px/1 var(--plain); background: var(--lime); color: var(--ink); border-radius: 5px; }
 
 /* broker */
+#broker.live > .fold { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime), 0 0 22px rgb(218 237 110 / .22); }
+#broker.live h2, .broker-tier.live h3 { color: var(--lime); }
+#broker.live .btn { margin: 8px 0; }
+.broker-tier.live { box-shadow: inset 0 0 0 1px var(--lime); }
 .broker-note { font-size: 14px; color: var(--dim); }
 .broker { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
 .broker-tier { padding: 10px; background: var(--tile-2); border-radius: 9px; }

@@ -622,16 +622,19 @@
 
   /** The Broker offers three random items, so show a few good ones per tier to compare with. */
   let brokerFor = null;
+  let brokerTier = null, brokerMatch = '', brokerGot = ''; // the free item waiting for you, and the one you already have
   function renderBroker() {
     if (!g.DBH_BROKER) return;
     const now = state.build.heroId + '|' + state.build.id;
-    if (now === brokerFor) return;
-    brokerFor = now;
-    fill($('broker'), fold('broker', 'broker', foldHead('broker', 'broker-h', 'Broker picks', 'Good ones for this build'),
+    if (now + '|' + brokerTier === brokerFor) return;
+    brokerFor = now + '|' + brokerTier;
+    const picks = g.DBH_BROKER.pick(state.build, DATA, KNOW), live = picks.find((t) => t.tier === brokerTier);
+    $('broker').classList.toggle('live', !!live);
+    fill($('broker'), fold('broker', 'broker', foldHead('broker', 'broker-h', live ? 'Free Broker item: tier ' + live.tier : 'Broker picks', live ? 'Best for you: ' + live.items.map((it) => it.name).join(', ') : 'Good ones for this build'),
       h('p', { class: 'broker-note' }, 'Best first. Check the drawback too: it is random, and a bad one can spoil a good item.'),
-      h('div', { class: 'broker' }, g.DBH_BROKER.pick(state.build, DATA, KNOW).map((t) =>
-        h('div', { class: 'broker-tier' }, h('h3', {}, 'Tier ' + t.tier, h('span', {}, ' from ' + t.minute + ' min')),
-          h('ol', {}, t.items.map((it) => h('li', {}, itemPic(it), h('span', { class: 'broker-text' }, h('strong', {}, it.name), h('span', {}, it.why))))))))));
+      h('div', { class: 'broker' }, picks.map((t) =>
+        h('div', { class: 'broker-tier' + (t === live ? ' live' : '') }, h('h3', {}, 'Tier ' + t.tier, h('span', {}, ' from ' + t.minute + ' min')),
+          h('ol', {}, t.items.map((it) => h('li', {}, itemPic(it), h('span', { class: 'broker-text' }, h('strong', {}, it.name), h('span', {}, it.why))))))))), live && h('button', { type: 'button', class: 'btn', 'data-k': 'broker-got', on: { click: () => { brokerGot = brokerMatch + live.tier; brokerTier = null; renderBroker(); } } }, icon('tick'), 'Got it'));
   }
 
   /** Items that were used up to build something you own, e.g. Extra Spirit inside Improved Spirit. */
@@ -963,6 +966,14 @@
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
     waiting: () => waiting, wait,
+    /** Which free Broker item waits for you now. match = when it started. Returns the tier, or null. */
+    broker(minutes, match) {
+      const tier = g.DBH_BROKER ? g.DBH_BROKER.ready(minutes) : null;
+      brokerMatch = match + ' ';
+      const now = tier && brokerGot !== brokerMatch + tier ? tier : null;
+      if (now !== brokerTier) { brokerTier = now; renderBroker(); }
+      return now;
+    },
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
     lobby(build) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, ENGINE.newState(build)); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },

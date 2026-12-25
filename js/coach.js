@@ -8,6 +8,7 @@
   const SPIKE = 90, BIG = 3200;      // a big item gives you a good moment for this many seconds
   const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs
   const TEAM_FROM = 5000, TEAM_SHOW = 45, TEAM_AGAIN = 300; // own souls before teams are compared; seconds shown, and until it is said again
+  const BROKER = 60;                  // seconds the line about a free Broker item stays
   const HEAVY = 0.6;                  // share of the damage that makes a death a gun or spirit death
   const num = (n) => Math.round(n).toLocaleString('en-US');
 
@@ -15,11 +16,11 @@
     let c;
     const reset = (now) => {
       c = { start: now, last: now, foes: [], can: 0, rung: null, rings: 0, rungAt: 0, up: 9, dying: null, deaths: [], owned: null, spike: null,
-        damage: '', band: 0, bandAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
+        damage: '', broker: null, brokerAt: 0, band: 0, bandAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
 
-    /** r = one look, out = what the tracker made of it, next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
+    /** r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
      *  on = the ability the item goes on. */
     function step(r, out, next) {
       const now = clock() / 1000;
@@ -76,6 +77,8 @@
       const tell = band && band === c.band && now - c.bandAt < TEAM_SHOW;
       if (tell && band > 0) all.push({ kind: 'power', text: `Your team is ${Math.round((out.teamLead - 1) * 100)}% ahead on souls. Group up and take an objective.` });
       else if (tell) all.push({ kind: 'farm', text: `Your team is ${Math.round((1 - out.teamLead) * 100)}% behind on souls. Farm safe lanes, and fight only near your own objectives.` });
+      if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) ring = true; }
+      if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, report: report() };
     }
 
