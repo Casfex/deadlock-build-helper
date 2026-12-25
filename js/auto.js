@@ -369,14 +369,25 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog, openSlots };
+  /** Tells when a match is really going on with the build that is loaded. Another hero gets another build first. */
+  function makeStart() {
+    let looks = 0;
+    return (out) => {
+      if (out.me) return out.me === out.state.build.heroId;
+      looks = out.foes >= 4 ? looks + 1 : 0;
+      return looks >= 15; // your own portrait can stay hard to read
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog, openSlots, makeStart };
   const tauri = g.__TAURI__, app = g.DBH_APP, DATA = g.DBH_DATA;
   if (typeof document === 'undefined' || !tauri || !app) return;
 
   const KEY = 'dbh-watch';
   let on = true, line = '', bad = '', failed = false; // failed = the watcher stopped by itself
   try { on = localStorage.getItem(KEY) !== 'no'; } catch { /* storage blocked */ }
-  const tracker = makeTracker(DATA, g.DBH_ENGINE);
+  const tracker = makeTracker(DATA, g.DBH_ENGINE), started = makeStart();
+  if (on) app.wait(true);
   const box = document.createElement('div'), text = document.createElement('p'), button = document.createElement('button');
   box.className = 'watch'; button.type = 'button'; button.className = 'btn';
   const logButton = document.createElement('button');
@@ -406,6 +417,7 @@
   const tell = () => tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); });
   button.addEventListener('click', () => {
     on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
+    if (!on) app.wait(false); // you mark everything yourself
     try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
     tell(); show();
   });
@@ -434,11 +446,12 @@
   soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); beep(); });
   showSound();
 
-  tauri.event.listen('watch-failed', (e) => { failed = true; bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
+  tauri.event.listen('watch-failed', (e) => { failed = true; app.wait(false); bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
   tauri.event.listen('reading', (e) => {
     if (!on || app.busy()) return;
     const before = app.state(), out = tracker.step(e.payload, before);
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
+    if (app.waiting() && started(out)) app.wait(false);
     app.setPurse(out.purse);
     if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());

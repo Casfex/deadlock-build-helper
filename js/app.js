@@ -278,6 +278,7 @@
   /* ---------- app state ---------- */
   let state, undoStack = [], lastText = '', result = null, askNew = false, news = '', notice = '';
   let savedBuilds = [];
+  let waiting = false; // desktop app: no match seen yet, so the saved one stays out of view
 
   function boot() {
     const text = read(KEY);
@@ -329,11 +330,12 @@
   /* ---------- render ---------- */
   let announced = '';
   function render(prefix) {
+    document.body.classList.toggle('waiting', waiting);
     try { result = ENGINE.recommend(state, DATA, KNOW); }
     catch (e) { console.error(e); result = null; }
     renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
-    const say = (prefix || lastText ? (prefix || lastText) + '. ' : '') +
+    const say = waiting ? 'No match yet.' : (prefix || lastText ? (prefix || lastText) + '. ' : '') +
       (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + (targetOf(item(p.itemId)) ? 'Put it on ' + targetOf(item(p.itemId)).name + '. ' : '') + p.reason
         : (($('next').querySelector('h2') || {}).textContent || '') + '.');
     if (say !== announced) { announced = say; $('live').textContent = say; }
@@ -342,7 +344,7 @@
   function renderNotice() {
     const n = $('notice');
     // While the app watches, it corrects your items by itself.
-    const text = notice || (!coach && tooMany(state.owned, DATA, ENGINE.activeLimit(KNOW))) || news || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
+    const text = notice || (!coach && tooMany(state.owned, DATA, ENGINE.activeLimit(KNOW))) || (!waiting && news) || (canSave ? '' : 'This browser blocks saving. The page works, but a reload starts a new match.');
     n.hidden = !text; n.textContent = text;
   }
 
@@ -366,6 +368,13 @@
 
   let phaseOpen = false; // small windows only; wide ones always show the phases
   function renderTop() {
+    if (waiting) {
+      $('top').className = 'top';
+      fill($('top'), h('button', { type: 'button', class: 'who', 'data-k': 'change', on: { click: openBuilds } },
+        h('span', { class: 'who-text' }, h('strong', {}, 'No build yet'), h('span', { class: 'who-line' }, 'Waiting for a match')),
+        h('span', { class: 'who-change' }, h('span', {}, 'Pick'), icon('swap'))));
+      return;
+    }
     const hr = hero(state.build.heroId), now = result ? result.phase : ENGINE.phaseOf(state, DATA);
     const seg = (key, label) => {
       const on = state.phase === key, current = state.phase === 'auto' && key === now;
@@ -403,6 +412,15 @@
 
   function renderNext() {
     const box = $('next');
+    if (waiting) {
+      shownPick = null;
+      fill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No match yet'),
+        h('p', {}, 'Start Deadlock. Your hero and build show up here by themselves once the match is on screen.'),
+        h('div', { class: 'choices' },
+          h('button', { type: 'button', class: 'btn', 'data-k': 'pick-build', on: { click: openBuilds } }, 'Pick a build now'),
+          h('button', { type: 'button', class: 'btn', 'data-k': 'last-match', on: { click: () => wait(false) } }, 'Open the last match'))));
+      return;
+    }
     if (!result) {
       fill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No advice right now'),
         h('p', {}, 'Something in this match confused the helper. Undo the last step, or pick another build.')));
@@ -786,7 +804,12 @@
     else search.focus();
   }
 
+  function wait(on) { if (waiting !== on) { waiting = on; render(); } }
+
   function useBuild(build, auto) {
+    // Picked by you before a match: start clean, the saved items are from an older one.
+    if (waiting && auto !== true) state = ENGINE.newState(state.build);
+    waiting = false;
     const same = build.heroId === state.build.heroId;
     const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
@@ -807,7 +830,7 @@
     const results = h('div', { class: 'results' });
     const row = (b, info, fn) => h('li', {}, h('button', { type: 'button', class: 'result', on: { click: pickTap(fn) } }, heroPic(hero(b.heroId)),
       h('span', { class: 'result-text' }, h('strong', {}, b.name), h('span', {}, info)),
-      b.id === state.build.id ? h('em', {}, 'In use') : null));
+      b.id === state.build.id && !waiting ? h('em', {}, 'In use') : null));
     const count = (b) => new Set(b.sections.flatMap((s) => s.items)).size;
 
     const local = [DATA.defaultBuild].concat(savedBuilds);
@@ -939,7 +962,8 @@
 
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
-    next() { const p = result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },
+    waiting: () => waiting, wait,
+    next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, readOnline, icon }
   };

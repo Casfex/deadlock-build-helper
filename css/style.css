@@ -185,6 +185,10 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .card .desc, .extra { margin-top: 8px; font-size: 15px; color: var(--dim); }
 .card.empty { display: grid; gap: 12px; justify-items: start; padding: 20px 18px; }
 .card.empty h2 { font: 400 28px/1.1 var(--poster); }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+/* no match yet: only the card that says so */
+.waiting .desk { grid-template-columns: minmax(0, 1fr); max-width: 590px; }
+.waiting .desk > :not(.col-pick, #app), .waiting .col-pick > :not(#next), .waiting #coach { display: none; }
 /* a counter pick leaves the build order: the whole card turns light, and says which build item it goes before */
 .card.counter { background: var(--cream); border-color: var(--cream); color: var(--coal); }
 .card.counter .band em, .card.counter .slot, .card.counter .before strong { color: inherit; }

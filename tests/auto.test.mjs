@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 require('../data/game-data.js'); require('../data/knowledge.js');
 const DATA = globalThis.DBH_DATA, KNOW = globalThis.DBH_KNOWLEDGE;
-const ENGINE = require('../js/engine.js'), { makeTracker } = require('../js/auto.js'), { keepLevels, weaker } = require('../js/app.js');
+const ENGINE = require('../js/engine.js'), { makeTracker, makeStart } = require('../js/auto.js'), { keepLevels, weaker } = require('../js/app.js');
 
 const hero = (n) => Object.values(DATA.heroes).find((h) => h.name === n).id;
 const item = (n) => Object.values(DATA.items).find((i) => i.name === n).id;
@@ -275,4 +275,19 @@ test('the icon and the right price in the same look: bought at once', () => {
   assert.deepEqual(t.step(bar(['Extra Spirit'], 890), s).state.owned, [], 'the souls did not drop, so wait');
   const u = makeTracker(DATA, ENGINE); s = run(u, start(), bar([], 900), 4).s;
   assert.deepEqual(u.step(bar(['Extra Spirit'], 100), s).state.owned, [item('Extra Spirit')]);
+});
+
+test('the waiting screen ends when your hero is known, not in the menu and not with a build for another hero', () => {
+  const t = makeTracker(DATA, ENGINE), started = makeStart();
+  let s = ENGINE.buy(start(), item('Extra Spirit'), DATA), at = null;
+  assert.equal(started(t.step(null, s)), false); // the game is not in front
+  for (let i = 0; i < 12 && at === null; i++) { const out = t.step(look({ items: ['Extra Spirit'] }), s); s = out.state; if (started(out)) at = i; }
+  assert.ok(at !== null && at < 8, 'took ' + at);
+  assert.deepEqual(s.owned, [item('Extra Spirit')]); // restarted during a match: the items are still there
+  const other = { me: 1, foes: 6, state: { build: { heroId: 2 } } };
+  for (let i = 0; i < 40; i++) assert.equal(started(other), false);
+  // Your own portrait cannot be read: it still opens after a while.
+  const blind = makeStart(), out = { me: null, foes: 6, state: s };
+  assert.equal(blind(out), false);
+  assert.ok(Array.from({ length: 20 }, () => blind(out)).includes(true));
 });
