@@ -628,7 +628,7 @@
   let brokerFor = null;
   let brokerTier = null, brokerMatch = '', brokerGot = ''; // the free item waiting for you, and the one you already have
   function renderBroker() {
-    if (!g.DBH_BROKER) return;
+    if (!g.DBH_BROKER || !g.DBH_BROKER.here()) return; // he left: the section stays empty
     const now = state.build.heroId + '|' + state.build.id;
     if (now + '|' + brokerTier === brokerFor) return;
     brokerFor = now + '|' + brokerTier;

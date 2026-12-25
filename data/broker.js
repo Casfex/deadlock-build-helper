@@ -63,15 +63,16 @@
   const SAY = 4; // minutes
   /** The tier you can pick up now, or null. minutes = on the match clock. */
   const ready = (minutes, now = Date.now()) => {
-    if (!(minutes >= 0) || now >= LEAVES) return null;
+    if (!(minutes >= 0) || !here(now)) return null;
     const tier = [4, 3, 2, 1].find((t) => minutes >= TIMES[t]);
     return tier && minutes < TIMES[tier] + SAY ? tier : null;
   };
 
-  // While the Broker is in town you can own five active items instead of four (Valve, 22 December 2026). Valve gave no end date,
-  // only "around Christmas" and maybe a weekend extra. After this date the app goes back to four: too careful is better than wrong.
-  const LEAVES = Date.UTC(2026, 11, 28);
-  const activeLimit = (now) => (now < LEAVES ? 5 : 4);
+  // While the Broker is in town you can own five active items instead of four (Valve, 22 December 2026). The update of 25 December
+  // closed his stall. Does he come back? Then change this date: the reminder, his picks and the fifth active item all follow it.
+  const LEAVES = Date.UTC(2026, 11, 26);
+  const here = (now = Date.now()) => now < LEAVES;
+  const activeLimit = (now) => (here(now) ? 5 : 4);
   if (g.DBH_KNOWLEDGE) g.DBH_KNOWLEDGE.maxActive = activeLimit(Date.now());
 
   const { profile } = g.DBH_PLAY || require('./playstyle.js');
@@ -88,7 +89,7 @@
     }));
   }
 
-  const DBH_BROKER = { TIERS, pick, activeLimit, ready };
+  const DBH_BROKER = { TIERS, pick, activeLimit, ready, here };
   g.DBH_BROKER = DBH_BROKER;
   if (typeof module !== 'undefined') module.exports = DBH_BROKER;
 })(typeof window !== 'undefined' ? window : globalThis);

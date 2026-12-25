@@ -26,9 +26,10 @@ test('every hero gets three different items in each tier, also without a usable 
 });
 
 test('says which free tier waits, from the match clock', () => {
-  const { minutesSince } = require('../js/auto.js'), day = Date.UTC(2026, 11, 26);
+  const { minutesSince } = require('../js/auto.js'), day = Date.UTC(2026, 11, 24);
   assert.deepEqual([null, 0, 6.9, 7, 10.9, 11.1, 14, 21.5, 28, 40].map((m) => B.ready(m, day)), [null, null, null, 1, 1, null, 2, 3, 4, null]);
-  assert.equal(B.ready(7, Date.UTC(2026, 11, 29)), null); // the Broker has left
+  assert.equal(B.ready(7, Date.UTC(2026, 11, 26)), null); // the Broker has left
+  assert.deepEqual([B.here(day), B.here(Date.UTC(2026, 11, 26))], [true, false]);
   assert.equal(minutesSince('12/25 03:27:12', new Date(2026, 11, 25, 3, 34, 12)), 7);
   assert.equal(minutesSince('12/31 23:58:00', new Date(2027, 0, 1, 0, 5, 0)), 7);
   assert.equal(minutesSince(null), null);

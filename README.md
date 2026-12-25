@@ -103,7 +103,7 @@ It also:
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
 - gives everything you can afford a green glow, and says what to sell for a better item once your open slots are full.
-- lights up "Broker picks" for four minutes when a free Broker item is ready (minute 7, 14, 21 and 28), with one sound. It takes the
+- only while the Broker is in the game (he left on 25 December 2026): lights up "Broker picks" for four minutes when a free Broker item is ready (minute 7, 14, 21 and 28), with one sound. It takes the
   match clock from the same `console.log` and cannot see whether you took the item: press "Got it" to turn the light off.
 - says on which ability an item goes (Surge of Power, Mystic Reverb and others): what your build says, otherwise what popular builds do
   (`data/imbue.js`, made by `node sim/make-imbue.mjs`).
@@ -140,8 +140,8 @@ are skipped in a fresh copy: those pictures are not shared.
 
 ## After a game patch
 1. `node tools/build-data.mjs` gets the new items and prices.
-2. `node --test tests/*.test.mjs` checks the rules. `data/knowledge.js` holds which item counters what. `data/playstyle.js` holds the text of "How to play this build". `data/broker.js` holds which Christmas Broker items suit which build (judged by hand; remove it when the Broker leaves; it also
-   raises the limit on active items from four to five until 28 December 2026). `sim/events.mjs` lists event days, which stay out of the item scores.
+2. `node --test tests/*.test.mjs` checks the rules. `data/knowledge.js` holds which item counters what. `data/playstyle.js` holds the text of "How to play this build". `data/broker.js` holds which Christmas Broker items suit which build (judged by hand; hidden since he left on 25 December 2026; the date `LEAVES` in it
+   also decides whether the limit on active items is five or four). `sim/events.mjs` lists event days, which stay out of the item scores.
 3. In `src-tauri`: `cargo build --release`. The new app is in `src-tauri/target/release`.
 
    `data/evidence.js` holds what about 100,000 real matches say about items: how much each helps your hero win, and how much better or worse

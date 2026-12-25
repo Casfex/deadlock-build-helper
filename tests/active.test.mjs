@@ -29,11 +29,11 @@ test('only active items left: no advice, and the page can say why', () => {
 });
 test('an event can raise the limit, and the Broker does so only while he is there', () => {
   assert.equal(rec([5, 6], [1, 2, 3, 4], { ...none, maxActive: 5 }).next.itemId, 5);
-  assert.equal(B.activeLimit(Date.UTC(2026, 11, 24)), 5); assert.equal(B.activeLimit(Date.UTC(2026, 11, 28)), 4);
+  assert.equal(B.activeLimit(Date.UTC(2026, 11, 24)), 5); assert.equal(B.activeLimit(Date.UTC(2026, 11, 26)), 4);
 });
 test('matches from the Broker days stay out of the item scores', () => {
   assert.ok(special(Date.UTC(2026, 11, 23) / 1000)); assert.ok(!special(Date.UTC(2026, 11, 21, 23) / 1000));
-  assert.ok(!normalFile(`test-${Date.UTC(2026, 11, 24) / 1000}.json.gz`)); assert.ok(normalFile(`tune-${Date.UTC(2026, 11, 28) / 1000}.json.gz`));
+  assert.ok(!normalFile(`test-${Date.UTC(2026, 11, 24) / 1000}.json.gz`)); assert.ok(normalFile(`tune-${Date.UTC(2026, 11, 26) / 1000}.json.gz`));
 });
 test('an alternative says what has to be sold first, and why', () => {
   // Next is a passive item; the big active one is an alternative, but four active items are owned already.
