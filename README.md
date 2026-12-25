@@ -3,13 +3,14 @@
 Tells you which item to buy next from your build, switches to counters when an enemy gets strong, and says why.
 The app watches the screen and fills in the enemies, who is strong and your items by itself. In a browser you click those yourself.
 
-- [Install](#install)
-- [Use it](#use-it)
+- [Install on Windows](#install-on-windows)
+- [Use it on Mac or Linux](#use-it-on-mac-or-linux)
+- [Use the Windows app](#use-the-windows-app)
 - [What it does](#what-it-does)
 - [How it is made](#how-it-is-made)
 - [After a game patch](#after-a-game-patch)
 
-## Install
+## Install on Windows
 There is no ready-made download: you build the app once from this code. You need Windows 10 or 11 (64-bit) and Deadlock from Steam.
 
 1. Install the tools. In PowerShell:
@@ -38,7 +39,33 @@ There is no ready-made download: you build the app once from this code. You need
 
 **Only the page, without building:** open `index.html` in a browser. Everything works except watching the game: you click enemies and items yourself.
 
-## Use it
+## Use it on Mac or Linux
+Watching the game only works on Windows, also when you play Deadlock on Linux through Proton. On Mac and Linux you use the helper in your browser.
+You get the same advice, counters and "Compare builds", but you click the enemies and the items you buy yourself. The shop alerts, the Broker reminder,
+match reports and the F8 and F9 keys need the Windows app. There is nothing to build.
+
+1. Get the code. In a terminal:
+   ```sh
+   git clone https://github.com/Casfex/deadlock-build-helper.git
+   cd deadlock-build-helper
+   ```
+   No git? On a Mac, the first `git` command offers to install it. On Ubuntu or Debian: `sudo apt install git`. On Fedora: `sudo dnf install git`.
+   On Arch: `sudo pacman -S git`. Or skip git: on the GitHub page, choose Code, Download ZIP, and unpack it.
+2. Open the page:
+   ```sh
+   open index.html      # Mac
+   xdg-open index.html  # Linux
+   ```
+   Double-clicking `index.html` does the same.
+3. Put the browser on a second screen, or use your phone or a laptop on the same wifi. That needs [Node.js](https://nodejs.org):
+   ```sh
+   node serve.mjs --lan
+   ```
+   It shows the address to open on the other device. Ctrl+C stops it.
+
+**Update:** run `git pull` in the folder and reload the page.
+
+## Use the Windows app
 - Set Deadlock to borderless windowed. It still fills your whole screen, and the app can stay on top of the game. All matches so far were played this way.
 - True (exclusive) fullscreen is not tested yet. The app cannot stay on top there, so put it on a second screen. If it keeps saying
   "No match on screen yet" during a match, go back to borderless.
