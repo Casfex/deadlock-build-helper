@@ -139,6 +139,11 @@
       return m.side === 'left' ? mean(right) / mean(left) : mean(left) / mean(right);
     }
 
+    /** Your souls and the average of the other players in this match, once most of them are known. */
+    const pace = () => {
+      const mine = m.me === null ? 0 : souls(m.me), rest = m.slots.map((_, i) => (i === m.me ? 0 : souls(i))).filter(Boolean);
+      return mine && rest.length >= 8 ? { mine: Math.round(mine * 1000), average: Math.round(rest.reduce((a, b) => a + b, 0) / rest.length * 1000) } : null;
+    };
     /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
     const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
 
@@ -328,7 +333,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     return { step, reset };

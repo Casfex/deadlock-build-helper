@@ -6,7 +6,7 @@ const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
 
 test('the shop alert comes when you can pay, not in the shop, and does not nag', () => {
   const go = setup();
-  assert.equal(go(3, { purse: 3000 }).message, null);
+  assert.equal(go(3, { purse: 2500 }).message, null);
   const a = go(100, { purse: 3300 }); assert.match(a.message.text, /^Go shop now: you can buy Metal Skin/); assert.equal(a.rings.length, 3);
   assert.equal(go(1, { purse: 3300 }, { shop: true }).message, null);
   assert.equal(go(5, { purse: 900 }, {}, { id: 1, name: 'x', pay: 800 }).message, null);
@@ -47,6 +47,17 @@ test('the more matches, the more a win rate counts', () => {
   const x = rank([{ hero_build_id: 1, wins: 160, matches: 250 }, { hero_build_id: 2, wins: 11200, matches: 20000 }, { hero_build_id: 3, wins: 9600, matches: 20000 }]).list;
   assert.deepEqual(x.map((b) => b.id), [2, 1, 3]); assert.ok(x[1].win > x[0].win && x[1].score < x[0].score);
   assert.ok(x[1].win - x[1].score > 5 && Math.abs(x[0].win - x[0].score) < 1);
+});
+test('nearly enough souls: plan the shop, without a sound', () => {
+  const a = setup()(5, { purse: 2800 }); assert.match(a.message.text, /^400 souls to go for Metal Skin/); assert.equal(a.rings.length, 0);
+  assert.equal(setup()(5, { purse: 2000 }).message, null); assert.equal(setup()(5, { purse: 2800, souls: 30000 }).message, null);
+  assert.equal(setup()(5, { purse: 2800 }, { shop: true }).message, null); assert.equal(setup()(5, { purse: 2800, dead: true }).message, null);
+});
+test('far behind in lane: farm first, now and then', () => {
+  const go = setup(), slow = { pace: { mine: 7700, average: 9100 } };
+  assert.match(go(3, slow).message.text, /^You are 1,400 souls behind the match average/);
+  assert.equal(go(12, slow).message, null); assert.match(go(27, slow).message.text, /behind the match average/);
+  for (const pace of [null, { mine: 8500, average: 9100 }, { mine: 1000, average: 1700 }, { mine: 15000, average: 19000 }]) assert.equal(setup()(5, { pace }).message, null);
 });
 test('skill steps follow the souls you have', () => {
   const levels = [[0, 'u'], [200, 'p'], [500, 'u'], [900, 'p'], [1400, 'p'], [2000, 'u'], [2600, 'u'], ...Array.from({ length: 40 }, (_, i) => [3000 + i * 100, 'p'])];
