@@ -124,7 +124,7 @@ are skipped in a fresh copy: those pictures are not shared.
    To check it: `holdout.mjs` tests the scores on days they were not made from; `scores.mjs <dir>` and then `judge.mjs` replay real matches
    with several versions of the advice (it needs older engines in the data folder; take those lines out otherwise).
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
-   Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy.
+   Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.
