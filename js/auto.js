@@ -402,7 +402,7 @@
     logButton.setAttribute('aria-pressed', String(logging));
     button.textContent = failed ? 'Try again' : on ? 'Stop watching' : 'Watch the game';
   };
-  const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
+  const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, active: x.active === true, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
   const tell = () => tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); });
   button.addEventListener('click', () => {
     on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);

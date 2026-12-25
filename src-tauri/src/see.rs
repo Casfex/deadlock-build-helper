@@ -85,6 +85,23 @@ impl Template {
         if aa < n * 20.0 { return -1.0; } // nearly even picture
         ab / (aa * bb + 1.0).sqrt()
     }
+
+    /// How much lighter the place is than this icon can be there. The game shows an icon as it is, or darker while the item cools down.
+    /// The world behind an empty slot can have the same shapes, but then it is too light: 45 or more, against at most 8 for real icons.
+    fn too_light(&self, im: &Img, x: f32, y: f32) -> f32 {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        let place = (0..25).map(|i| (x + i % 5 - 2, y + i / 5 - 2)).map(|(x, y)| (self.score(im, x, y, usize::MAX), x, y)).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, x, y)) = place else { return 0.0 };
+        let pairs: Vec<(f32, f32)> = self.points.iter().filter_map(|(px, py, c)| {
+            let (px, py) = (usize::try_from(x + *px as i32).ok()?, usize::try_from(y + *py as i32).ok()?);
+            (px < im.w && py < im.h).then(|| im.at(px, py).into_iter().zip(*c))
+        }).flatten().collect();
+        let n = pairs.len().max(1) as f32;
+        let (seen, own) = pairs.iter().fold((0.0, 0.0), |m, p| (m.0 + p.0 / n, m.1 + p.1 / n));
+        let (a, b) = pairs.iter().fold((0.0, 0.0), |v, p| (v.0 + (p.0 - seen).powi(2), v.1 + (p.1 - own).powi(2)));
+        let kept = (a / (b + 1.0)).sqrt().min(1.0); // 1 is the icon itself, lower is covered by the nearly black cooldown
+        seen - (kept * own + (1.0 - kept) * 7.0)
+    }
 }
 
 /// Scores all templates near one place: quickly for all of them, then precisely for the promising ones.
@@ -110,7 +127,7 @@ fn winner(scores: impl Iterator<Item = (u64, f32)>) -> (u64, f32, f32) {
 }
 
 #[derive(Deserialize)]
-pub struct Named { pub id: u64, pub file: String }
+pub struct Named { pub id: u64, pub file: String, #[serde(default)] pub active: bool }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Player { pub hero: Option<u64>, pub souls: Option<f32>, pub me: bool }
@@ -177,8 +194,8 @@ impl Eyes {
             }
             for i in items {
                 let found = ["psd", "png"].iter().find_map(|x| pak.picture(&format!("panorama/images/items/{}_{x}.vtex_c", i.file)));
-                // The top right corner is covered by the tier badge.
-                if let Some(p) = found { icons.push(Template::new(i.id, &p, ITEM, |x, y| x < 17 || y + 17 > x + 1 && y > 16)); }
+                // The top right corner is covered by the tier badge. The game draws active items as a circle, so their corners show the world behind them.
+                if let Some(p) = found { icons.push(Template::new(i.id, &p, ITEM, |x, y| (x < 17 || y + 17 > x + 1 && y > 16) && (!i.active || in_circle(x, y)))); }
             }
         }
         if cards.is_empty() || icons.is_empty() { return Err("Deadlock's hero and item pictures were not found".into()); }
@@ -260,7 +277,8 @@ impl Eyes {
             if locked && best < 0.5 { continue; }
             #[cfg(test)]
             if best > 0.3 { println!("      slot {slot}: {} {best:.2} next {next:.2} contrast {contrast:.0}", tests::label(id)); }
-            if best >= 0.66 && best - next >= 0.1 { sum += best; if !sure.contains(&id) { sure.push(id); } }
+            let real = || self.items.iter().filter(|t| t.id == id).any(|t| t.too_light(half, x, y) < 25.0);
+            if best >= 0.66 && best - next >= 0.1 && real() { sum += best; if !sure.contains(&id) { sure.push(id); } }
             else { maybe.extend(scores.iter().filter(|s| s.1 > 0.35).map(|s| s.0)); }
         }
         maybe.sort(); maybe.dedup();
@@ -317,6 +335,12 @@ fn to_box(points: impl Iterator<Item = (f32, f32, f32)>, w: f32, h: f32) -> Vec<
     let mut out = vec![0f32; DIGIT.0 * DIGIT.1];
     for y in 0..DIGIT.1 { for x in 0..wide { out[y * DIGIT.0 + x] = small[y * wide + x][0]; } }
     out
+}
+
+/// Inside the circle that just fits in an item slot.
+fn in_circle(x: usize, y: usize) -> bool {
+    let (half, dx, dy) = (ITEM as f32 / 2.0, x as f32 + 0.5, y as f32 + 0.5);
+    (dx - half).powi(2) + (dy - half).powi(2) <= (half - 0.5).powi(2)
 }
 
 /// A lock is an even grey block in the middle, a little lighter than the empty slot around it.
@@ -452,8 +476,8 @@ mod tests {
         for line in text.lines() {
             let Some(id) = line.split("\"id\":").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.parse().ok()) else { continue };
             let Some(path) = line.split("/images/").nth(1).and_then(|s| s.split('.').next()) else { continue };
-            if let Some(f) = path.strip_prefix("heroes/") { h.push(Named { id, file: f.trim_end_matches("_sm").trim_end_matches("_card").into() }); }
-            if let Some(f) = path.strip_prefix("items/") { i.push(Named { id, file: f.into() }); }
+            if let Some(f) = path.strip_prefix("heroes/") { h.push(Named { id, file: f.trim_end_matches("_sm").trim_end_matches("_card").into(), active: false }); }
+            if let Some(f) = path.strip_prefix("items/") { i.push(Named { id, file: f.into(), active: line.contains("\"active\":true") }); }
         }
         (h, i)
     }
@@ -490,6 +514,38 @@ mod tests {
             for t in all { if !seen.contains(&t.id) { wrong.push(label(t.id)); } }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Draws every active item as the game does, a circle with the world in its corners, in every slot and before different worlds.
+    #[test]
+    fn round_items_are_seen_before_any_world() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        let pak = Pak::open(&citadel.join("pak01_dir.vpk"), |n| n.starts_with("panorama/images/items/")).unwrap();
+        let active: Vec<&Named> = i.iter().filter(|x| x.active).collect();
+        assert!(active.len() > 40, "only {} active items", active.len());
+        let (mut missed, mut wrong) = (std::collections::BTreeMap::new(), Vec::new());
+        for (n, item) in active.iter().enumerate() {
+            let p = ["psd", "png"].iter().find_map(|x| pak.picture(&format!("panorama/images/items/{}_{x}.vtex_c", item.file))).unwrap();
+            let icon = Template::new(item.id, &p, ITEM, in_circle);
+            for (world, (base, swing)) in [(30.0, 10.0), (90.0, 40.0), (150.0, 60.0), (215.0, 35.0)].into_iter().enumerate() {
+                let (w, h) = (BAR.0 as usize / 2, BAR.1 as usize / 2);
+                let mut bar = Img { w, h, px: (0..w * h).map(|k| {
+                    let (x, y) = ((k % w) as f32, (k / w) as f32);
+                    let v = base + swing * ((x / 9.0 + n as f32).sin() * (y / 13.0 + world as f32).cos());
+                    [v, v * 0.95, v * 0.85]
+                }).collect() };
+                let slot = (n + world * 5) % 12;
+                let (x0, y0) = (17 + 41 * (slot % 6), 81 + 41 * (slot / 6));
+                for (x, y, c) in &icon.points { bar.px[(y0 + y) * w + x0 + x] = *c; }
+                let (_, seen, _, _, _) = eyes.item_bar(&bar, 80.5);
+                if !seen.contains(&item.id) { *missed.entry(label(item.id)).or_insert(0) += 1; }
+                for s in seen { if s != item.id { wrong.push(format!("{} taken for {}", label(item.id), label(s))); } }
+            }
+        }
+        println!("missed {} of {}: {missed:?}", missed.values().sum::<i32>(), active.len() * 4);
+        assert!(missed.is_empty() && wrong.is_empty(), "missed {missed:?} wrong {wrong:?}");
     }
 
     /// Every portrait, from skin mods too, must be a whole picture in the usual shape. Skipped without Deadlock.
