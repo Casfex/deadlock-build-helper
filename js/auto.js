@@ -384,7 +384,10 @@
       return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
-    return { step, glance, reset };
+    /** The watcher starts again and counts the drops in your souls from one. */
+    const restart = () => { m.drop = 0; m.hint = null; };
+
+    return { step, glance, reset, restart };
   }
 
   /** Writes down each look at a match. `send(command, args)` does the saving; `advise(state)` says what the app suggests. */
@@ -476,7 +479,7 @@
     button.textContent = failed ? 'Try again' : on ? 'Stop watching' : 'Watch the game';
   };
   const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, active: x.active === true, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
-  const tell = () => tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); });
+  const tell = () => { tracker.restart(); return tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); }); };
   button.addEventListener('click', () => {
     on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
     if (!on) app.wait(false); // you mark everything yourself

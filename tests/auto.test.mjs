@@ -362,3 +362,9 @@ test('one wrong look now and one minutes later are not twice in a row', () => {
   run(t, later, one, 1); // a full look comes in between now and then
   assert.deepEqual(t.glance(g, later).state.owned, CHEAP.slice(0, 2));
 });
+test('after watching starts again the first purchase counts', () => {
+  const { t, s, g } = inShop({ drop: 1, before: 5000, purse: 4200 }), x = t.glance(g, s).state;
+  const next = { ...g, before: 4200, purse: 3400, items: CHEAP.slice(0, 3) };
+  assert.equal(t.glance(next, x), null, 'still the same drop');
+  t.restart(); assert.deepEqual(t.glance(next, x).state.owned, CHEAP.slice(0, 3));
+});
