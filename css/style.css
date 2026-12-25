@@ -438,7 +438,7 @@ dialog .chip.owned { background: #eeeee8; }
 .builds li { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
 .builds li.on { border: 2px solid var(--lime); }
 .build-win { flex: 0 0 88px; display: grid; }
-.build-win strong { font: 400 26px/1.05 var(--poster); font-variant-numeric: lining-nums tabular-nums; }
+.build-win strong { font: 400 34px/1 var(--poster); font-variant-numeric: lining-nums tabular-nums; }
 .build-win span, .build-text span { font-size: 13px; color: var(--dim); }
 .build-win .up { color: var(--lime); }
 .build-win .down { color: var(--red); }
