@@ -30,7 +30,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -185,7 +185,7 @@
       if (!buys.length) buys = match(unlisted.filter((id) => m.bar.includes(id) && (m.seen.get(id) || 0) <= 2));
       // Without your souls as proof, or when it is not in your build, the item has to be there twice in a row.
       const only = buys.length === 1 ? buys[0] : null, twice = !!only && m.hint === only.id;
-      m.hint = only && only.id;
+      m.hint = only && only.id; m.hintAge = 0;
       if (!only || ((hidden || !planned(state).has(only.id)) && !twice)) return null;
       const { id, sold } = only, says = ['Saw you buy ' + DATA.items[id].name];
       if (hidden) m.purse = Math.max(0, m.purse - price(id)); else { m.purse = g.purse; m.drop = g.drop; }
@@ -199,6 +199,7 @@
     /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
     function step(r, state) {
       const says = [];
+      if (++m.hintAge > 1) m.hint = null; // twice in a row means within a few seconds, not in two visits to the shop
       if (!r) m.bar = null;
       if (!r) return { state, says, hero: null, foes: foes().length, purse: m.purse };
       // Other faces: a full new team counts after two looks, a few faces (menu, practice range) only when they stay.

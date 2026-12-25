@@ -355,3 +355,10 @@ test('Undo in the shop stays undone, also while your souls are hidden', () => {
   assert.deepEqual(t.glance(g, s).state.owned, CHEAP.slice(0, 2));
   for (let i = 0; i < 4; i++) assert.equal(t.glance(g, s), null); // s = the list from before the purchase, as Undo leaves it
 });
+test('one wrong look now and one minutes later are not twice in a row', () => {
+  const { t, s, g } = inShop(), one = { ...look({ items: [DATA.items[CHEAP[0]].name] }), purse: 5000 };
+  assert.equal(t.glance(g, s), null); const later = run(t, s, one, 5).s;
+  assert.equal(t.glance(g, later), null);
+  run(t, later, one, 1); // a full look comes in between now and then
+  assert.deepEqual(t.glance(g, later).state.owned, CHEAP.slice(0, 2));
+});
