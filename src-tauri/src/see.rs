@@ -565,9 +565,10 @@ mod tests {
         }
     }
 
-    /// Uses the installed game, so it is skipped on a computer without Deadlock.
+    /// Uses the installed game, so it is skipped on a computer without Deadlock, and without the private pictures.
     #[test]
     fn reads_real_match_pictures() {
+        if !Path::new("tests/pictures").exists() { return; }
         let Some(citadel) = crate::game_fonts::citadel() else { return };
         let (h, i) = names();
         let t = std::time::Instant::now();
