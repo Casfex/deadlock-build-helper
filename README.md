@@ -3,6 +3,48 @@
 Tells you which item to buy next from your build, switches to counters when an enemy gets strong, and says why.
 The app watches the screen and fills in the enemies, who is strong and your items by itself. In a browser you click those yourself.
 
+- [Install](#install)
+- [Use it](#use-it)
+- [What it does](#what-it-does)
+- [How it is made](#how-it-is-made)
+- [After a game patch](#after-a-game-patch)
+
+## Install
+There is no ready-made download: you build the app once from this code. You need Windows 10 or 11 (64-bit) and Deadlock from Steam.
+
+1. Install the tools. In PowerShell:
+   ```powershell
+   winget install Git.Git
+   winget install Rustlang.Rustup
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+   The last one is Microsoft's C++ build tools, which Rust needs on Windows (a few GB). Skip what you already have.
+   Windows 11 already has WebView2, which draws the window. On Windows 10 it may be missing: `winget install Microsoft.EdgeWebView2Runtime`.
+2. Open a new PowerShell window, so it finds the new tools, and get the code:
+   ```powershell
+   git clone https://github.com/Casfex/deadlock-build-helper.git
+   cd deadlock-build-helper
+   ```
+3. Build the app. The first time takes a few minutes, because it also downloads and builds the libraries:
+   ```powershell
+   cd src-tauri
+   cargo build --release
+   ```
+4. Start `src-tauri\target\release\deadlock-build-helper.exe`. It is one file: copy it to any folder you like. The match logs
+   are saved in a folder `matches` next to it.
+5. In Steam: right-click Deadlock, Properties, Launch options, add `-condebug`. Optional, but the lobby hero and the Broker reminder need it.
+
+**Update:** close the app, run `git pull` and then step 3 again.
+
+**Only the page, without building:** open `index.html` in a browser. Everything works except watching the game: you click enemies and items yourself.
+
+## Use it
+- Play in borderless windowed mode, so the app can stay on top of the game. Start the app before or during a match.
+- It finds your hero, build, enemies and items by itself. "Change build" picks another build.
+- F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
+- On a phone on the same wifi, clicking things yourself: `node serve.mjs --lan` (needs Node.js).
+
+## What it does
 How it watches: every few seconds, and only while Deadlock is the window in front, it takes a picture of the top bar and
 your item bar and compares it with the hero and item pictures in your own Deadlock folder (skin mods included). Pictures
 are never sent anywhere, and only the damage report is saved (see the match log below). It does not read the game's memory, change game files, or press anything in the game.
@@ -26,14 +68,35 @@ It also:
 - says on which ability an item goes (Surge of Power, Mystic Reverb and others): what your build says, otherwise what popular builds do
   (`data/imbue.js`, made by `node sim/make-imbue.mjs`).
 
-- App: `app/Deadlock Build Helper.exe`. Play in borderless windowed mode to keep it on top.
-  F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
-- Browser: open `index.html`, or run `node serve.mjs`. For a phone on the same wifi: `node serve.mjs --lan`.
-
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 After a match, `node sim/review.mjs` reports how well the app followed it. In Claude Code: `/match-review`.
+
+## How it is made
+The app is a small Rust program with a web page inside, held together by [Tauri 2](https://tauri.app). The Rust part looks at the screen,
+the page decides what to advise and shows it.
+
+| Language | What it does | Where |
+| --- | --- | --- |
+| Rust | Takes the picture, recognises heroes, souls and items, reads Deadlock's own files, saves the match log | `src-tauri/src` |
+| JavaScript | The advice, following the match, and everything on the page. No framework, no build step | `js`, `data` |
+| HTML and CSS | The page and its looks | `index.html`, `css` |
+| JavaScript in Node.js | Tests, and the scripts that learn from real matches. Not needed to use the app | `tests`, `sim`, `tools` |
+| Python | Packs an experimental game mod. Not part of the app | `reader-mod` |
+
+From screen to advice:
+1. `screen.rs` copies the top bar and your item bar, about every 4 seconds.
+2. `see.rs` compares them with the pictures from your own Deadlock folder (`pak.rs` reads those) and `report.rs` reads the damage report.
+3. `js/auto.js` turns those looks into facts: who the enemies are, what you bought or sold, who is getting strong.
+4. `js/engine.js` picks the next item from your build, the counters in `data/knowledge.js` and the results of real matches in `data/evidence.js`.
+5. `js/coach.js` picks the one line that matters now, and `js/app.js` draws it all.
+
+**What it costs your PC** (measured on a Ryzen 9 5900X with an RTX 2070): one look takes about 0.2 seconds of one processor core, every 4 seconds.
+That is about 5% of one core, or 0.2% of that whole processor. It uses about 230 MB of memory and 46 MB of video memory. When Deadlock is not in front it does next to nothing.
+
+**Tests:** `node --test tests/*.test.mjs` for the advice and `cargo test` in `src-tauri` for the recognition. The tests on real match pictures
+are skipped in a fresh copy: those pictures are not shared.
 
 ## After a game patch
 1. `node tools/build-data.mjs` gets the new items and prices.
