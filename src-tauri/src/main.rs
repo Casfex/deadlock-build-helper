@@ -3,6 +3,7 @@
 mod builds;
 mod diary;
 mod game_fonts;
+mod lobby;
 mod pak;
 #[cfg(windows)]
 mod screen;
@@ -89,11 +90,14 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
     screen::give_way_to_the_game();
     let eyes = see::Eyes::open(&citadel, heroes, items)?;
     let steam = game_fonts::steam_path();
+    let mut log = lobby::Log::new(citadel.join("console.log"));
     while WATCH.load(Ordering::SeqCst) {
         if let Some(list) = steam.as_deref().and_then(builds::last_used) {
             let _ = app.emit("last-builds", list);
         }
         let reading = see_now(&eyes);
+        // Only with the game in front: after a crash the log still ends in the lobby.
+        if let (true, Some(place)) = (reading.is_some(), log.look()) { let _ = app.emit("lobby", place); }
         let _ = app.emit("reading", reading); // null while Deadlock is not in front
         std::thread::sleep(Duration::from_millis(4000));
     }

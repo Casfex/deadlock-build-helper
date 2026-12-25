@@ -450,6 +450,7 @@
   tauri.event.listen('reading', (e) => {
     if (!on || app.busy()) return;
     const before = app.state(), out = tracker.step(e.payload, before);
+    if (left && e.payload && !out.other) { left = false; out.says.unshift('New match'); }
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
     app.setPurse(out.purse);
@@ -458,7 +459,7 @@
     app.setCoach(heard, out.souls || 0);
     if (heard.ring) beep();
     line = !e.payload ? 'Waiting until Deadlock is in front'
-      : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : 'Watching. No match on screen yet';
+      : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : lobby ? 'In the lobby as ' + lobby + '. Another hero in the match? Then the build changes by itself' : 'Watching. No match on screen yet';
     show();
     if (logging) {
       const saving = record(e.payload, out, { gameBuild: out.me ? inGame(out.me) : null });
@@ -471,6 +472,21 @@
     const b = out.state.build, mine = out.state.owned;
     if (picked && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
   }).then(tell);
+
+  // The hero you are in the lobby. Often not the one you get, so it only fills the screen until the match shows who you are.
+  let shown = null, lobby = '', left = false; // left = the old match is behind you
+  tauri.event.listen('lobby', (e) => {
+    const { here, hero: code } = e.payload || {}, hero = code && Object.values(DATA.heroes).find((x) => x.code === code);
+    if (!here) { shown = null; lobby = ''; return; }
+    if (hero) lobby = hero.name;
+    if (!on || !hero || code === shown || app.busy()) return;
+    shown = code; left = true; me = null;
+    tracker.reset(); // so that faces from the last match do not bring its hero back
+    const from = app.state().build;
+    app.buildFor(hero.id, [], false, inGame(hero.id)).then((build) => {
+      if (shown === code && lobby && !app.busy() && app.state().build === from) app.lobby(build);
+    }, () => { setTimeout(() => { if (shown === code) shown = null; }, 20000); });
+  });
 
   // Which build you last used in the game, per hero. A build you pick in this app stays for the rest of the match.
   let last = {}, tried = null, me = null;

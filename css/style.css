@@ -450,7 +450,7 @@ dialog .chip.owned { background: #eeeee8; }
 .report dl > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .report dt { font-size: 13px; color: var(--lime); }
 .report dd { line-height: 1.35; }
-.foot { width: min(1180px, 100% - 24px); margin: 0 auto; padding: 18px 0; color: #97979d; font-size: 13px; }
+.foot { width: min(1180px, 100% - 24px); margin: 0 auto; padding: 18px 0; color: #97979d; font-size: 13px; text-align: center; }
 
 /* desktop app only */
 #app .fold-body { display: grid; gap: 8px; }

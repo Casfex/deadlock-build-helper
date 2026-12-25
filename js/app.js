@@ -963,6 +963,8 @@
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
     waiting: () => waiting, wait,
+    /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
+    lobby(build) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, ENGINE.newState(build)); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, readOnline, icon }

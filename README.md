@@ -8,6 +8,9 @@ your item bar and compares it with the hero and item pictures in your own Deadlo
 are never sent anywhere, and only the damage report is saved (see the match log below). It does not read the game's memory, change game files, or press anything in the game.
 "Stop watching" turns it off.
 
+In your own lobby it shows a build for the hero you are there, and changes it when the match gives you another one. It reads that
+from the `console.log` the game writes when started with `-condebug`. Without that log it waits for the match.
+
 It also:
 - loads the build you last used in the game for your hero, from a small file Deadlock keeps in your Steam folder (read-only).
   A build you pick in the app stays for that match. Private builds cannot be found online.
