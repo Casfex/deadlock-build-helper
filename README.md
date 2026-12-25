@@ -39,15 +39,26 @@ There is no ready-made download: you build the app once from this code. You need
 **Only the page, without building:** open `index.html` in a browser. Everything works except watching the game: you click enemies and items yourself.
 
 ## Use it
-- Play in borderless windowed mode, so the app can stay on top of the game. Start the app before or during a match.
+- Set Deadlock to borderless windowed. It still fills your whole screen, and the app can stay on top of the game. All matches so far were played this way.
+- True (exclusive) fullscreen is not tested yet. The app cannot stay on top there, so put it on a second screen. If it keeps saying
+  "No match on screen yet" during a match, go back to borderless.
+- Start the app before or during a match.
 - It finds your hero, build, enemies and items by itself. "Change build" picks another build.
 - F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
 - On a phone on the same wifi, clicking things yourself: `node serve.mjs --lan` (needs Node.js).
 
 ## What it does
-How it watches: every few seconds, and only while Deadlock is the window in front, it takes a picture of the top bar and
-your item bar and compares it with the hero and item pictures in your own Deadlock folder (skin mods included). Pictures
-are never sent anywhere, and only the damage report is saved (see the match log below). It does not read the game's memory, change game files, or press anything in the game.
+How it watches: about every 4 seconds, and only while Deadlock is the window in front, it copies a few small areas of the screen, never all of it:
+
+| Area | When | What it reads |
+| --- | --- | --- |
+| Top bar | Every look | Heroes, everybody's souls, who is dead |
+| Bottom left | Every look | Your items, your open slots and your unspent souls |
+| Right edge | Only while somebody in your team is dead | The damage report: gun or spirit |
+
+It compares them with the hero and item pictures in your own Deadlock folder (skin mods included). It also reads a few files: which build you
+last used, and the game's `console.log`. The pictures never leave your computer, and only the damage report, and sometimes the top bar, are saved (see the match log below).
+It does not read the game's memory, change game files, or press anything in the game.
 "Stop watching" turns it off.
 
 In your own lobby it shows a build for the hero you are there, and changes it when the match gives you another one. It reads that
