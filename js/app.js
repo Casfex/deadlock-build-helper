@@ -466,7 +466,7 @@
         h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { class: 'saved' })),
         h('button', { type: 'button', class: 'btn big buy', 'data-k': 'buy', on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'),
         h('button', { type: 'button', class: 'btn big skip', 'data-k': 'skip', on: { click: pickTap(() => skip(it.id)) } }, 'Skip')),
-      sellId && h('div', { class: 'sellfirst' },
+      sellId && h('div', { class: 'sellfirst' }, itemPic(item(sellId)),
         h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), sl.active ? 'You can have only ' + sl.active + ' active items.' : allFull(sl.max)),
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, allFull(sl.max) + ' Sell something before you buy this.'),
@@ -502,11 +502,11 @@
           h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: hover(it), on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
             itemPic(it),
             h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && !p.strong && icon('counter'), p.strong ? 'Strong' : p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
-            h('strong', {}, it.name), targetOf(it) && h('span', { class: 'alt-target' }, 'On ' + targetOf(it).name), p.room && h('span', { class: 'alt-sell' }, sellOf(p))),
+            h('strong', {}, it.name), targetOf(it) && h('span', { class: 'alt-target' }, 'On ' + targetOf(it).name), p.room && h('span', { class: 'alt-sell' }, p.sell && itemPic(item(p.sell)), sellOf(p))),
           h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
       })),
       h('div', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason, targetLine(item(why.itemId)), whenLine(item(why.itemId)),
-        why.room && h('div', { class: 'sellfirst' }, h('p', {}, h('strong', {}, sellOf(why)), sellWhy(why)),
+        why.room && h('div', { class: 'sellfirst' }, why.sell && itemPic(item(why.sell)), h('p', {}, h('strong', {}, sellOf(why)), sellWhy(why)),
           why.sell && h('button', { type: 'button', class: 'btn', 'data-k': 'alt-sold', on: { click: pickTap(() => sell(why.sell)) } }, 'Sold it'))]));
   }
 
