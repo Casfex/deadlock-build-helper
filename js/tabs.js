@@ -3,9 +3,12 @@
   'use strict';
   const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
   const DAYS = 14, DAY = 86400, LEAST = 200; // matches a build needs
+  // Every build starts with this many average matches, so a high number from few matches counts for less. Of the weights tried on
+  // 44 heroes (rank on two weeks, check on the next two), 800 did about as well as any and gives builds with many matches the most say.
+  const WEIGHT = 800;
   const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1';
 
-  /** Best builds first, by what is at least likely: with few matches a high number can be luck. */
+  /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
   function rank(rows, least = LEAST) {
     const all = rows.reduce((n, r) => [n[0] + r.wins, n[1] + r.matches], [0, 0]);
     if (!all[1]) return { average: null, list: [] };
@@ -13,8 +16,8 @@
     const list = rows.filter((r) => r.matches >= least).map((r) => {
       const win = r.wins / r.matches, error = Math.sqrt(win * (1 - win) / r.matches);
       const diff = win - average;
-      return { id: r.hero_build_id, matches: r.matches, win: win * 100, diff: diff * 100, sure: Math.abs(diff) > 1.96 * error, floor: diff - 1.96 * error };
-    }).sort((a, b) => b.floor - a.floor);
+      return { id: r.hero_build_id, matches: r.matches, win: win * 100, diff: diff * 100, sure: Math.abs(diff) > 1.96 * error, score: (average + diff * r.matches / (r.matches + WEIGHT)) * 100 };
+    }).sort((a, b) => b.score - a.score || b.matches - a.matches);
     return { average: average * 100, list };
   }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
@@ -72,7 +75,7 @@
     const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
     const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
     fill($('page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, 'wins'), ' most?'),
-      h('p', { class: 'hint' }, `Real matches of the last ${DAYS} days. A build used by better players looks better too, so small differences mean little.`),
+      h('p', { class: 'hint' }, `Real matches of the last ${DAYS} days. A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
       h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
     try {
       const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
@@ -87,7 +90,7 @@
       fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
         h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
           h('div', { class: 'build-win' }, h('strong', {}, r.win.toFixed(1) + '%'), h('span', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, !r.sure ? r.matches < 1000 ? 'not sure yet' : 'about average' : Math.abs(r.win - average).toFixed(1) + (r.diff > 0 ? ' above' : ' below'))),
-          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, num(r.matches) + ' matches')),
+          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `${num(r.matches)} matches, score ${r.score.toFixed(1)}`)),
           r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))),
         missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {

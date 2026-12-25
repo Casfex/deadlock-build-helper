@@ -43,6 +43,11 @@ test('builds with few matches do not win the comparison', () => {
   const x = rank([{ hero_build_id: 1, wins: 5500, matches: 10000 }, { hero_build_id: 2, wins: 118, matches: 210 }, { hero_build_id: 3, wins: 9, matches: 9 }, { hero_build_id: 4, wins: 4500, matches: 10000 }]);
   assert.deepEqual(x.list.map((b) => b.id), [1, 2, 4]); assert.ok(x.list[0].sure); assert.deepEqual(rank([]).list, []);
 });
+test('the more matches, the more a win rate counts', () => {
+  const x = rank([{ hero_build_id: 1, wins: 160, matches: 250 }, { hero_build_id: 2, wins: 11200, matches: 20000 }, { hero_build_id: 3, wins: 9600, matches: 20000 }]).list;
+  assert.deepEqual(x.map((b) => b.id), [2, 1, 3]); assert.ok(x[1].win > x[0].win && x[1].score < x[0].score);
+  assert.ok(x[1].win - x[1].score > 5 && Math.abs(x[0].win - x[0].score) < 1);
+});
 test('skill steps follow the souls you have', () => {
   const levels = [[0, 'u'], [200, 'p'], [500, 'u'], [900, 'p'], [1400, 'p'], [2000, 'u'], [2600, 'u'], ...Array.from({ length: 40 }, (_, i) => [3000 + i * 100, 'p'])];
   const order = [1, 1, 2, 1, 3, 4, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4], p = S.plan(order, levels);

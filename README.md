@@ -30,7 +30,7 @@ It also:
   F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
 - Browser: open `index.html`, or run `node serve.mjs`. For a phone on the same wifi: `node serve.mjs --lan`.
 
-The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. "Skill order" uses the order of your
+The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 After a match, `node sim/review.mjs` reports how well the app followed it. In Claude Code: `/match-review`.
