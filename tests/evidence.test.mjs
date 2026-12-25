@@ -64,6 +64,16 @@ test('while laning a strong lane opponent is countered first, later on or outsid
   assert.equal(next(lane(), know({ [VEST]: 0.2, [CORE[1]]: 1 })).itemId, CORE[1]); // the build item does better, so that one first
 });
 test('while laning, what an item does against a strong lane opponent counts double', () => {
-  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.7 }, { 13: { [METAL]: 0.2 } });
+  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.7 }, { 13: { [METAL]: 0.1 } });
   assert.equal(next(s, k).itemId, VEST); s.enemies[0].lane = true; assert.equal(next(s, k).itemId, METAL);
+});
+test('the enemy team changes which counter comes first, more than how good an item is in general', () => {
+  const s = state([VEST, METAL], 2), own = { [VEST]: 1, [METAL]: 1.5 };
+  assert.equal(next(s, know(own)).itemId, METAL);
+  assert.equal(next(s, know(own, { 1: { [VEST]: 0.3 } })).itemId, VEST);
+});
+test('an item that is good whoever you play against is not called a counter', () => {
+  const p = next(state([VEST], 0), know({ [VEST]: 2 }));
+  assert.equal(p.strong, true); assert.match(p.reason, /whoever you play against/); assert.ok(p.reason.length <= 110);
+  assert.equal(next(state([VEST], 0), know({ [VEST]: 1 }, { 13: { [VEST]: 0.4 } })).strong, false);
 });
