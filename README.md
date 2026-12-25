@@ -100,6 +100,7 @@ It also:
 - shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off), what keeps
   killing you, or a good moment to fight. "Enemies look dead" is a guess from grey portraits.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
+- checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
 - gives everything you can afford a green glow, and says what to sell for a better item once your open slots are full.
 - lights up "Broker picks" for four minutes when a free Broker item is ready (minute 7, 14, 21 and 28), with one sound. It takes the
   match clock from the same `console.log` and cannot see whether you took the item: press "Got it" to turn the light off.

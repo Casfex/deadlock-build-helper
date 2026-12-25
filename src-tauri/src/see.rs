@@ -156,6 +156,17 @@ pub struct Reading {
     pub covered: Vec<u64>,
 }
 
+/// A look at the item bar only, right after your souls dropped.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Glance {
+    /// Tells one drop from the next.
+    pub drop: u32,
+    /// Souls just before the drop, and after it.
+    pub before: u32, pub purse: u32,
+    pub items: Vec<u64>, pub maybe: Vec<u64>,
+    pub shop: bool,
+}
+
 impl Reading {
     /// Someone in your team has a grey portrait: maybe you, so the damage report may be on screen.
     pub fn someone_down(&self) -> bool {
@@ -226,6 +237,15 @@ impl Eyes {
             r.enemy = if r_ > 150 && r_ > l * 4 { Some("right") } else if l > 150 && l > r_ * 4 { Some("left") } else { None };
             (r.left, r.right) = (left, right);
         }
+        self.look_at_bar(bar, &mut r);
+        r
+    }
+
+    /// Only your souls: cheap enough to do twice a second.
+    pub fn souls_left(&self, bar: &Img) -> Option<u32> { self.purse(&bar.resized(BAR.0 as usize, BAR.1 as usize)) }
+
+    /// Your souls, the items and the empty slots.
+    pub fn look_at_bar(&self, bar: &Img, r: &mut Reading) {
         let full_bar = bar.resized(BAR.0 as usize, BAR.1 as usize);
         r.purse = self.purse(&full_bar);
         let half = full_bar.resized(full_bar.w / 2, full_bar.h / 2);
@@ -233,7 +253,6 @@ impl Eyes {
         let (normal, open) = (self.item_bar(&half, 80.5), self.item_bar(&half, 54.0));
         r.shop = open.0 > normal.0;
         (_, r.items, r.maybe, r.free, r.locked) = if r.shop { open } else { normal };
-        r
     }
 
     fn player(&self, full: &Img, half: &Img, cx: f32) -> Player {
@@ -600,6 +619,14 @@ mod tests {
             }
             if r.enemy != Some("right") { wrong.push(format!("{set} side")); }
             if r.shop != (set == "b") { wrong.push(format!("{set} shop")); }
+            let t = std::time::Instant::now();
+            for _ in 0..20 { eyes.souls_left(&bar); }
+            let souls = t.elapsed() / 20;
+            let t = std::time::Instant::now();
+            let mut only = Reading::default();
+            eyes.look_at_bar(&bar, &mut only);
+            println!("   only souls {souls:?}, only the item bar {:?}", t.elapsed());
+            if (only.purse, &only.items, only.shop) != (r.purse, &r.items, r.shop) || eyes.souls_left(&bar) != r.purse { wrong.push(format!("{set} item bar alone reads something else")); }
             println!("   free {} purse {:?} maybe {}", r.free, r.purse, r.maybe.len());
             let want = [(Some(616), 7), (None, 5), (Some(1839), 5), (Some(2649), 2)][(set.as_bytes()[0] - b'a') as usize];
             if r.purse != want.0 { wrong.push(format!("{set} purse {:?}", r.purse)); }

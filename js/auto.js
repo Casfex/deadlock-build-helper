@@ -30,7 +30,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -147,9 +147,29 @@
     /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
     const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
 
+    /** Your souls just dropped: is the item you paid for in the bar already? Between two readings, so it only adds that one item and
+     *  leaves everything that counts readings alone. g = { drop, before, purse, items, maybe }. Returns null, or { state, says, id }. */
+    function glance(g, state) {
+      if (!g || !m.full || !m.bar || g.drop === m.drop || state.build.heroId !== m.build) return null;
+      // Still your own bar? While you are dead it can turn into the one of a teammate.
+      const gone = m.bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
+      const paid = g.before - g.purse;
+      const fits = g.items.filter((id) => {
+        if (!DATA.items[id] || state.owned.includes(id) || m.ignored.has(id) || m.bar.includes(id)) return false;
+        const parts = inside(id), price = DATA.items[id].cost - [...parts].filter((c) => state.owned.includes(c)).reduce((sum, c) => sum + DATA.items[c].cost, 0);
+        return paid >= price * 0.8 && paid <= price + 100 && gone.every((x) => parts.has(x));
+      });
+      if (fits.length !== 1) return null;
+      const id = fits[0];
+      m.drop = g.drop; m.auto.add(id);
+      m.bar = g.items.slice();
+      return { state: ENGINE.buy(state, id, DATA), says: ['Saw you buy ' + DATA.items[id].name], id };
+    }
+
     /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
     function step(r, state) {
       const says = [];
+      m.bar = null;
       if (!r) return { state, says, hero: null, foes: foes().length, purse: m.purse };
       // Other faces: a full new team counts after two looks, a few faces (menu, practice range) only when they stay.
       const faces = r.left.length ? isOtherTeam(r) : null;
@@ -228,6 +248,7 @@
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
         const deep = new Set(state.owned.flatMap((id) => [...inside(id)]));
         const there = r.items.filter((id) => DATA.items[id]);
+        m.bar = there;
         // Slots that are open now. The last ones unlock during the match.
         const room = r.items.length + (r.free || 0);
         m.roomCount = room === m.room ? m.roomCount + 1 : 1;
@@ -336,7 +357,7 @@
       return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
-    return { step, reset };
+    return { step, glance, reset };
   }
 
   /** Writes down each look at a match. `send(command, args)` does the saving; `advise(state)` says what the app suggests. */
@@ -465,6 +486,7 @@
     if (!on || app.busy()) return;
     const before = app.state(), out = tracker.step(e.payload, before);
     if (left && e.payload && !out.other) { left = false; out.says.unshift('New match'); }
+    if (out.says.some((t) => t.startsWith('Saw you buy'))) app.sawBuy = Date.now();
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
     app.setPurse(out.purse);
@@ -477,9 +499,11 @@
       : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : lobby ? 'In the lobby as ' + lobby + '. Another hero in the match? Then the build changes by itself' : 'Watching. No match on screen yet';
     show();
     if (logging) {
-      const saving = record(e.payload, out, { gameBuild: out.me ? inGame(out.me) : null });
+      if (quick.length) out.says.push(...quick.map((q) => q.text));
+      const saving = record(e.payload, out, { ...(quick.length ? { quick } : {}), gameBuild: out.me ? inGame(out.me) : null });
       if (saving) saving.catch((x) => { line += '. Match log could not be saved: ' + x; show(); });
     }
+    quick = [];
     me = out.me || null;
     if (out.hero) loadBuild(out.hero, e.payload.items, false, inGame(out.hero));
     else followGame(out);
@@ -487,6 +511,18 @@
     const b = out.state.build, mine = out.state.owned;
     if (picked && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
   }).then(tell);
+
+  // Your souls dropped between two readings: show the next item while you are still in the shop.
+  let quick = []; // purchases seen this way since the last reading, for the match log
+  tauri.event.listen('glance', (e) => {
+    if (!on || app.busy() || app.waiting()) return;
+    const out = tracker.glance(e.payload, app.state());
+    if (!out) return;
+    app.sawBuy = Date.now();
+    quick.push({ t: new Date().toTimeString().slice(0, 8), text: out.says[0] });
+    app.seen(out.says[0], out.state);
+    app.setPurse(e.payload.purse);
+  });
 
   // The hero you are in the lobby. Often not the one you get, so it only fills the screen until the match shows who you are.
   let shown = null, lobby = '', left = false, clock = null; // left = the old match is behind you, clock = when this one started

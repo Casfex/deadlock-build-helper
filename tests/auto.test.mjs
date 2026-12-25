@@ -291,3 +291,29 @@ test('the waiting screen ends when your hero is known, not in the menu and not w
   assert.equal(blind(out), false);
   assert.ok(Array.from({ length: 20 }, () => blind(out)).includes(true));
 });
+
+test('a purchase is seen between two readings when your souls drop', () => {
+  const cheap = Object.values(DATA.items).filter((i) => i.cost === 800), [a, b, c, d] = cheap.map((i) => i.name), id = (n) => item(n);
+  const go = (items = [a]) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look({ items }), 6); assert.deepEqual(s.owned, items.map(id)); return { t, s }; };
+  const g = (items, o = {}) => ({ drop: 1, before: 2000, purse: 1210, items: items.map(id), maybe: [], shop: true, ...o });
+  let { t, s } = go(); const x = t.glance(g([a, b]), s);
+  assert.deepEqual(x.state.owned, [id(a), id(b)]); assert.match(x.says[0], /^Saw you buy/);
+  assert.equal(t.glance(g([a, b, c]), x.state), null, 'one drop pays for one item');
+  const y = t.glance(g([a, b, c], { drop: 2, before: 1210, purse: 415 }), x.state); assert.deepEqual(y.state.owned, [a, b, c].map(id));
+  assert.deepEqual(run(t, y.state, look({ items: [a, b, c] }), 6).s.owned, [a, b, c].map(id), 'the next readings change nothing');
+  assert.equal(go().t.glance(g([a]), s), null, 'no new item');
+  assert.equal(go().t.glance(g([a, b], { purse: 1700 }), s), null, 'too little paid');
+  assert.equal(go().t.glance(g([a, b], { purse: 300 }), s), null, 'too much paid');
+  assert.equal(go().t.glance(g([a, b, c]), s), null, 'two could be it, so wait for the next reading');
+  ({ t, s } = go([a, d])); assert.equal(t.glance(g([b]), s), null, 'another bar: a teammate you watch while dead');
+  ({ t, s } = go()); assert.equal(makeTracker(DATA, ENGINE).glance(g([a, b]), s), null, 'not in a match');
+  t.step(null, s); assert.equal(t.glance(g([a, b]), s), null, 'the game is not in front');
+  ({ t, s } = go()); const grey = look({ items: [a] }); grey.left[5] = { hero: null, souls: 8, me: true };
+  s = run(t, s, grey, 1).s; assert.equal(t.glance(g([a, b]), s), null, 'your portrait is grey: dead');
+});
+test('an upgrade seen between two readings takes its part along', () => {
+  const up = Object.values(DATA.items).find((i) => i.cost === 3200 && i.components.length === 1 && DATA.items[i.components[0]].cost === 800 || i.cost === 1600 && i.components.length === 1), part = DATA.items[up.components[0]];
+  const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look({ items: [part.name] }), 6), pay = up.cost - part.cost;
+  const x = t.glance({ drop: 1, before: pay + 50, purse: 60, items: [up.id], maybe: [], shop: true }, s);
+  assert.deepEqual(x.state.owned, [up.id]);
+});

@@ -68,6 +68,28 @@ fn watch(app: tauri::AppHandle, on: bool, heroes: Vec<see::Named>, items: Vec<se
     }
 }
 
+/// Follows your souls between two full looks and tells when they dropped as much as an item costs.
+#[derive(Default)]
+struct Drops { last: Option<u32>, before: u32, count: u32, left: u8 }
+
+impl Drops {
+    const LEAST: u32 = 500; // the cheapest item costs 800, less what came in at the same time
+    const TRIES: u8 = 4; // the icon can come a moment later than the drop
+
+    /// Which drop this is, and your souls before and after it, as long as it is worth looking for the item.
+    fn next(&mut self, purse: Option<u32>) -> Option<(u32, u32, u32)> {
+        let purse = purse?;
+        if let Some(last) = self.last.filter(|l| purse + Self::LEAST <= *l) {
+            (self.before, self.left) = (last, Self::TRIES);
+            self.count += 1;
+        }
+        self.last = Some(purse);
+        if self.left == 0 { return None; }
+        self.left -= 1;
+        Some((self.count, self.before, purse))
+    }
+}
+
 #[cfg(windows)]
 fn see_now(eyes: &see::Eyes) -> Option<see::Reading> {
     let start = std::time::Instant::now();
@@ -91,6 +113,7 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
     let eyes = see::Eyes::open(&citadel, heroes, items)?;
     let steam = game_fonts::steam_path();
     let mut log = lobby::Log::new(citadel.join("console.log"));
+    let mut drops = Drops::default();
     while WATCH.load(Ordering::SeqCst) {
         if let Some(list) = steam.as_deref().and_then(builds::last_used) {
             let _ = app.emit("last-builds", list);
@@ -99,7 +122,17 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
         // Only with the game in front: after a crash the log still ends in the lobby.
         if let (true, Some(place)) = (reading.is_some(), log.look()) { let _ = app.emit("lobby", place); }
         let _ = app.emit("reading", reading); // null while Deadlock is not in front
-        std::thread::sleep(Duration::from_millis(4000));
+        // Until the next full look: only your souls, twice a second. When they drop you probably bought something, so look at the items at once.
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(500));
+            if !WATCH.load(Ordering::SeqCst) { break; }
+            let Some(bar) = screen::grab_bar() else { continue };
+            if let Some((drop, before, purse)) = drops.next(eyes.souls_left(&bar)) {
+                let mut r = see::Reading::default();
+                eyes.look_at_bar(&bar, &mut r);
+                let _ = app.emit("glance", see::Glance { drop, before, purse, items: r.items, maybe: r.maybe, shop: r.shop });
+            }
+        }
     }
     Ok(())
 }
@@ -168,4 +201,22 @@ fn look_once() {
         Err(e) => e,
     };
     let _ = std::fs::write("look.json", out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drops;
+
+    #[test]
+    fn a_drop_in_souls_asks_for_a_few_looks() {
+        let mut d = Drops::default();
+        assert_eq!([Some(3000), Some(3100), None, Some(3150)].map(|p| d.next(p)), [None; 4]);
+        assert_eq!(d.next(Some(1550)), Some((1, 3150, 1550)));
+        assert_eq!(d.next(Some(1560)), Some((1, 3150, 1560)));
+        // A second purchase right after the first is a new drop. The number may be hidden for a moment.
+        assert_eq!(d.next(None), None);
+        assert_eq!(d.next(Some(760)), Some((2, 1560, 760)));
+        assert_eq!([Some(760), Some(770), Some(780), Some(790)].map(|p| d.next(p).is_some()), [true, true, true, false]);
+        assert_eq!(d.next(Some(500)), None);
+    }
 }

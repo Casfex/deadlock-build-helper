@@ -23,6 +23,15 @@ pub fn grab() -> Option<(Img, Img)> {
     Some((copy(x + (w - tw) / 2, y, tw, th)?, copy(x, y + h - bh, bw, bh)?))
 }
 
+/// Only the bottom left corner, with your souls and items.
+pub fn grab_bar() -> Option<Img> {
+    let (x, y, _, h) = game_area()?;
+    let k = h as f32 / 1440.0;
+    let (bw, bh) = ((BAR.0 * k).round() as i32, (BAR.1 * k).round() as i32);
+    if h < 600 { return None; }
+    copy(x, y + h - bh, bw, bh)
+}
+
 /// The damage report at the right edge.
 pub fn grab_report() -> Option<Img> {
     let (x, y, w, h) = game_area()?;

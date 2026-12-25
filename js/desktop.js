@@ -42,7 +42,9 @@
 
   // F8 presses Bought and F9 presses Sold it on the Buy next card, also while the game has focus. Not while a dialog is open.
   // On another page you cannot see which item that is, so the first press only brings the card back.
+  // The app may have seen the purchase before you pressed F8: then the card already shows the next item, which you did not buy.
   const press = (event, button) => tauri.event.listen(event, () => {
+    if (event === 'bought' && Date.now() - (window.DBH_APP.sawBuy || 0) < 3000) return;
     const tabs = window.DBH_TABS;
     if (tabs && tabs.page() !== 'match') { if (!document.querySelector('dialog[open]')) tabs.open('match'); return; }
     if (!document.querySelector('dialog[open]')) document.querySelector('#next [data-k="' + button + '"]')?.click();
