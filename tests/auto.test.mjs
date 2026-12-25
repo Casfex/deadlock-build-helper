@@ -293,7 +293,7 @@ test('the waiting screen ends when your hero is known, not in the menu and not w
 });
 
 test('a purchase is seen between two readings when your souls drop', () => {
-  const cheap = Object.values(DATA.items).filter((i) => i.cost === 800), [a, b, c, d] = cheap.map((i) => i.name), id = (n) => item(n);
+  const mine = new Set(start().build.sections.flatMap((x) => x.items)), all = Object.values(DATA.items).filter((i) => i.cost === 800), cheap = all.filter((i) => mine.has(i.id)).slice(0, 3).concat(all.filter((i) => !mine.has(i.id)).slice(-1)), [a, b, c, d] = cheap.map((i) => i.name), id = (n) => item(n);
   const go = (items = [a]) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look({ items }), 6); assert.deepEqual(s.owned, items.map(id)); return { t, s }; };
   const g = (items, o = {}) => ({ drop: 1, before: 2000, purse: 1210, items: items.map(id), maybe: [], shop: true, ...o });
   let { t, s } = go(); const x = t.glance(g([a, b]), s);
@@ -302,6 +302,8 @@ test('a purchase is seen between two readings when your souls drop', () => {
   const y = t.glance(g([a, b, c], { drop: 2, before: 1210, purse: 415 }), x.state); assert.deepEqual(y.state.owned, [a, b, c].map(id));
   assert.deepEqual(run(t, y.state, look({ items: [a, b, c] }), 6).s.owned, [a, b, c].map(id), 'the next readings change nothing');
   assert.equal(go().t.glance(g([a]), s), null, 'no new item');
+  const odd = all.find((i) => !mine.has(i.id) && !i.components.length).name; ({ t, s } = go());
+  assert.equal(t.glance(g([a, odd]), s), null, 'not in your build: look twice'); assert.deepEqual(t.glance(g([a, odd]), s).state.owned, [id(a), id(odd)]);
   assert.equal(go().t.glance(g([a, b], { purse: 1700 }), s), null, 'too little paid');
   assert.equal(go().t.glance(g([a, b], { purse: 300 }), s), null, 'too much paid');
   assert.equal(go().t.glance(g([a, b, c]), s), null, 'two could be it, so wait for the next reading');
@@ -316,4 +318,26 @@ test('an upgrade seen between two readings takes its part along', () => {
   const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look({ items: [part.name] }), 6), pay = up.cost - part.cost;
   const x = t.glance({ drop: 1, before: pay + 50, purse: 60, items: [up.id], maybe: [], shop: true }, s);
   assert.deepEqual(x.state.owned, [up.id]);
+});
+test('with your souls hidden a planned item counts when it is there twice', () => {
+  const s0 = start(), planned = [...new Set(s0.build.sections.flatMap((x) => x.items))], cheap = Object.values(DATA.items).filter((i) => i.cost === 800 && !i.components.length);
+  const yes = cheap.find((i) => planned.includes(i.id)), inPlan = new Set(planned.flatMap((i) => [i, ...DATA.items[i].components])), no = cheap.find((i) => !inPlan.has(i.id)), a = cheap.find((i) => i !== yes && i !== no);
+  const go = (purse = 2000) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, s0, { ...look({ items: [a.name] }), purse }, 6); return { t, s }; };
+  const g = (ids, o = {}) => ({ drop: 0, before: 0, purse: null, items: ids, maybe: [], shop: true, ...o });
+  let { t, s } = go(); assert.equal(t.glance(g([a.id, yes.id]), s), null, 'once is not enough');
+  const x = t.glance(g([a.id, yes.id]), s); assert.deepEqual(x.state.owned, [a.id, yes.id]); assert.equal(x.purse, 1200);
+  const twice = (t, s, y) => t.glance(y, s) || t.glance(y, s);
+  ({ t, s } = go()); assert.equal(twice(t, s, g([a.id, no.id])), null, 'not in your build: wait for the next reading');
+  ({ t, s } = go(300)); assert.equal(twice(t, s, g([a.id, yes.id])), null, 'you cannot pay for it');
+  ({ t, s } = go()); assert.equal(twice(t, s, g([a.id, yes.id], { shop: false })), null, 'the shop is closed');
+  ({ t, s } = go()); assert.equal(twice(t, s, g([yes.id])), null, 'another item is gone');
+});
+test('selling one item for another between two readings changes both', () => {
+  const plain = (cost) => Object.values(DATA.items).filter((i) => i.cost === cost && !i.components.length), old = plain(1600)[0], keep = plain(1600)[1], big = DATA.items[start().build.sections.flatMap((x) => x.items).find((i) => DATA.items[i].cost === 3200)];
+  const go = () => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), { ...look({ items: [old.name, keep.name] }), purse: 4000 }, 6); return { t, s }; };
+  const g = (purse) => ({ drop: 1, before: 4000, purse, items: [keep.id, big.id], maybe: [], shop: true });
+  let { t, s } = go(); const x = t.glance(g(1620), s);
+  assert.deepEqual(x.state.owned, [keep.id, big.id]); assert.deepEqual(x.state.sold, [old.id]); assert.equal(x.says.length, 2);
+  ({ t, s } = go()); const y = t.glance(g(810), s);
+  assert.deepEqual(y.state.owned, [old.id, keep.id, big.id], 'the full price was paid, so the other icon is only hard to read');
 });

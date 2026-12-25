@@ -127,11 +127,15 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
             std::thread::sleep(Duration::from_millis(500));
             if !WATCH.load(Ordering::SeqCst) { break; }
             let Some(bar) = screen::grab_bar() else { continue };
-            if let Some((drop, before, purse)) = drops.next(eyes.souls_left(&bar)) {
-                let mut r = see::Reading::default();
-                eyes.look_at_bar(&bar, &mut r);
-                let _ = app.emit("glance", see::Glance { drop, before, purse, items: r.items, maybe: r.maybe, shop: r.shop });
-            }
+            let purse = eyes.souls_left(&bar);
+            let dropped = drops.next(purse);
+            // The open shop often hides your souls. Then only the items can tell that you bought something.
+            if dropped.is_none() && purse.is_some() { continue; }
+            let mut r = see::Reading::default();
+            eyes.look_at_bar(&bar, &mut r);
+            if dropped.is_none() && !r.shop { continue; }
+            let (drop, before, _) = dropped.unwrap_or_default();
+            let _ = app.emit("glance", see::Glance { drop, before, purse, items: r.items, maybe: r.maybe, shop: r.shop });
         }
     }
     Ok(())

@@ -147,24 +147,39 @@
     /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
     const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
 
-    /** Your souls just dropped: is the item you paid for in the bar already? Between two readings, so it only adds that one item and
-     *  leaves everything that counts readings alone. g = { drop, before, purse, items, maybe }. Returns null, or { state, says, id }. */
+    /** Between two readings: is there an item in the bar that you just paid for? It only adds that one item (and takes off one you sold
+     *  for it) and leaves everything that counts readings alone. g = { drop, before, purse, items, maybe, shop }; purse is null while the
+     *  shop hides your souls. Returns null, or { state, says, id, purse }. */
     function glance(g, state) {
-      if (!g || !m.full || !m.bar || g.drop === m.drop || state.build.heroId !== m.build) return null;
-      // Still your own bar? While you are dead it can turn into the one of a teammate.
+      if (!g || !m.full || !m.bar || state.build.heroId !== m.build) return null;
+      const hidden = g.purse == null;
+      if (hidden ? !g.shop : g.drop === m.drop) return null;
+      const parts = (id) => [...inside(id)].filter((c) => state.owned.includes(c));
+      const price = (id) => DATA.items[id].cost - parts(id).reduce((sum, c) => sum + DATA.items[c].cost, 0);
       const gone = m.bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
-      const paid = g.before - g.purse;
-      const fits = g.items.filter((id) => {
-        if (!DATA.items[id] || state.owned.includes(id) || m.ignored.has(id) || m.bar.includes(id)) return false;
-        const parts = inside(id), price = DATA.items[id].cost - [...parts].filter((c) => state.owned.includes(c)).reduce((sum, c) => sum + DATA.items[c].cost, 0);
-        return paid >= price * 0.8 && paid <= price + 100 && gone.every((x) => parts.has(x));
+      const fresh = g.items.filter((id) => DATA.items[id] && !state.owned.includes(id) && !m.ignored.has(id) && !m.bar.includes(id));
+      const buys = fresh.flatMap((id) => {
+        // Still your own bar? While you are dead it can turn into the one of a teammate. One icon can be hard to read for a moment.
+        const other = gone.filter((x) => !inside(id).has(x));
+        if (hidden) return !other.length && m.purse !== null && m.purse >= price(id) * 0.95 && planned(state).has(id) ? [{ id, sold: null }] : [];
+        if (other.length > 1) return [];
+        const paid = g.before - g.purse, sold = other.length && state.owned.includes(other[0]) ? other[0] : null;
+        const less = sold ? price(id) - DATA.items[sold].cost / 2 : 0; // half the price of what you sold came back
+        if (sold && Math.abs(paid - less) <= 120 && Math.abs(paid - less) < Math.abs(paid - price(id))) return [{ id, sold }];
+        return paid >= price(id) * 0.8 && paid <= price(id) + 100 ? [{ id, sold: null }] : [];
       });
-      if (fits.length !== 1) return null;
-      const id = fits[0];
-      m.drop = g.drop; m.auto.add(id);
+      // Without your souls as proof, or when it is not in your build, the item has to be there twice in a row.
+      const only = buys.length === 1 ? buys[0] : null, twice = !!only && m.hint === only.id;
+      m.hint = only && only.id;
+      if (!only || ((hidden || !planned(state).has(only.id)) && !twice)) return null;
+      const { id, sold } = only, says = ['Saw you buy ' + DATA.items[id].name];
+      if (hidden) m.purse = Math.max(0, m.purse - price(id)); else { m.purse = g.purse; m.drop = g.drop; }
+      m.auto.add(id); m.hint = null;
       m.bar = g.items.slice();
-      return { state: ENGINE.buy(state, id, DATA), says: ['Saw you buy ' + DATA.items[id].name], id };
+      if (sold) { state = ENGINE.sell(state, sold); m.auto.delete(sold); m.missing.delete(sold); says.push('Saw you sell ' + DATA.items[sold].name); }
+      return { state: ENGINE.buy(state, id, DATA), says, id, purse: m.purse };
     }
+    const planned = (state) => new Set(state.build.sections.flatMap((s) => s.items).flatMap((id) => [id, ...inside(id)]));
 
     /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
     function step(r, state) {
@@ -432,8 +447,8 @@
   let logging = true;
   try { logging = localStorage.getItem('dbh-log') !== 'no'; } catch { /* storage blocked */ }
   const record = makeLog((name, args) => tauri.core.invoke(name, args), (s) => {
-    const n = g.DBH_ENGINE.recommend(s, DATA, g.DBH_KNOWLEDGE).next;
-    return n && { item: n.itemId, kind: n.kind, sell: n.sell };
+    const { next: n, slots } = g.DBH_ENGINE.recommend(s, DATA, g.DBH_KNOWLEDGE);
+    return n && { item: n.itemId, kind: n.kind, sell: slots.sell || undefined };
   });
   logButton.addEventListener('click', () => {
     logging = !logging;
@@ -519,9 +534,10 @@
     const out = tracker.glance(e.payload, app.state());
     if (!out) return;
     app.sawBuy = Date.now();
-    quick.push({ t: new Date().toTimeString().slice(0, 8), text: out.says[0] });
-    app.seen(out.says[0], out.state);
-    app.setPurse(e.payload.purse);
+    const text = out.says.join('. ');
+    quick.push({ t: new Date().toTimeString().slice(0, 8), text });
+    app.seen(text, out.state);
+    app.setPurse(out.purse);
   });
 
   // The hero you are in the lobby. Often not the one you get, so it only fills the screen until the match shows who you are.

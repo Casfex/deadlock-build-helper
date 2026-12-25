@@ -161,8 +161,8 @@ pub struct Reading {
 pub struct Glance {
     /// Tells one drop from the next.
     pub drop: u32,
-    /// Souls just before the drop, and after it.
-    pub before: u32, pub purse: u32,
+    /// Souls just before the drop, and now. None while the shop hides them.
+    pub before: u32, pub purse: Option<u32>,
     pub items: Vec<u64>, pub maybe: Vec<u64>,
     pub shop: bool,
 }
