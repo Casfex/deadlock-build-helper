@@ -17,7 +17,9 @@ It also:
 - shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off), what keeps
   killing you, or a good moment to fight. "Enemies look dead" is a guess from grey portraits.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
-- gives everything you can afford a green glow, and suggests what to sell for a better item once your slots are full.
+- gives everything you can afford a green glow, and says what to sell for a better item once your open slots are full.
+- says on which ability an item goes (Surge of Power, Mystic Reverb and others): what your build says, otherwise what popular builds do
+  (`data/imbue.js`, made by `node sim/make-imbue.mjs`).
 
 - App: `app/Deadlock Build Helper.exe`. Play in borderless windowed mode to keep it on top.
   F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
@@ -25,6 +27,8 @@ It also:
 
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
+
+After a match, `node sim/review.mjs` reports how well the app followed it. In Claude Code: `/match-review`.
 
 ## After a game patch
 1. `node tools/build-data.mjs` gets the new items and prices.

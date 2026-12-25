@@ -8,6 +8,20 @@
   const STRONG = [1.15, 0.5], VERY = [1.35, 1.5]; // times the average souls, and thousands above it
   const SLACK = 0.04; // keeps a hero from flipping between two levels
 
+  const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened
+
+  /** How many of the 12 slots are open. The padlock is faint and often passes for an empty slot, so one look without it says
+   *  little: a slot stays closed until its padlock is away longer than chance allows. counts = padlocks seen per look. */
+  function openSlots(counts) {
+    for (let closed = 3; closed > 0; closed--) {
+      const hits = counts.map((n, i) => (n >= closed ? i : -1)).filter((i) => i >= 0);
+      if (hits.length < 2) continue;
+      const last = hits[hits.length - 1], seen = Math.min(0.9, hits.length / (last - hits[0] + 1));
+      if ((1 - seen) ** (counts.length - 1 - last) > MISS) return 12 - closed;
+    }
+    return 12;
+  }
+
   const median = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
 
   function makeTracker(DATA, ENGINE) {
@@ -16,7 +30,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), freeWith: new Map(), most: 0, deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -208,17 +222,23 @@
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
         const deep = new Set(state.owned.flatMap((id) => [...inside(id)]));
+        const there = r.items.filter((id) => DATA.items[id]);
         // Slots that are open now. The last ones unlock during the match.
         const room = r.items.length + (r.free || 0);
         m.roomCount = room === m.room ? m.roomCount + 1 : 1;
         m.room = room;
-        if (r.free != null && !r.maybe.length && room >= 9 && room <= 12 && m.roomCount >= SURE && state.slots !== room) state = { ...state, slots: room };
+        // Older logs have no count of padlocks; there only a look without doubtful items tells.
+        const closed = r.locked != null ? r.locked : r.free != null && !r.maybe.length && room >= 9 && room <= 12 ? 12 - room : null;
+        if (closed !== null && (r.items.length || r.free)) { m.closed.push(Math.min(3, closed)); if (m.closed.length > LOOKS) m.closed.shift(); }
+        // Slots never close again, so as many as you filled in two looks are open for sure.
+        m.held = m.held.concat(Math.min(12, there.length)).sort((a, b) => b - a).slice(0, 2);
+        const slots = Math.max(openSlots(m.closed), m.held[1]);
+        if (m.closed.length >= SURE && state.slots !== slots) state = { ...state, slots };
         for (const id of [...m.auto]) {
           if (state.owned.includes(id)) continue;
           m.auto.delete(id);
           if (!deep.has(id)) m.ignored.add(id); // you took it off the list, so do not put it back
         }
-        const there = r.items.filter((id) => DATA.items[id]);
         // Every slot that ever opened is accounted for: a known item or empty. Then nothing can hide behind a dark icon.
         if (r.free != null && !r.maybe.length && room <= 12 && m.roomCount >= SURE) m.most = Math.max(m.most, room);
         const allSeen = r.free != null && !r.maybe.length && m.most >= 9 && room >= m.most;
@@ -334,7 +354,7 @@
       last = now;
       const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
       const line = {
-        t: time(now).join(':'), ms: r.ms, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, shop: r.shop, purse: r.purse, damage: r.damage,
+        t: time(now).join(':'), ms: r.ms, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
         me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...extra
       };
       deadFor = out.dead ? deadFor + 1 : 0;
@@ -349,7 +369,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog };
+  if (typeof module !== 'undefined') module.exports = { makeTracker, makeLog, openSlots };
   const tauri = g.__TAURI__, app = g.DBH_APP, DATA = g.DBH_DATA;
   if (typeof document === 'undefined' || !tauri || !app) return;
 

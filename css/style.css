@@ -227,6 +227,12 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .alt .btn { min-height: 40px; margin: 0 5px 5px; font-size: 15px; border-radius: 8px; }
 .alt.afford .btn .ico { color: var(--lime); }
 .alt-why { margin-top: 6px; padding: 9px 12px; font-size: 15px; line-height: 1.35; background: var(--tile-2); border-radius: 9px; }
+.target { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 16px; line-height: 1.25; }
+.target .pic { flex: none; width: 34px; height: 34px; }
+.card.counter .target .pic { background: var(--coal); border-radius: 8px; }
+.target strong { font-weight: 700; }
+.target small { display: block; font-size: 13px; opacity: .75; }
+.alt-target { grid-column: 1 / -1; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
 .when { margin-top: 8px; font-size: 15px; line-height: 1.35; }
 .when strong { font-weight: 700; }
 

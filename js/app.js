@@ -22,6 +22,7 @@
       })).filter((s) => s.items.length);
       if (!sections.length) return null;
       if (b.skills !== undefined && !(Array.isArray(b.skills) && b.skills.length <= 16 && b.skills.every(Number.isInteger))) b = { ...b, skills: [] };
+      if (b.imbue !== undefined && !(isObj(b.imbue) && Object.values(b.imbue).every(Number.isInteger))) b = { ...b, imbue: {} };
       return { ...b, name: String(b.name || 'Unnamed build'), heroId: Number(b.heroId), source: b.source === 'online' ? 'online' : 'builtin', sections };
     }
 
@@ -198,8 +199,15 @@
   /** When to use an active item, or '' for items that work by themselves. */
   const whenOf = (it) => (it.active && g.DBH_PLAY && g.DBH_PLAY.WHEN[it.id]) || '';
   const whenLine = (it) => whenOf(it) && h('p', { class: 'when' }, h('strong', {}, 'When to use it: '), whenOf(it));
+  /** For an item that goes on one of your abilities: which one, and who says so. Null for all other items. */
+  function targetOf(it) {
+    const S = g.DBH_SKILL_DATA, t = S && g.DBH_IMBUE && g.DBH_IMBUE.choose(state.build, it.id), known = t && S.names[t.ability];
+    if (!known) return null;
+    return { name: known[0], image: known[1], why: t.from === 'build' ? 'Your build says so' : t.share ? t.share + '% of popular builds with this item do that' : 'Best guess: few builds have this item on your hero' };
+  }
+  const targetLine = (it) => { const t = targetOf(it); return t && h('p', { class: 'target' }, picture(t.image, t.name, 'ability'), h('span', {}, 'Put it on ', h('strong', {}, t.name), h('small', {}, t.why))); };
   /** The text you see when the mouse rests on an item. */
-  const hover = (it) => [it.desc, whenOf(it) && 'When to use it: ' + whenOf(it)].filter(Boolean).join('\n\n') || null;
+  const hover = (it) => [it.desc, targetOf(it) && 'Put it on ' + targetOf(it).name + '.', whenOf(it) && 'When to use it: ' + whenOf(it)].filter(Boolean).join('\n\n') || null;
   const hero = (id) => DATA.heroes[id] || { id, name: 'Unknown hero', image: '' };
   const byName = (a, b) => a.name.localeCompare(b.name);
 
@@ -326,7 +334,7 @@
     renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
     const say = (prefix || lastText ? (prefix || lastText) + '. ' : '') +
-      (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + p.reason
+      (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + (targetOf(item(p.itemId)) ? 'Put it on ' + targetOf(item(p.itemId)).name + '. ' : '') + p.reason
         : (($('next').querySelector('h2') || {}).textContent || '') + '.');
     if (say !== announced) { announced = say; $('live').textContent = say; }
   }
@@ -391,6 +399,8 @@
   const threatLabel = (k) => (k && KNOW.threats[k] ? KNOW.threats[k].label : '');
 
   let shownPick = null;
+  const allFull = (max) => 'All ' + max + (max < 12 ? ' open' : '') + ' slots are full.';
+
   function renderNext() {
     const box = $('next');
     if (!result) {
@@ -404,7 +414,7 @@
       const [title, text] = left && !full && sl.active
         ? ['You have ' + sl.active + ' active items', 'That is the most the game allows. To make room, tap an active item you own in the build below and choose "Sold it".']
         : left && full
-        ? ['All ' + sl.max + ' item slots are full', 'Nothing left in this build looks worth a swap right now. To make room anyway, tap an owned item in the build below and choose "Sold it".']
+        ? [allFull(sl.max).slice(0, -1), 'Nothing left in this build looks worth a swap right now. To make room anyway, tap an owned item in the build below and choose "Sold it".']
         : left ? ['Nothing you need right now', (left === 1 ? '1 item is' : left + ' items are') + ' left in this build, for when an enemy becomes a problem. Mark who is strong or what hurts you.']
           : skipped ? ['Nothing left except what you skipped', 'Bring the skipped items back, or tap any item in the build below.']
             : ['Build finished', 'You have had everything in this build. Tap any item below if you buy more.'];
@@ -437,9 +447,10 @@
         h('button', { type: 'button', class: 'btn big buy', 'data-k': 'buy', on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'),
         h('button', { type: 'button', class: 'btn big skip', 'data-k': 'skip', on: { click: pickTap(() => skip(it.id)) } }, 'Skip')),
       sellId && h('div', { class: 'sellfirst' },
-        h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), sl.active ? 'You can have only ' + sl.active + ' active items.' : 'All ' + sl.max + ' slots are full.'),
+        h('p', {}, h('strong', {}, 'Sell ' + item(sellId).name + ' first'), sl.active ? 'You can have only ' + sl.active + ' active items.' : allFull(sl.max)),
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
-      !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, 'All ' + sl.max + ' slots are full. Sell something before you buy this.'),
+      !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, allFull(sl.max) + ' Sell something before you buy this.'),
+      targetLine(it),
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
         : h('p', { class: 'why reason' }, p.reason),
@@ -462,7 +473,7 @@
     if (!alts.length) { fill($('alts')); return; }
     const why = alts.find((p) => p.itemId === altOpen);
     const sellOf = (p) => (p.sell ? 'Sell ' + item(p.sell).name + ' first' : p.room ? 'Sell something first' : '');
-    const sellWhy = (p) => (p.room === 'active' ? 'You can have only ' + p.limit + ' active items.' : 'All ' + p.limit + ' slots are full.');
+    const sellWhy = (p) => (p.room === 'active' ? 'You can have only ' + p.limit + ' active items.' : allFull(p.limit));
     fill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
       h('ul', { class: 'alts' }, alts.map((p) => {
         const it = item(p.itemId), on = p === why;
@@ -470,10 +481,10 @@
           h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: hover(it), on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
             itemPic(it),
             h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
-            h('strong', {}, it.name), p.room && h('span', { class: 'alt-sell' }, sellOf(p))),
+            h('strong', {}, it.name), targetOf(it) && h('span', { class: 'alt-target' }, 'On ' + targetOf(it).name), p.room && h('span', { class: 'alt-sell' }, sellOf(p))),
           h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
       })),
-      h('div', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason, whenLine(item(why.itemId)),
+      h('div', { class: 'alt-why', id: 'alt-why', hidden: !why }, why && [h('strong', {}, item(why.itemId).name + ': '), why.reason, targetLine(item(why.itemId)), whenLine(item(why.itemId)),
         why.room && h('div', { class: 'sellfirst' }, h('p', {}, h('strong', {}, sellOf(why)), sellWhy(why)),
           why.sell && h('button', { type: 'button', class: 'btn', 'data-k': 'alt-sold', on: { click: pickTap(() => sell(why.sell)) } }, 'Sold it'))]));
   }
@@ -554,18 +565,18 @@
   }
 
   let skillsFor = '';
-  /** Builds saved by an older version have no skill order yet: get it once. */
+  /** Builds saved by an older version have no skill order or abilities for items yet: get them once. */
   const asked = new Set();
   async function addSkills() {
     const b = state.build;
-    if (b.source !== 'online' || b.skills !== undefined || !b.id || asked.has(b.id)) return;
+    if (b.source !== 'online' || (b.skills !== undefined && b.imbue !== undefined) || !b.id || asked.has(b.id)) return;
     asked.add(b.id);
     try {
       const res = await fetch(API + '?' + new URLSearchParams({ build_id: b.id, only_latest: 'true' }), { signal: AbortSignal.timeout(15000) });
       const found = res.ok && (await res.json()).map(readOnline).find((x) => x && x.build.id === b.id);
       if (!found || state.build.id !== b.id) return;
-      state = { ...state, build: { ...state.build, skills: found.build.skills || [] } };
-      skillsFor = ''; save(); renderSkills();
+      state = { ...state, build: { ...state.build, skills: found.build.skills || [], imbue: found.build.imbue || {} } };
+      skillsFor = ''; save(); render();
     } catch (e) { /* offline: the order from matches stays */ }
   }
   function renderSkills() {
@@ -688,7 +699,7 @@
     const opt = (label, small, fn, cls) => h('button', { type: 'button', class: 'btn option ' + (cls || ''), on: { click: go(fn) } }, h('strong', {}, label), small && h('span', {}, small));
     d.replaceChildren(
       h('div', { class: 'dlg-item-top' }, itemPic(it), h('div', {}, h('h2', { id: 'dlg-item-h' }, it.name), slotTag(it))),
-      it.desc ? h('p', { class: 'desc' }, it.desc) : '', whenLine(it) || '',
+      it.desc ? h('p', { class: 'desc' }, it.desc) : '', targetLine(it) || '', whenLine(it) || '',
       ...(owned
         ? [opt('Sold it', 'You sold this item in the shop', () => sell(id)),
           opt('Never bought it', 'Marked by mistake, take it off the list', () => act('Took ' + it.name + ' off the list', ENGINE.undoBuy(state, id)))]
@@ -928,7 +939,7 @@
 
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     setLead(n) { lead = n; renderPlay(); },
-    next() { const p = result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null } : null; },
+    next() { const p = result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, readOnline, icon }
   };

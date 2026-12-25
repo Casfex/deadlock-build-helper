@@ -127,6 +127,8 @@ pub struct Reading {
     pub shop: bool,
     /// Empty slots that are not locked.
     pub free: usize,
+    /// Slots with a padlock: they open later in the match. The padlock is faint, so it can be missed.
+    pub locked: usize,
     /// Souls you can spend.
     pub purse: Option<u32>,
     /// What hit you, from the report the game shows while you are dead.
@@ -213,7 +215,7 @@ impl Eyes {
         // The bar sits a little higher while the shop is open.
         let (normal, open) = (self.item_bar(&half, 80.5), self.item_bar(&half, 54.0));
         r.shop = open.0 > normal.0;
-        (_, r.items, r.maybe, r.free) = if r.shop { open } else { normal };
+        (_, r.items, r.maybe, r.free, r.locked) = if r.shop { open } else { normal };
         r
     }
 
@@ -243,23 +245,26 @@ impl Eyes {
         (top.1 >= 0.7).then_some(top.0)
     }
 
-    fn item_bar(&self, half: &Img, y: f32) -> (f32, Vec<u64>, Vec<u64>, usize) {
-        let (mut sum, mut sure, mut maybe, mut free) = (0.0, Vec::new(), Vec::new(), 0);
+    fn item_bar(&self, half: &Img, y: f32) -> (f32, Vec<u64>, Vec<u64>, usize, usize) {
+        let (mut sum, mut sure, mut maybe, mut free, mut closed) = (0.0, Vec::new(), Vec::new(), 0, 0);
         for slot in 0..12 {
             let (x, y) = (17.0 + 41.0 * (slot % 6) as f32, y + 41.0 * (slot / 6) as f32);
             let contrast = contrast(half, x as usize + 3, y as usize + 3, ITEM - 6);
             let locked = is_locked(half, x as usize, y as usize);
             if !locked && contrast < 12.0 { free += 1; continue; } // an empty slot only shows a faint piece of the world behind it
+            // A padlock is faint (contrast 6 to 16 in real pictures) and every item is not (32 or more), Metal Skin with its own padlock included.
+            // Only these three slots start closed.
+            if locked && contrast < 24.0 && matches!(slot, 5 | 10 | 11) { closed += 1; continue; }
             let scores = compare(&self.items, half, x, y, usize::MAX);
             let (id, best, next) = winner(scores.iter().copied());
-            if locked && best < 0.5 { continue; } // Metal Skin looks like a padlock, so only skip it when no item fits
+            if locked && best < 0.5 { continue; }
             #[cfg(test)]
             if best > 0.3 { println!("      slot {slot}: {} {best:.2} next {next:.2} contrast {contrast:.0}", tests::label(id)); }
             if best >= 0.66 && best - next >= 0.1 { sum += best; if !sure.contains(&id) { sure.push(id); } }
             else { maybe.extend(scores.iter().filter(|s| s.1 > 0.35).map(|s| s.0)); }
         }
         maybe.sort(); maybe.dedup();
-        (sum, sure, maybe, free)
+        (sum, sure, maybe, free, closed)
     }
 
     /// The big light green number above the item bar.
@@ -480,7 +485,8 @@ mod tests {
                 let (x0, y0) = (17 + 41 * slot, 81);
                 for (x, y, p) in &t.points { let w = bar.w; bar.px[(y0 + y) * w + x0 + x] = *p; }
             }
-            let (_, seen, _, _) = eyes.item_bar(&bar, 80.5);
+            let (_, seen, _, _, closed) = eyes.item_bar(&bar, 80.5);
+            if closed > 0 { wrong.push("an item taken for a padlock".into()); }
             for t in all { if !seen.contains(&t.id) { wrong.push(label(t.id)); } }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
@@ -541,6 +547,7 @@ mod tests {
             let want = [(Some(616), 7), (None, 5), (Some(1839), 5), (Some(2649), 2)][(set.as_bytes()[0] - b'a') as usize];
             if r.purse != want.0 { wrong.push(format!("{set} purse {:?}", r.purse)); }
             if r.free != want.1 { wrong.push(format!("{set} free {}", r.free)); }
+            if r.locked != 3 { wrong.push(format!("{set} locked {}", r.locked)); }
             let got: Vec<String> = r.items.iter().map(|i| label(*i)).collect();
             for i in &got { if !items.contains(&i.as_str()) { wrong.push(format!("{set} wrongly sees {i}")); } }
             for i in items { if !got.contains(&i.to_string()) { wrong.push(format!("{set} misses {i}")); } }

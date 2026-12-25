@@ -23,6 +23,7 @@
   const activeLimit = (knowledge) => (Number.isInteger(knowledge && knowledge.maxActive) && knowledge.maxActive >= 1 ? knowledge.maxActive : MAX_ACTIVE);
   const MAX_COUNTERS_IN_A_ROW = 2;
   const LATE_COST = 3200; // cheapest item worth buying as a late upgrade
+  const MISSED = 1; // points of win chance from which a part of a later item may be sold too: real players do better without it
   const MIN_GAIN = 1600; // how much more expensive a swap has to be
   const MAX_REASON = 110;
   const THREATS = ['gun', 'spirit', 'healing', 'cc', 'burst', 'mobile', 'tank'];
@@ -331,7 +332,7 @@
 
   // ---------- recommend ----------
 
-  function recommend(state, data, knowledge) {
+  function recommend(state, data, knowledge, lastResort = false) {
     const s = copyState(state);
     const phase = phaseOf(s, data);
     const sections = sectionsOf(s.build).map((sec) => ({ ...sec, items: sec.items.filter((id) => usable(itemOf(data, id))) }));
@@ -438,8 +439,12 @@
     const needed = new Set(sections.flatMap((sec) => sec.items).filter(open).flatMap((id) => [...treeOf(data, id)]));
     // Which item to sell: the one that real players of this hero can best miss (data/evidence.js), otherwise the cheapest.
     const sells = ((knowledge && knowledge.sell) || {})[s.build && s.build.heroId] || {};
-    const giveUp = (a, b) => (sells[b] || 0) - (sells[a] || 0) || costOf(data, a) - costOf(data, b);
-    const spares = held.filter((id) => usable(itemOf(data, id)) && !needed.has(id)
+    const spareScore = (id) => (Number.isFinite(sells[id]) ? sells[id] : -costOf(data, id) / 6400); // never seen sold: the dearer, the later
+    const giveUp = (a, b) => spareScore(b) - spareScore(a) || costOf(data, a) - costOf(data, b);
+    // A part of something you buy soon always stays, and so does what you only just bought. In 46,504 sales that were not learned from, this score mattered and
+    // selling the cheapest item did worse (sim/sell.mjs).
+    const soon = new Set([...core.slice(0, 2).flatMap((c) => [...treeOf(data, c.id)]), ...s.history.filter((x) => !x.skipped).slice(-2).map((x) => x.itemId)]);
+    const spares = held.filter((id) => usable(itemOf(data, id)) && !soon.has(id) && (lastResort || !needed.has(id) || sells[id] >= MISSED)
       && !triggered.some((t) => covering(t.key, [id]).length))
       .sort(giveUp);
     const usesOwned = (id) => consumedBy(data, id, s.owned).length > 0;
@@ -449,7 +454,8 @@
     const actives = held.filter(isActive).length;
     const tooActive = (id) => isActive(id) && actives - consumedBy(data, id, s.owned).filter(isActive).length >= maxActive;
     const needsRoom = (id) => tooActive(id) || (full && !usesOwned(id));
-    const spareFor = (id) => (tooActive(id) ? spares.find(isActive) : spares[0]) || null;
+    const spareFor = (id) => spares.find((x) => (!tooActive(id) || isActive(x)) && !treeOf(data, id).has(x)
+      && (!lastResort || costOf(data, id) - costOf(data, x) >= MIN_GAIN)) || null;
     // Never advise a downgrade. An equal swap is only worth it against a problem button or a very fed enemy.
     const fits = (id, threat) => {
       if (!needsRoom(id)) return true;
@@ -457,7 +463,7 @@
       if (!spare) return false;
       const gain = costOf(data, id) - costOf(data, spare);
       // With open slots a passive item is the better buy, unless the swap is a real step up.
-      return gain >= (full ? 1 : MIN_GAIN) || (gain === 0 && !!threat && (threat.problem || threat.strong.some((e) => e.fed === 2)));
+      return gain >= (full && !lastResort ? 1 : MIN_GAIN) || (gain === 0 && !!threat && (threat.problem || threat.strong.some((e) => e.fed === 2)));
     };
 
     const answers = (group, second) => group.map((t) => {
@@ -566,6 +572,13 @@
     const next = (streak > 0
       ? [...firsts(urgent.filter(wins)), ...corePicks, ...firsts(counters), ...wanted]
       : [...firsts(counters.filter(wins)), ...early, ...wanted, ...corePicks, ...firsts(counters)])[0] || upgrades[0] || null;
+
+    // All slots full and every item still has a use later, which is common before the last slots open. Then one of them
+    // goes for a clearly better item: waiting with full pockets costs more than buying a cheap part again.
+    if (!next && full && !lastResort) {
+      const swap = recommend(state, data, knowledge, true);
+      if (swap.next) return swap;
+    }
 
     /** What has to go before you can buy this. Null when there is room. */
     const sellFor = (p) => (!needsRoom(p.itemId) ? null : p.upgrade ? p.sell : spareFor(p.itemId));
@@ -703,6 +716,16 @@
     return sections.map((s) => (chosen.includes(s) ? { ...s, role: 'core' } : s));
   }
 
+  // Items that go on one of your abilities, and the ability the author chose: item id -> ability id.
+  function imbueOf(categories) {
+    const out = {};
+    list(categories).flatMap((c) => list(c && c.mods)).forEach((m) => {
+      const item = Number(m && m.ability_id), ability = Number(m && m.imbue_target_ability_id);
+      if (Number.isInteger(item) && Number.isInteger(ability) && ability > 0 && !out[item]) out[item] = ability;
+    });
+    return out;
+  }
+
   // Accepts the API answer (a list), one entry of it, or the hero_build itself.
   function normalizeBuild(apiObject, data) {
     const entry = (Array.isArray(apiObject) ? apiObject[0] : apiObject) || {};
@@ -719,6 +742,7 @@
       heroId: number(raw.hero_id),
       source: 'online',
       skills,
+      imbue: imbueOf(details.mod_categories),
       sections: ensureCore(list(details.mod_categories).map((c) => normalizeSection(c, data)).filter(Boolean)),
     };
   }

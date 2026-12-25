@@ -19,7 +19,8 @@
     };
     reset(clock() / 1000);
 
-    /** r = one look, out = what the tracker made of it, next = { id, name, pay, sell } or null. sell = the item that has to go first. */
+    /** r = one look, out = what the tracker made of it, next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
+     *  on = the ability the item goes on. */
     function step(r, out, next) {
       const now = clock() / 1000;
       if (!r || out.other) return { message: null, ring: false, report: null, tips: [] };
@@ -61,12 +62,12 @@
       const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
         if (c.rung !== next.id) { c.rung = next.id; c.rings = 0; c.rungAt = -Infinity; }
-        const buy = next.sell ? `sell ${next.sell}, then buy ${next.name}` : `buy ${next.name}`;
+        const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
         const late = out.souls >= LATE, much = !late && purse >= MUCH;
         if (!out.dead && c.rings < (late ? 1 : TIMES) && now - c.rungAt >= (much ? REMIND / 2 : REMIND)) { ring = true; c.rings++; c.rungAt = now; }
         if (out.dead) all.push({ kind: 'shop', text: `When you are back, first ${buy}. You carry ${num(purse)} souls.` });
         else if (pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
-        else all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${next.name} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + next.name}. You carry ${num(purse)} souls.` });
+        else all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       if (!out.dead && out.away >= 3) all.unshift({ kind: 'power', text: `${out.away} enemies look dead. Take a guardian, walker or the mid boss now.` });
       if (!out.dead && c.spike && now - c.spike.at < SPIKE) all.push({ kind: 'power', text: `You just got ${DATA.items[c.spike.id].name}. Good moment to fight with your team.` });

@@ -1,0 +1,205 @@
+// Reads one match log and reports how the match went and how well the app followed it. Changes nothing.
+// Usage: node sim/review.mjs [match]      match = (part of) a folder name in app/matches, a path, or nothing for the newest real match
+//        node sim/review.mjs --list
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), need = createRequire(import.meta.url);
+const D = need('../data/game-data.js'), BROKER = need('../data/broker.js'), E = need('../js/engine.js'), { makeTracker } = need('../js/auto.js');
+const SHORT = 5 * 60;  // seconds; shorter is a menu, a practice range or a match that was left
+const HOLE = 60;       // seconds without a look that are worth a mention
+const LONG = 20;       // seconds a wrong list has to last before it is listed
+const MAX_SLOTS = 12;
+
+const itemName = (id) => D.items[id]?.name || 'unknown item ' + id, heroName = (id) => D.heroes[id]?.name || 'unknown hero';
+const num = (n) => Math.round(n).toLocaleString('en-US'), pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : 'not known');
+const long = (s) => (s >= 90 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
+const inside = (id, out = new Set()) => { for (const c of D.items[id]?.components || []) if (!out.has(c)) { out.add(c); inside(c, out); } return out; };
+
+/** The looks of one log, with the seconds since the first (a match can pass midnight). A half-written last line is left out. */
+export function read(file) {
+  const looks = [];
+  let bad = 0, day = 0, last = null;
+  for (const text of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!text.trim()) continue;
+    let x;
+    try { x = JSON.parse(text); } catch { bad++; continue; }
+    const s = String(x.t).split(':').reduce((a, v) => a * 60 + Number(v), 0);
+    if (!Number.isFinite(s)) { bad++; continue; }
+    if (last !== null && s < last - 12 * 3600) day += 24 * 3600;
+    last = s;
+    looks.push({ ...x, at: s + day });
+  }
+  return { looks, bad };
+}
+
+/** Is this your own item bar? While you are dead it can be a teammate's: then your portrait is grey, or the mark is on somebody else.
+ *  The end of a match shows other players too, without the portraits. */
+const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me));
+
+/** What the log says about one match. */
+export function review(looks, day) {
+  const start = looks[0].at, end = looks.at(-1).at;
+  const r = { seconds: end - start, looks: looks.length, holes: [], buys: [], says: [], byHand: [], wrong: [], full: [], deaths: [], advice: [], tooMany: 0, tooManyActive: 0, checked: 0, right: 0, unread: 0, alive: 0, carried: 0, waited: 0, most: 0, waits: [] };
+  const open = new Map(); // item + what is wrong with it -> since when
+  const close = (key, now) => { const w = open.get(key); open.delete(key); if (now - w.at >= LONG) r.wrong.push({ ...w, seconds: now - w.at }); };
+  let before = null, up = 9, wait = null;
+  const stopWait = (now) => { if (wait && now - wait.at >= LONG) r.waits.push({ ...wait, seconds: now - wait.at }); wait = null; };
+  // The limit on the day of the match, not today's.
+  const limit = E.activeLimit({ maxActive: day ? BROKER.activeLimit(day) : undefined });
+  r.limit = limit;
+
+  for (const x of looks) {
+    const passed = before ? x.at - before.at : 0;
+    if (passed >= HOLE) r.holes.push({ t: before.t, seconds: passed });
+    for (const s of x.says || []) r.says.push({ t: x.t, text: s });
+    const owned = (x.owned || []).filter((id) => D.items[id]), bar = (x.items || []).filter((id) => D.items[id]), maybe = x.maybe || [];
+
+    if (x.dead) {
+      if (up >= 5) r.deaths.push({ t: x.t, gun: null, picture: x.picture || null });
+      up = 0;
+      const d = r.deaths.at(-1);
+      if (d && x.damage && d.gun === null) d.gun = x.damage.gun / Math.max(1, x.damage.gun + x.damage.spirit);
+    } else up++;
+
+    if (before && !(x.says || []).includes('New match')) {
+      const told = (x.says || []).join(' ');
+      const was = before.owned || [];
+      for (const id of owned.filter((o) => !was.includes(o))) {
+        const seen = told.includes(itemName(id)), next = before.advice?.item;
+        if (!seen) r.byHand.push({ t: x.t, id, what: 'added' });
+        r.buys.push({ t: x.t, id, seen, advised: next, followed: next === id, part: !!next && next !== id && inside(next).has(id) });
+      }
+      // Parts of an upgrade leave the list with the purchase.
+      for (const id of was.filter((o) => D.items[o] && !owned.includes(o))) if (!told.includes(itemName(id)) && !owned.some((o) => inside(o).has(id))) r.byHand.push({ t: x.t, id, what: 'taken off' });
+    }
+    if (owned.length > MAX_SLOTS) r.tooMany++;
+    if (owned.filter((id) => D.items[id].active && D.items[id].tier < 5).length > limit) r.tooManyActive++;
+
+    // The list against the item bar. An empty bar is usually a menu.
+    if (bar.length && isMine(x)) {
+      r.checked++;
+      const wrong = new Map();
+      for (const id of bar) if (!owned.includes(id)) wrong.set(id + ' missing', { id, what: 'in the bar, not on the list' });
+      for (const id of owned) if (!bar.includes(id) && !maybe.includes(id)) wrong.set(id + ' extra', { id, what: 'on the list, not in the bar' });
+      if (!wrong.size) r.right++;
+      for (const key of [...open.keys()]) if (!wrong.has(key)) close(key, x.at);
+      for (const [key, w] of wrong) if (!open.has(key)) open.set(key, { ...w, t: x.t, at: x.at });
+    }
+
+    // Souls you carried while you could already buy the advised item.
+    if (!x.dead) {
+      r.alive++;
+      if (x.purse == null) r.unread++;
+      else if (x.advice?.item && D.items[x.advice.item]) {
+        const can = x.purse >= E.payFor(D, x.advice.item, owned), step = Math.min(10, passed);
+        r.carried += step; if (can) r.waited += step;
+        r.most = Math.max(r.most, x.purse);
+        if (!can || (wait && wait.id !== x.advice.item)) stopWait(x.at);
+        if (can && !wait) wait = { t: x.t, at: x.at, id: x.advice.item, purse: x.purse };
+        if (wait) wait.purse = Math.max(wait.purse, x.purse);
+      }
+    }
+    // The shop advice when nothing fits: was it clear what had to go?
+    if (x.advice?.sell && x.advice.sell !== before?.advice?.sell) r.full.push({ t: x.t, item: x.advice.item, sell: x.advice.sell });
+    const a = x.advice || null, l = r.advice.at(-1);
+    if (a && (!l || l.item !== a.item)) r.advice.push({ t: x.t, ...a });
+    before = x;
+  }
+  stopWait(end);
+  for (const key of [...open.keys()]) close(key, end);
+
+  const last = looks.findLast((x) => x.me) || looks.at(-1), full = looks.findLast((x) => x.left?.length === 6 && x.right?.length === 6 && x.enemy && [...x.left, ...x.right].filter((p) => p[1] > 0).length >= 10);
+  Object.assign(r, { me: last.me, build: last.build, gameBuild: last.gameBuild, chosen: !!last.byHand, owned: (looks.at(-1).owned || []), problems: looks.at(-1).problems || [], first: looks[0].t, last: looks.at(-1).t });
+  if (full) {
+    // A grey portrait or a number behind an effect cannot be read: take the last one that could.
+    const lastOf = (side, i, k) => looks.findLast((x) => x.at <= full.at && x[side]?.[i]?.[k])?.[side][i][k] || null, team = (side) => full[side].map((_, i) => [lastOf(side, i, 0), lastOf(side, i, 1)]);
+    const foes = team(full.enemy), mates = team(full.enemy === 'left' ? 'right' : 'left'), sum = (v) => v.reduce((a, p) => a + (p[1] || 0), 0);
+    r.end = { t: full.t, foes, mates, foeSouls: sum(foes), teamSouls: sum(mates), mine: mates.find((p) => p[0] === last.me)?.[1] || null };
+  }
+  return r;
+}
+
+/** The same looks through today's code: is what went wrong already fixed? */
+export function replay(looks) {
+  const F = (list) => (list || []).map((p) => ({ hero: p[0], souls: p[1], me: p[2] === 'me' })), me = looks.findLast((x) => x.me)?.me;
+  if (!me) return null;
+  const build = { ...D.defaultBuild, heroId: me }, t = makeTracker(D, E);
+  let s = E.newState(build), checked = 0, right = 0, tooMany = 0;
+  for (const x of looks) {
+    const out = t.step({ ...x, left: F(x.left), right: F(x.right), covered: [] }, s);
+    s = out.hero ? E.newState({ ...build, heroId: out.hero }) : out.state;
+    const bar = (x.items || []).filter((id) => D.items[id]);
+    if (s.owned.length > MAX_SLOTS) tooMany++;
+    if (!bar.length || !isMine(x)) continue;
+    checked++;
+    if (bar.every((id) => s.owned.includes(id)) && s.owned.every((id) => bar.includes(id) || (x.maybe || []).includes(id))) right++;
+  }
+  return { checked, right, tooMany };
+}
+
+export function print(name, looks, bad, running) {
+  const day = Date.parse(name.slice(0, 10)), r = review(looks, day || undefined), again = replay(looks), say = (...a) => console.log(...a);
+  const top = (list, n, line) => { list.slice(0, n).forEach((x) => say('  ' + line(x))); if (list.length > n) say(`  and ${list.length - n} more`); };
+  say(`MATCH ${name}${running ? ' (the log changed less than 2 minutes ago: the match may still be going on)' : ''}`);
+  say(`${r.me ? heroName(r.me) : 'Hero not recognised'}, ${r.first} to ${r.last}, ${long(r.seconds)}, ${r.looks} looks${bad ? `, ${bad} unreadable lines` : ''}`);
+  say(`Build ${r.build}${r.chosen ? ', chosen by you' : ''}. Build in the game: ${r.gameBuild || 'not known'}${r.gameBuild && r.gameBuild !== r.build ? ' (ANOTHER ONE)' : ''}`);
+  if (r.end) {
+    say(`At ${r.end.t}: you ${r.end.mine ? num(r.end.mine * 1000) : 'not readable'} souls, your team ${num(r.end.teamSouls * 1000)}, enemies ${num(r.end.foeSouls * 1000)}`);
+    say('Enemies: ' + r.end.foes.slice().sort((a, b) => b[1] - a[1]).map((p) => `${p[0] ? heroName(p[0]) : 'unknown'} ${p[1] ? p[1] + 'k' : 'not readable'}`).join(', '));
+  }
+  say('Items at the end: ' + (r.owned.map(itemName).join(', ') || 'none'));
+
+  say('\nDID THE APP FOLLOW THE MATCH');
+  say(`List equal to the item bar: ${pct(r.right, r.checked)} of ${r.checked} looks${again ? `. Same looks with today's code: ${pct(again.right, again.checked)}` : ''}`);
+  say(`More than ${MAX_SLOTS} items on the list: ${r.tooMany} looks${again ? ` (today's code: ${again.tooMany})` : ''}. More than ${r.limit} active items: ${r.tooManyActive} looks`);
+  say(`Souls not readable: ${pct(r.unread, r.alive)} of the looks while alive`);
+  say(`Longest wrong entries (${r.wrong.length} of ${LONG} s or more):`);
+  top(r.wrong.slice().sort((a, b) => b.seconds - a.seconds), 8, (w) => `${w.t} ${itemName(w.id)}: ${w.what}, ${long(w.seconds)}`);
+  say(`Changed by hand (F8, F9 or a click): ${r.byHand.length}`);
+  top(r.byHand, 12, (b) => `${b.t} ${itemName(b.id)} ${b.what}`);
+  say(`Not looking for ${HOLE} s or more (game not in front, or a menu): ${r.holes.length}`);
+  top(r.holes, 5, (h) => `after ${h.t}, ${long(h.seconds)}`);
+
+  const followed = r.buys.filter((b) => b.followed).length, parts = r.buys.filter((b) => b.part).length;
+  say(`\nADVICE AND PURCHASES: ${r.buys.length} purchases, ${followed} as advised, ${parts} a part of the advised item`);
+  top(r.buys, 40, (b) => `${b.t} ${itemName(b.id)}${b.followed ? ' (as advised)' : b.part ? ` (part of ${itemName(b.advised)})` : b.advised ? ` (advice was ${itemName(b.advised)})` : ''}${b.seen ? '' : ' [by hand]'}`);
+  say(`Told you what to sell: ${r.full.length} times`);
+  top(r.full, 12, (f) => `${f.t} sell ${itemName(f.sell)} for ${itemName(f.item)}`);
+  say(`The advice changed ${Math.max(0, r.advice.length - 1)} times`);
+
+  say(`\nSOULS: you could already buy the advised item ${pct(r.waited, r.carried)} of the time. Most carried: ${num(r.most)}`);
+  top(r.waits.slice().sort((a, b) => b.seconds - a.seconds), 5, (w) => `${w.t} ${itemName(w.id)}: ${long(w.seconds)}, up to ${num(w.purse)} souls`);
+
+  say(`\nDEATHS SEEN: ${r.deaths.length}. Marked as hurting you at the end: ${r.problems.join(', ') || 'nothing'}`);
+  top(r.deaths, 25, (d) => `${d.t} ${d.gun === null ? 'damage not readable' : d.gun >= 0.5 ? Math.round(d.gun * 100) + '% gun' : Math.round(100 - d.gun * 100) + '% spirit'}${d.picture ? `, picture ${d.picture}` : ''}`);
+  say('\nWHAT THE APP SAID');
+  top(r.says, 60, (s) => `${s.t} ${s.text}`);
+  if (r.seconds < SHORT) say('\nNOTE: shorter than 5 minutes, so there is little to conclude.');
+  say('\nNOT IN THE LOG: who won, your kills, and whether other advice would have worked better.');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = path.join(ROOT, 'app', 'matches'), arg = process.argv[2];
+  const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => fs.existsSync(path.join(dir, f, 'log.jsonl'))).sort() : [];
+  const load = (folder) => ({ folder, file: path.join(folder, 'log.jsonl'), ...read(path.join(folder, 'log.jsonl')) });
+  const length = (m) => (m.looks.length ? m.looks.at(-1).at - m.looks[0].at : 0);
+  if (arg === '--list') {
+    for (const f of all) { const m = load(path.join(dir, f)), me = m.looks.findLast((x) => x.me)?.me; console.log(`${f}  ${long(length(m))}  ${me ? heroName(me) : 'hero not recognised'}`); }
+  } else {
+    let m = null;
+    if (arg) {
+      const hit = fs.existsSync(path.join(arg, 'log.jsonl')) ? arg : all.filter((f) => f.includes(arg)).map((f) => path.join(dir, f)).at(-1);
+      if (hit) m = load(hit);
+    } else for (const f of all.slice().reverse()) {
+      m = load(path.join(dir, f));
+      if (length(m) >= SHORT) break;
+      console.log(`Skipped ${f}: only ${long(length(m))}.`);
+      m = null;
+    }
+    if (!m || !m.looks.length) { console.error('No match log found' + (arg ? ' for "' + arg + '"' : '') + '. See: node sim/review.mjs --list'); process.exit(1); }
+    print(path.basename(m.folder), m.looks, m.bad, Date.now() - fs.statSync(m.file).mtimeMs < 120000);
+  }
+}
