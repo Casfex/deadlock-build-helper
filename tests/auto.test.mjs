@@ -311,7 +311,12 @@ test('a purchase is seen between two readings when your souls drop', () => {
   ({ t, s } = go()); assert.equal(makeTracker(DATA, ENGINE).glance(g([a, b]), s), null, 'not in a match');
   t.step(null, s); assert.equal(t.glance(g([a, b]), s), null, 'the game is not in front');
   ({ t, s } = go()); const grey = look({ items: [a] }); grey.left[5] = { hero: null, souls: 8, me: true };
-  s = run(t, s, grey, 1).s; assert.equal(t.glance(g([a, b]), s), null, 'your portrait is grey: dead');
+  s = run(t, s, grey, 1).s; assert.equal(t.glance(g([a, b], { shop: false }), s), null, 'your portrait is grey: dead, so this can be the bar of a teammate');
+  assert.deepEqual(t.glance(g([a, b]), s).state.owned, [id(a), id(b)], 'dead with the shop open: your own bar');
+  ({ t, s } = go()); s = run(t, s, look({ items: [a, b] }), 1).s; assert.deepEqual(s.owned, [id(a)]);
+  assert.deepEqual(t.glance(g([a, b]), s).state.owned, [id(a), id(b)], 'a reading saw it first, before the souls dropped');
+  ({ t, s } = go()); s = run(t, s, { ...look({ items: [a, b] }), purse: 2000 }, 4).s; assert.deepEqual(s.owned, [id(a)]);
+  assert.equal(t.glance(g([a, b]), s), null, 'it was there for a while without being paid for: an empty slot that looks like it');
 });
 test('an upgrade seen between two readings takes its part along', () => {
   const up = Object.values(DATA.items).find((i) => i.cost === 3200 && i.components.length === 1 && DATA.items[i.components[0]].cost === 800 || i.cost === 1600 && i.components.length === 1), part = DATA.items[up.components[0]];
@@ -330,7 +335,8 @@ test('with your souls hidden a planned item counts when it is there twice', () =
   ({ t, s } = go()); assert.equal(twice(t, s, g([a.id, no.id])), null, 'not in your build: wait for the next reading');
   ({ t, s } = go(300)); assert.equal(twice(t, s, g([a.id, yes.id])), null, 'you cannot pay for it');
   ({ t, s } = go()); assert.equal(twice(t, s, g([a.id, yes.id], { shop: false })), null, 'the shop is closed');
-  ({ t, s } = go()); assert.equal(twice(t, s, g([yes.id])), null, 'another item is gone');
+  const two = makeTracker(DATA, ENGINE), z = run(two, s0, { ...look({ items: [a.name, no.name] }), purse: 2000 }, 6).s;
+  assert.equal(twice(two, z, g([yes.id])), null, 'other items are gone: not your bar');
 });
 test('selling one item for another between two readings changes both', () => {
   const plain = (cost) => Object.values(DATA.items).filter((i) => i.cost === cost && !i.components.length), old = plain(1600)[0], keep = plain(1600)[1], big = DATA.items[start().build.sections.flatMap((x) => x.items).find((i) => DATA.items[i].cost === 3200)];

@@ -151,23 +151,27 @@
      *  for it) and leaves everything that counts readings alone. g = { drop, before, purse, items, maybe, shop }; purse is null while the
      *  shop hides your souls. Returns null, or { state, says, id, purse }. */
     function glance(g, state) {
-      if (!g || !m.full || !m.bar || state.build.heroId !== m.build) return null;
+      // While you are dead the bar can be the one of a teammate, but with the shop open it is always yours.
+      if (!g || !m.full || !m.bar || (m.dim && !g.shop) || state.build.heroId !== m.build) return null;
       const hidden = g.purse == null;
       if (hidden ? !g.shop : g.drop === m.drop) return null;
       const parts = (id) => [...inside(id)].filter((c) => state.owned.includes(c));
       const price = (id) => DATA.items[id].cost - parts(id).reduce((sum, c) => sum + DATA.items[c].cost, 0);
       const gone = m.bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
-      const fresh = g.items.filter((id) => DATA.items[id] && !state.owned.includes(id) && !m.ignored.has(id) && !m.bar.includes(id));
-      const buys = fresh.flatMap((id) => {
+      const unlisted = g.items.filter((id) => DATA.items[id] && !state.owned.includes(id) && !m.ignored.has(id));
+      const match = (ids) => ids.flatMap((id) => {
         // Still your own bar? While you are dead it can turn into the one of a teammate. One icon can be hard to read for a moment.
         const other = gone.filter((x) => !inside(id).has(x));
-        if (hidden) return !other.length && m.purse !== null && m.purse >= price(id) * 0.95 && planned(state).has(id) ? [{ id, sold: null }] : [];
+        if (hidden) return other.length < 2 && m.purse !== null && m.purse >= price(id) * 0.95 && planned(state).has(id) ? [{ id, sold: null }] : [];
         if (other.length > 1) return [];
         const paid = g.before - g.purse, sold = other.length && state.owned.includes(other[0]) ? other[0] : null;
         const less = sold ? price(id) - DATA.items[sold].cost / 2 : 0; // half the price of what you sold came back
         if (sold && Math.abs(paid - less) <= 120 && Math.abs(paid - less) < Math.abs(paid - price(id))) return [{ id, sold }];
         return paid >= price(id) * 0.8 && paid <= price(id) + 100 ? [{ id, sold: null }] : [];
       });
+      // A reading may have seen it first, but not for long. Something that was not there yet goes before that.
+      let buys = match(unlisted.filter((id) => !m.bar.includes(id)));
+      if (!buys.length) buys = match(unlisted.filter((id) => m.bar.includes(id) && (m.seen.get(id) || 0) <= 2));
       // Without your souls as proof, or when it is not in your build, the item has to be there twice in a row.
       const only = buys.length === 1 ? buys[0] : null, twice = !!only && m.hint === only.id;
       m.hint = only && only.id;
@@ -184,7 +188,7 @@
     /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
     function step(r, state) {
       const says = [];
-      m.bar = null;
+      if (!r) m.bar = null;
       if (!r) return { state, says, hero: null, foes: foes().length, purse: m.purse };
       // Other faces: a full new team counts after two looks, a few faces (menu, practice range) only when they stay.
       const faces = r.left.length ? isOtherTeam(r) : null;
@@ -259,11 +263,12 @@
       const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
       const blind = m.blind && mySlot && !mySlot.hero;
       const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage));
+      if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
         const deep = new Set(state.owned.flatMap((id) => [...inside(id)]));
         const there = r.items.filter((id) => DATA.items[id]);
-        m.bar = there;
+        m.bar = there; m.dim = false;
         // Slots that are open now. The last ones unlock during the match.
         const room = r.items.length + (r.free || 0);
         m.roomCount = room === m.room ? m.roomCount + 1 : 1;
