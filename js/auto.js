@@ -6,6 +6,8 @@
   const FULL = 9;     // portraits with souls (or different faces) that make it a match; the practice range shows about 6
   const GONE = 3;     // readings in a row without an item before it counts as sold
   const STRONG = [1.15, 0.5], VERY = [1.35, 1.5]; // times the average souls, and thousands above it
+  const RICHER = 1.25, ABOVE = 1.05; // also strong: this many times your souls and 1,000 more, and above the average of the enemy team
+  const HIT = 0.4, DEATHS = 3; // an enemy who did this much of the damage in two of your last deaths is the one who kills you
   const SLACK = 0.04; // keeps a hero from flipping between two levels
 
   const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened
@@ -30,7 +32,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -123,6 +125,20 @@
       if (over(VERY, now === 2 ? SLACK : 0)) return 2;
       return over(STRONG, now >= 1 ? SLACK : 0) ? 1 : 0;
     }
+
+    /** Everybody can be rich but you: then nobody stands out from the average, while the richest enemies are still far ahead of you.
+     *  In 91,000 matches a counter against such an enemy won more than another item of the same price, as with a strong one. */
+    function farAhead(his, yours, foes, now) {
+      const slack = now >= 1 ? SLACK : 0;
+      return yours > 0 && his >= yours * (RICHER - slack) && his >= yours + (slack ? 0.8 : 1) && his >= foes * (ABOVE - slack / 2);
+    }
+
+    /** Who did most of the damage in two of your last three deaths. Only shown: buying against such an enemy when he is not rich
+     *  did not win more than another item (numbers in README). */
+    const killers = () => foes().map((e) => e.hero).filter((id) => m.hits.filter((d) => {
+      const all = d.reduce((n, x) => n + x[1], 0);
+      return d.some((x) => x[0] === id && x[1] >= all * HIT);
+    }).length >= 2);
 
     /** Your souls divided by the enemy average, once most of them are known. */
     function lead() {
@@ -266,13 +282,14 @@
         const team = [...new Set(ids.concat(keep))].slice(0, 6);
         const rich = m.slots.map((_, i) => souls(i)).filter((s) => s > 0);
         const average = rich.length >= 8 ? rich.reduce((a, b) => a + b, 0) / rich.length : 0;
+        const known = now.map((e) => e.souls).filter(Boolean), theirs = known.length >= 4 ? known.reduce((a, b) => a + b, 0) / known.length : Infinity, yours = m.me === null ? 0 : souls(m.me);
         const enemies = team.map((id) => {
           const e = old.get(id) || { heroId: id, fed: 0, lane: false };
           // You changed it yourself, so leave it. Back to what the app had set (Undo): the app follows this enemy again.
           if (m.fed.has(id)) { if (m.fed.get(id) !== e.fed) m.manual.add(id); else m.manual.delete(id); }
           const mine = (now.find((x) => x.hero === id) || {}).souls;
           if (m.manual.has(id) || !average || !mine) return e;
-          const fed = level(mine, average, e.fed);
+          const fed = level(mine, average, e.fed) || (farAhead(mine, yours, theirs, e.fed) ? 1 : 0);
           m.fed.set(id, fed);
           if (fed > e.fed) says.push(DATA.heroes[id].name + (fed === 2 ? ' is very fed' : ' is getting strong'));
           return fed === e.fed ? e : { ...e, fed };
@@ -371,12 +388,15 @@
       // A grey portrait alone is not enough: with little health the screen turns red and your portrait is also hard to read.
       if (visible) m.down = mySlot && !mySlot.hero ? m.down + 1 : 0;
       const dead = !!(visible && mySlot && !mySlot.hero && (r.damage || (!blind && m.down >= 3)));
+      const by = (r.by || []).filter((x) => foes().some((e) => e.hero === x[0]));
       if (alive) m.up++;
       else if (dead && r.damage && m.up >= SURE) {
         m.up = 0;
         const gun = r.damage.gun / (r.damage.gun + r.damage.spirit);
-        m.deaths.push(gun);
-        if (m.deaths.length > 3) m.deaths.shift();
+        const before = killers();
+        m.deaths.push(gun); m.hits.push(by);
+        for (const list of [m.deaths, m.hits]) if (list.length > DEATHS) list.shift();
+        for (const id of killers()) if (!before.includes(id)) says.push(DATA.heroes[id].name + ' did most of the damage in two of your last deaths');
         const usual = m.deaths.reduce((a, b) => a + b, 0) / m.deaths.length, problems = { ...state.problems };
         const words = [];
         for (const [key, share] of [['gun', usual], ['spirit', 1 - usual]]) {
@@ -399,7 +419,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, killers: killers(), hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     /** The watcher starts again and counts the drops in your souls from one. */
@@ -444,7 +464,7 @@
       last = now;
       const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
       const line = {
-        t: time(now).join(':'), ms: r.ms, how: r.how, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
+        t: time(now).join(':'), ms: r.ms, how: r.how, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage, by: r.by && r.by.length ? r.by : undefined,
         me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
       };
       // What the build holds, so that the match can be played again later. With the time in UTC, for a log that is read somewhere else.
@@ -592,6 +612,7 @@
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
     if (out.hurt) app.hurt = out.hurt;
+    if (out.killers) app.setKillers(out.killers);
     app.setPurse(out.purse);
     out.broker = app.broker(minutesSince(clock), clock);
     const heard = coach.step(e.payload, out, app.next());

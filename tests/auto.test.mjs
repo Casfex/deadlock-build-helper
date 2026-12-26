@@ -158,6 +158,22 @@ test('an even mix marks nothing, and your own choice about damage stays', () => 
   s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; s = run(t, s, look()).s; assert.deepEqual(s.problems, { gun: true });
   s = run(t, { ...s, problems: {} }, dead(400, 0)).s; s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; assert.deepEqual(s.problems, {});
 });
+test('who did most of the damage in two of your last three deaths is the one who kills you, and that alone changes no advice', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  const die = (by) => { const r = dead(100, 100); r.by = by; const o = run(t, s, r, 3), k = t.step(r, o.s).killers; s = run(t, o.s, look()).s; return { k, says: o.says }; };
+  assert.deepEqual(die([[hero('Seven'), 300], [hero('Ivy'), 100]]).k, []); // once is not enough
+  const two = die([[hero('Haze'), 900], [hero('Seven'), 120], [hero('Ivy'), 130]]); // Haze is in your own team, so not counted
+  assert.deepEqual(two.k, [hero('Seven')]); assert.equal(two.says.filter((x) => x.startsWith('Seven did most')).length, 1);
+  assert.ok(s.enemies.every((e) => e.fed === 0));
+  assert.deepEqual(die([[hero('Ivy'), 200]]).k.sort(), [hero('Seven'), hero('Ivy')].sort());
+  assert.deepEqual(die([]).k, [hero('Ivy')]); // a death without a readable portrait still counts as a death
+});
+test('an enemy far ahead of you is strong, also when the whole enemy team is rich', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  const r = look({ all: 11 }); r.left[5].souls = 8.8; r.right.forEach((p, i) => { p.souls = i === 2 ? 12 : 11; });
+  s = run(t, s, r, 6).s; assert.deepEqual(s.enemies.map((e) => e.fed), [0, 0, 1, 0, 0, 0]);
+  r.left[5].souls = 11; s = run(t, s, r, 6).s; assert.ok(s.enemies.every((e) => e.fed === 0));
+});
 test('a report seen while you are alive does not count', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look(); r.damage = { gun: 300, spirit: 0 };
   assert.deepEqual(run(t, s, r).s.problems, {});

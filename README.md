@@ -81,7 +81,7 @@ How it watches: about every 4 seconds, and only while Deadlock is the window in 
 | --- | --- | --- |
 | Top bar | Every look | Heroes, everybody's souls, who is dead |
 | Bottom left | Every look | Your items, your open slots and your unspent souls |
-| Right edge | Only while somebody in your team is dead | The damage report: gun or spirit |
+| Right edge | Only while somebody in your team is dead | The damage report: gun or spirit, and which heroes |
 
 It compares them with the hero and item pictures in your own Deadlock folder (skin mods included). It also reads a few files: which build you
 last used, and the game's `console.log`. The pictures never leave your computer, and only the damage report, and sometimes the top bar, are saved (see the match log below).
@@ -94,7 +94,7 @@ from the `console.log` the game writes when started with `-condebug`. Without th
 It also:
 - loads the build you last used in the game for your hero, from a small file Deadlock keeps in your Steam folder (read-only).
   A build you pick in the app stays for your matches with that hero, until you pick another one in the app or in the game, or close the app. One of our own builds also stays when another build is active in the game, and after a restart. Private builds cannot be found online.
-- reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you.
+- reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you. It also reads the portraits: an enemy who did most of the damage in two of your last three deaths gets "Kills you".
 - says under "What is hurting you" what to watch out for and why: which strong enemies bring it, or that it killed you. You only tap there when the app misses something.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the
   damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The logs of the newest 100 matches and the pictures of the newest 10 stay, all on this computer. "Match log: on" turns it off.
@@ -164,6 +164,8 @@ are skipped in a fresh copy: those pictures are not shared.
    with several versions of the advice (it needs older engines in the data folder; take those lines out otherwise).
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
+   Buying against the enemy who killed you in two of your last three deaths wins no more than another item of the same price when he is not rich (spirit 0.0 +- 0.4 points, gun -1.0 +- 0.7), so "Kills you" is only shown.
+   Used: a first big spirit defence while most of the damage you take is spirit (+0.7 +- 0.3), and a counter against a spirit hero with 1.25 times your souls (+1.3 +- 0.9).
    The tab "Strongest builds" (`data/strongest.js`) has its own steps, with one data folder: `matches.mjs`, `pack.mjs`, `learn.mjs` (learns what an item is worth together with the
    items you have; needs 6 GB of memory) and `strongest.mjs`, which lets the builds evolve. A new build only comes in when players who bought like it won more on later days. `--final` does the last test, on days
    nothing was chosen with, and writes the file. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.

@@ -177,6 +177,7 @@
   const TAP_GAP = 600; // ms
   const PHASE_NAME = { early: 'Early', mid: 'Mid', late: 'Late' };
   const FED = ['Normal', 'Strong', 'Very fed'];
+  let killers = []; // enemies who did most of the damage in your last deaths, from the desktop app
   const SLOT = { weapon: 'Weapon', vitality: 'Vitality', spirit: 'Spirit' };
   const THREATS = Object.keys(KNOW.threats);
 
@@ -563,13 +564,13 @@
           h('button', { type: 'button', class: 'btn', 'data-k': 'edit-enemies', on: { click: openEnemies } }, 'Edit team')] : null),
       list.length
         ? [h('ul', { class: 'enemies' + (lanes ? ' lanes' : '') }, list.map((e) => {
-            const hr = hero(e.heroId);
-            return h('li', { class: 'enemy fed' + e.fed },
+            const hr = hero(e.heroId), kills = killers.includes(e.heroId);
+            return h('li', { class: 'enemy fed' + e.fed + (kills ? ' kills' : '') },
               h('button', {
-                type: 'button', class: 'fed-btn', 'data-k': 'fed-' + e.heroId, title: hr.name, 'aria-label': hr.name + ': ' + FED[e.fed] + (e.lane ? ', in your lane' : '') + '. Tap to change.',
+                type: 'button', class: 'fed-btn', 'data-k': 'fed-' + e.heroId, title: hr.name + (kills ? ': did most of the damage in two of your last deaths' : ''), 'aria-label': hr.name + ': ' + FED[e.fed] + (kills ? ', kills you' : '') + (e.lane ? ', in your lane' : '') + '. Tap to change.',
                 on: { click: () => { const f = (e.fed + 1) % 3; act(hr.name + ' marked ' + FED[f].toLowerCase(), patchEnemy(e.heroId, { fed: f })); } }
               }, heroPic(hr), e.lane && h('span', { class: 'lane-tag' }, 'Lane'), h('span', { class: 'enemy-name' }, hr.name),
-              h('i', { class: 'bars' }, h('b'), h('b'), h('b')), h('span', { class: 'fed-text' }, FED[e.fed])),
+              h('i', { class: 'bars' }, h('b'), h('b'), h('b')), h('span', { class: 'fed-text' }, kills ? 'Kills you' : FED[e.fed])),
               lanes && h('button', {
                 type: 'button', class: 'lane', 'data-k': 'lane-' + e.heroId, 'aria-pressed': e.lane, 'aria-label': hr.name + ' is in my lane',
                 on: { click: () => act(hr.name + (e.lane ? ' no longer in your lane' : ' marked as in your lane'), patchEnemy(e.heroId, { lane: !e.lane })) }
@@ -1016,6 +1017,7 @@
     seen(text, next) { const calm = weaker(state, next); undoStack = keepLevels(undoStack, state, calm); state = calm; act(text, next); },
     tell(text) { news = text; render(); }, // stays until the app closes
 
+    setKillers(list) { if (list.join() !== killers.join()) { killers = list; renderEnemies(); } },
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     waiting: () => waiting, wait,
     /** Which free Broker item waits for you now. match = when it started. Returns the tier, or null. */

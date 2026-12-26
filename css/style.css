@@ -266,6 +266,8 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .fed1 .fed-text { color: var(--text); font-weight: 700; }
 .fed2 .fed-btn { background: var(--red); color: #210b06; }
 .fed2 .fed-text { color: inherit; font-weight: 700; }
+.kills .fed-text { color: var(--red); font-weight: 700; }
+.kills.fed2 .fed-text { color: inherit; }
 .lane-tag { position: absolute; top: 2px; left: 2px; padding: 2px 4px; font: 700 11px/1 var(--plain); background: var(--lime); color: var(--ink); border-radius: 4px; }
 .lane { min-height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 3px; background: none; border: 1px solid var(--edge); border-radius: 8px; font-size: 13px; }
 .lane:hover { border-color: var(--lime); }
