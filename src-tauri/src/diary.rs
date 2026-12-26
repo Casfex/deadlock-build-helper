@@ -3,7 +3,8 @@
 use crate::see::Img;
 use std::{fs, io::Write, path::{Path, PathBuf}};
 
-const KEEP: usize = 10;
+const KEEP: usize = 100; // matches with their text log, about half a megabyte each
+const PICTURES: usize = 10; // matches that also keep their pictures
 
 pub fn root() -> Option<PathBuf> { Some(std::env::current_exe().ok()?.parent()?.join("matches")) }
 
@@ -22,17 +23,17 @@ fn folder(root: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Keeps the newest matches. Removes only files this log made; a folder with anything else in it stays.
+/// Keeps the newest matches, and the pictures of the last few. Removes only files this log made; a folder with anything else in it stays.
 fn tidy(root: &Path) {
     let mut all: Vec<String> = fs::read_dir(root).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| is_match(n)).collect();
     all.sort();
-    for name in all.iter().rev().skip(KEEP) {
+    for (i, name) in all.iter().rev().enumerate().skip(PICTURES) {
         let dir = root.join(name);
         for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let n = f.file_name().to_string_lossy().into_owned();
-            if n == "log.jsonl" || n == "top.png" || n.starts_with("death-") && n.ends_with(".png") { let _ = fs::remove_file(f.path()); }
+            if n == "log.jsonl" && i >= KEEP || n == "top.png" || n.starts_with("death-") && n.ends_with(".png") { let _ = fs::remove_file(f.path()); }
         }
-        let _ = fs::remove_dir(dir);
+        if i >= KEEP { let _ = fs::remove_dir(dir); } // stays when anything else is in it
     }
 }
 
@@ -61,16 +62,24 @@ mod tests {
     fn writes_and_tidies_only_its_own_files() {
         let root = std::env::temp_dir().join(format!("dbh-log-test-{}", std::process::id()));
         for bad in ["..", "../2026-12-22 23.10", "2026-12-22 23:10:05", "2026-12-22/23.10.05", ""] { assert!(line(&root, bad, "x").is_err(), "{bad}"); }
-        let name = |i: usize| format!("2026-12-{:02} 20.00.00", i + 1);
-        for i in 0..14 {
+        let name = |i: usize| format!("2026-{:02}-{:02} 20.00.00", i / 28 + 1, i % 28 + 1);
+        let dot = Img { w: 1, h: 1, px: vec![[0.0; 3]] };
+        for i in 0..104 {
             line(&root, &name(i), "{\"a\":\n1}").unwrap();
             line(&root, &name(i), "{}").unwrap();
+            picture(&root, &name(i), 1, &dot).unwrap();
+            top(&root, &name(i), &dot).unwrap();
             if i == 0 { fs::write(root.join(name(0)).join("mine.txt"), "keep").unwrap(); }
         }
-        picture(&root, &name(13), 1, &Img { w: 2, h: 1, px: vec![[255.0, 0.0, 10.4], [0.0; 3]] }).unwrap();
-        assert_eq!(fs::read_to_string(root.join(name(13)).join("log.jsonl")).unwrap(), "{\"a\": 1}\n{}\n");
-        assert_eq!(image::open(root.join(name(13)).join("death-01.png")).unwrap().to_rgb8().get_pixel(0, 0).0, [255, 0, 10]);
-        assert!(root.join(name(0)).join("mine.txt").exists() && !root.join(name(1)).exists() && root.join(name(4)).exists());
+        picture(&root, &name(103), 1, &Img { w: 2, h: 1, px: vec![[255.0, 0.0, 10.4], [0.0; 3]] }).unwrap();
+        assert_eq!(fs::read_to_string(root.join(name(103)).join("log.jsonl")).unwrap(), "{\"a\": 1}\n{}\n");
+        assert_eq!(image::open(root.join(name(103)).join("death-01.png")).unwrap().to_rgb8().get_pixel(0, 0).0, [255, 0, 10]);
+        assert!(root.join(name(0)).join("mine.txt").exists() && !root.join(name(0)).join("log.jsonl").exists());
+        // The newest 100 keep their log, and only the newest 10 their pictures.
+        for i in 1..104 {
+            let has = |file: &str| root.join(name(i)).join(file).exists();
+            assert_eq!([root.join(name(i)).exists(), has("log.jsonl"), has("death-01.png"), has("top.png")], [i >= 4, i >= 4, i >= 94, i >= 94], "{i}");
+        }
         fs::remove_dir_all(root).unwrap();
     }
 }
