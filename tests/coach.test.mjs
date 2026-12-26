@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable, known } = r('../js/tabs.js'), S = r('../js/skills.js');
 const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
@@ -109,4 +109,10 @@ test('only an English voice on this computer speaks', () => {
   assert.equal(pickVoice([]), null); assert.equal(pickVoice([v('online', 'en-US', false, true), v('Dutch', 'nl-NL', true, true)]), null);
   assert.equal(pickVoice([v('Dutch', 'nl-NL', true, true), v('George', 'en-GB', true), v('Zira', 'en-US', true)]).name, 'Zira');
   assert.equal(pickVoice([v('Zira', 'en-US', true), v('George', 'en-GB', true, true)]).name, 'George');
+});
+
+test('heroes you know: seen in a report or said by you, also after the report is gone', () => {
+  assert.deepEqual(known(null, [{ heroId: 17 }]), { 17: 'seen' });
+  assert.deepEqual(known({ 3: 'said', 17: 'seen', 5: 'x', y: 'said' }, []), { 3: 'said', 17: 'seen' });
+  assert.deepEqual(known({ 3: 'said' }, [{ heroId: 3 }]), { 3: 'seen' }, 'seen is stronger');
 });

@@ -6,7 +6,7 @@
   // Every build starts with this many average matches, so a high number from few matches counts for less. Of the weights tried on
   // 44 heroes (rank on two weeks, check on the next two), 800 did about as well as any and gives builds with many matches the most say.
   const WEIGHT = 800;
-  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1';
+  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1', KEY_KNOWN = 'dbh.heroes.v1';
 
   /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
   function rank(rows, least = LEAST) {
@@ -22,7 +22,13 @@
   }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
-  if (typeof module !== 'undefined') module.exports = { rank, usable };
+  /** Heroes you know: { id: 'seen' } the app saw you play it, 'said' you told the app. The reports only go back 20 matches, this does not. */
+  function known(kept, reports) {
+    const out = Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([id, v]) => Number(id) > 0 && ['seen', 'said'].includes(v)));
+    for (const r of reports) out[r.heroId] = 'seen';
+    return out;
+  }
+  if (typeof module !== 'undefined') module.exports = { rank, usable, known };
   const app = g.DBH_APP, COACH = g.DBH_COACH;
   if (typeof document === 'undefined' || !app) return;
 
@@ -111,6 +117,7 @@
     const text = JSON.stringify(r);
     if (text === last) return;
     last = text;
+    save(KEY_KNOWN, known(load(KEY_KNOWN), [r].concat(reports())));
     save(KEY, [r].concat(reports().filter((x) => x.id !== r.id)).sort((a, b) => b.id - a.id).slice(0, KEEP));
     if (page === 'reports') showReports();
   }
@@ -123,6 +130,7 @@
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
-  g.DBH_TABS = { open, keep, page: () => page, played: () => reports().map((r) => Number(r.heroId)) };
+  g.DBH_TABS = { open, keep, page: () => page, known: () => known(load(KEY_KNOWN), reports()),
+    know(heroId, yes) { const all = known(load(KEY_KNOWN), reports()); if (yes) all[heroId] = 'said'; else delete all[heroId]; save(KEY_KNOWN, all); } };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -482,6 +482,9 @@ dialog .chip.owned { background: #eeeee8; }
 .best-more { padding: 4px 12px 14px; line-height: 1.4; }
 .best-more h4 { margin: 16px 0 6px; font: 400 19px/1.2 var(--poster); }
 .best-more h5 { margin: 12px 0 6px; font: 400 16px/1.2 var(--poster); color: var(--lime); }
+.best-know { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.best-know .seg { background: var(--tile-2); }
+.best-know .seg[aria-pressed="true"] { color: var(--lime); }
 .best-part { margin-top: 6px; }
 .best-part .chips { grid-template-columns: repeat(auto-fill, minmax(min(180px, 46%), 1fr)); margin: 4px 0 0; }
 .best-part .chip:hover { border-color: transparent; }

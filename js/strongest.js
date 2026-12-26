@@ -3,7 +3,7 @@
 (function (g) {
   'use strict';
   const EASY = 1; // points that new players of a hero have to do better before it counts as easy to start with
-  const FILTERS = [['all', 'All'], ['new', 'New for you'], ['easy', 'Easy to start with']];
+  const FILTERS = [['all', 'All'], ['new', 'Not played here yet'], ['easy', 'Easy to start with']];
 
   /** The entries that can be shown and loaded. clean = cleanBuild of js/app.js; anything it cannot read is left out. */
   function entries(data, clean, heroes) {
@@ -20,7 +20,7 @@
     const best = list.slice().sort((a, b) => b.win - a.win);
     return { ranked: best.filter((x) => !x.unsure).map((x, i) => ({ ...x, rank: i + 1 })), unsure: best.filter((x) => x.unsure) };
   }
-  /** What to call an entry. played = the heroes in your saved match reports; without a report nothing is known, so nothing is new. */
+  /** What to call an entry. played = the heroes the app saw you play or you say you know; without any of them nothing is new. */
   const tags = (x, played) => ({ new: played.size > 0 && !played.has(x.heroId), easy: Number.isFinite(x.easy) && x.easy >= EASY });
   /** The filters that leave something out and something over. None of those: no filter at all. */
   function filters(list, played) {
@@ -99,11 +99,13 @@
     h('ul', { class: 'chips' }, s.items.map((id) => { const it = DATA.items[id]; return h('li', { class: 'chip', title: it.desc }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name), price(it.cost))); })));
 
   function details(x) {
-    const name = hero(x.heroId).name, core = around(x), guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
+    const name = hero(x.heroId).name, core = around(x), mine = g.DBH_TABS.known()[x.heroId], guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
     return h('div', { class: 'best-more', id: 'best-' + x.heroId },
       h('p', { class: 'hint' }, x.kind === 'own' ? `Our own build: put together from items that win in real matches. Nobody has played it as a whole yet, so its win chance is an estimate, from ${num(x.matches)} players of this hero who bought more or fewer of these items.` : 'Public build: made by a player, and the best public one we found.',
         Number.isFinite(x.base) && ` ${name} wins ${x.base.toFixed(1)}% whatever the build.`,
         tags(x, new Set()).easy && ` Players new to ${name} lose ${points(x.easy)} less than players new to other heroes.`),
+      mine !== 'seen' && h('p', { class: 'hint best-know' }, `The app has not seen you play ${name}. `,
+        h('button', { type: 'button', class: 'seg', 'aria-pressed': mine === 'said', 'data-k': 'best-know-' + x.heroId, on: { click: () => { g.DBH_TABS.know(x.heroId, mine !== 'said'); draw(); } } }, 'I know this hero')),
       core && [h('h4', {}, core.short), h('p', {}, core.why)],
       why.length > 0 && [h('h4', {}, 'What makes it strong'), h('ul', { class: 'best-why' }, why)],
       guide && [h('h4', {}, 'How to play it'), h('p', {}, guide.style), h('dl', { class: 'play' }, Object.keys(PHASE).map((p) => h('div', {}, h('dt', {}, PHASE[p]), h('dd', {}, guide[p]))))],
@@ -122,13 +124,13 @@
           h('span', { class: 'best-win' }, h('span', { class: 'sr' }, ' wins '), h('b', {}, x.win.toFixed(1) + '%'), Number.isFinite(x.sure) && h('span', {}, ' ± ' + x.sure.toFixed(1))),
           h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, x.kind === 'own' ? 'Estimate' : num(x.matches) + ' matches')),
           core && h('span', { class: 'best-core' }, core.short),
-          (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'New for you'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
+          (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'Not played here yet'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
         used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + x.heroId, 'aria-label': 'Use this build for ' + hero(x.heroId).name, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
       on && details(x));
   }
 
   function draw() {
-    const played = new Set(g.DBH_TABS.played()), choices = filters(all, played);
+    const played = new Set(Object.keys(g.DBH_TABS.known()).map(Number)), choices = filters(all, played);
     if (!choices.some(([key]) => key === filter)) filter = 'all';
     const keep = (list) => list.filter((x) => filter === 'all' || tags(x, played)[filter]), sure = keep(ranked), rest = keep(unsure);
     fill(document.getElementById('page-strongest'), h('h2', { class: 'head page-head' }, 'The ', h('em', {}, 'strongest'), ' builds'),
