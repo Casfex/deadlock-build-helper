@@ -116,7 +116,7 @@ The tab "Compare builds" asks deadlock-api.com for real results of the last 14 d
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 The tab "Strongest builds" ranks the hero and build combinations that win most in this patch (`data/strongest.js`), with the win chance, how far that can be off and on how many
-matches it rests. Heroes with too few matches stand apart. "Our own build" is put together from items that win in real matches; nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Every entry says what the build is built around: the gun, melee hits, one ability, the ultimate or all abilities, counted from its items. Open an entry to see how to play the hero,
+matches it rests. Heroes with too few matches stand apart. "Our own build" was found by the computer: it tried thousands of builds per hero with items and combinations that real players buy, and kept what wins most. Nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Every entry says what the build is built around: the gun, melee hits, one ability, the ultimate or all abilities, counted from its items. Open an entry to see how to play the hero,
 which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "Copy for the game" copies one of our own builds as text for "Paste Build" in the build browser of Deadlock; for a public build you get its name and number to look it up there. "Not played here yet" marks heroes the app has not seen you play; with "I know this hero" in an open entry you take that off. The app remembers this on this computer only.
 Without `data/strongest.js` the tab is not there.
 
@@ -164,7 +164,9 @@ are skipped in a fresh copy: those pictures are not shared.
    with several versions of the advice (it needs older engines in the data folder; take those lines out otherwise).
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
-   `node sim/strongest.mjs <data dir>` makes `data/strongest.js` again, the ranking in the tab "Strongest builds".
+   The tab "Strongest builds" (`data/strongest.js`) has its own steps, with one data folder: `matches.mjs`, `pack.mjs`, `learn.mjs` (learns what an item is worth together with the
+   items you have; needs 6 GB of memory) and `strongest.mjs`, which lets the builds evolve. A new build only comes in when players who bought like it won more on later days. `--final` does the last test, on days
+   nothing was chosen with, and writes the file. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.
