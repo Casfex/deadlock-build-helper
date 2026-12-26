@@ -609,9 +609,9 @@
     const before = app.state(), out = tracker.step(e.payload, before);
     if (left && e.payload && !out.other) { left = false; out.says.unshift('New match'); }
     if (out.says.some((t) => t.startsWith('Saw you buy'))) app.sawBuy = Date.now();
+    if (out.hurt) app.hurt = out.hurt; // before the page is drawn again
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
-    if (out.hurt) app.hurt = out.hurt;
     if (out.killers) app.setKillers(out.killers);
     app.setPurse(out.purse);
     out.broker = app.broker(minutesSince(clock), clock);

@@ -46,7 +46,7 @@
         .filter((x) => isObj(x) && ids([x.itemId]).length)
         .map((x) => ({ itemId: x.itemId, consumed: ids(x.consumed), skipped: x.skipped === true }));
       out.later = (Array.isArray(s.later) ? s.later : []).filter((x) => isObj(x) && DATA.items[x.id] && PHASES.includes(x.phase)).map((x) => ({ id: x.id, phase: x.phase }));
-      if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at)) out.advice = { id: s.advice.id, at: s.advice.at };
+      if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at) && Number.isInteger(s.advice.seen)) out.advice = { id: s.advice.id, at: s.advice.at, seen: s.advice.seen };
       return out;
     }
 
@@ -865,7 +865,7 @@
     if (waiting && auto !== true) state = ENGINE.newState(state.build);
     waiting = false;
     const same = build.heroId === state.build.heroId;
-    const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
+    const next = same ? { ...state, build, skipped: [], later: [], advice: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if ((build.source === 'online' || isOwn(build)) && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));

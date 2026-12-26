@@ -2,7 +2,7 @@
 //
 // State has these fields on top of the contract in BRIEF.md:
 //   history: [{ itemId, consumed: [itemId], skipped: bool }]   one entry per buy, oldest first; undoBuy removes it
-//   advice: { id, at }   what is advised now, and how many buys there were when that started
+//   advice: { id, at, seen }   what is advised now, how many buys there were when that started, and how many at the last look
 //   later: [{ id, phase }]   advice you passed by: not first again in that phase (see letGo)
 // The history tells undoBuy which components to give back and whether the item was skipped before, and tells recommend
 // whether the last buys were counters. Saved states without it still work: undo then only removes the item, and
@@ -60,6 +60,7 @@
   const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
   const EARLIER = ['spirit']; // damage you die to that is worth an answer from the late part of the build in the mid game
   const PATIENCE = 3; // this many other buys, together at least as dear, and the player clearly does not want the advised item now
+  const AT_ONCE = 2; // more new items than this in one look: you had them already, for example when the app starts during a match
   const VERY_FED = 4.75; // enemy points from which a second, higher tier counter is worth it
 
   // ---------- reading input safely ----------
@@ -811,10 +812,12 @@
   function letGo(state, data, result) {
     const next = result && result.next, buys = historyOf(state), was = state.advice;
     if (!next) return state;
-    const id = next.itemId;
-    if (!was || was.id !== id || !(was.at <= buys.length)) return { ...state, advice: { id, at: buys.length } };
+    const id = next.itemId, count = buys.length;
+    if (!was || was.id !== id || !(was.at <= was.seen && was.seen <= count) || count - was.seen > AT_ONCE) return { ...state, advice: { id, at: count, seen: count } };
     const others = buys.slice(was.at).map((b) => b.itemId).filter((x) => !treeOf(data, id).has(x));
-    if (others.length < PATIENCE || total(data, others) < costOf(data, id) || list(state.later).some((x) => x.id === id && x.phase === result.phase)) return state;
+    if (others.length < PATIENCE || total(data, others) < costOf(data, id) || list(state.later).some((x) => x.id === id && x.phase === result.phase)) {
+      return was.seen === count ? state : { ...state, advice: { ...was, seen: count } };
+    }
     return { ...state, advice: null, later: [...list(state.later), { id, phase: result.phase }] };
   }
 
