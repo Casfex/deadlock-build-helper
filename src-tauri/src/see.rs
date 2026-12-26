@@ -152,6 +152,8 @@ pub struct Reading {
     pub damage: Option<crate::report::Damage>,
     /// How long copying the screen and the whole look took, in milliseconds.
     pub ms: (u32, u32),
+    /// How the screen was copied: "gdi", or "dxgi" in exclusive fullscreen.
+    pub how: &'static str,
     /// Heroes whose portrait has a solid background (some skin mods), which hides the mark around your own portrait.
     pub covered: Vec<u64>,
 }

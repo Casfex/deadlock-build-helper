@@ -2,6 +2,8 @@
 
 mod builds;
 mod diary;
+#[cfg(windows)]
+mod duplicate;
 mod game_fonts;
 mod lobby;
 mod pak;
@@ -91,13 +93,14 @@ impl Drops {
 }
 
 #[cfg(windows)]
-fn see_now(eyes: &see::Eyes) -> Option<see::Reading> {
+fn see_now(eyes: &see::Eyes, camera: &mut screen::Camera) -> Option<see::Reading> {
     let start = std::time::Instant::now();
-    let (top, bar) = screen::grab()?;
+    let (top, bar, how) = camera.grab()?;
     let mut copying = start.elapsed();
     let mut r = eyes.look(&top, &bar);
+    r.how = how;
     let before = std::time::Instant::now();
-    let area = if r.someone_down() { screen::grab_report() } else { None };
+    let area = if r.someone_down() { camera.grab_report() } else { None };
     copying += before.elapsed();
     r.damage = area.as_ref().and_then(report::read);
     *LAST_TOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(top);
@@ -114,11 +117,12 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
     let steam = game_fonts::steam_path();
     let mut log = lobby::Log::new(citadel.join("console.log"));
     let mut drops = Drops::default();
+    let mut camera = screen::Camera::default();
     while WATCH.load(Ordering::SeqCst) {
         if let Some(list) = steam.as_deref().and_then(builds::last_used) {
             let _ = app.emit("last-builds", list);
         }
-        let reading = see_now(&eyes);
+        let reading = see_now(&eyes, &mut camera);
         // Only with the game in front: after a crash the log still ends in the lobby.
         if let (true, Some(place)) = (reading.is_some(), log.look()) { let _ = app.emit("lobby", place); }
         let _ = app.emit("reading", reading); // null while Deadlock is not in front
@@ -126,7 +130,7 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
         for _ in 0..8 {
             std::thread::sleep(Duration::from_millis(500));
             if !WATCH.load(Ordering::SeqCst) { break; }
-            let Some(bar) = screen::grab_bar() else { continue };
+            let Some(bar) = camera.grab_bar() else { continue };
             let purse = eyes.souls_left(&bar);
             let dropped = drops.next(purse);
             // The open shop often hides your souls. Then only the items can tell that you bought something.
@@ -199,7 +203,7 @@ fn look_once() {
     let out = match game_fonts::citadel().ok_or("no game".to_string()).and_then(|c| see::Eyes::open(&c, &names("look-heroes.json"), &names("look-items.json"))) {
         Ok(eyes) => {
             let start = std::time::Instant::now();
-            let reading = see_now(&eyes);
+            let reading = see_now(&eyes, &mut screen::Camera::default());
             serde_json::json!({ "all_ms": start.elapsed().as_millis() as u64, "reading": reading }).to_string()
         }
         Err(e) => e,
