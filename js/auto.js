@@ -482,19 +482,52 @@
   const tell = () => { tracker.restart(); return tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); }); };
   button.addEventListener('click', () => {
     on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
-    if (!on) app.wait(false); // you mark everything yourself
+    if (!on) { app.wait(false); hush(); } // you mark everything yourself
     try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
     tell(); show();
   });
 
   // Alerts and the match report (js/coach.js)
   const coach = g.DBH_COACH.makeCoach(DATA);
-  let sound = true, audio = null;
+  let sound = true, voice = true, audio = null, later = 0;
   try { sound = localStorage.getItem('dbh-sound') !== 'no'; } catch { /* storage blocked */ }
   const soundButton = document.createElement('button');
   soundButton.type = 'button'; soundButton.className = 'btn';
   soundButton.title = 'A short sound when you have enough souls for the next item, and a longer one when you keep walking around with them.';
   box.insertBefore(soundButton, logButton);
+  const voiceButton = document.createElement('button'), speech = g.speechSynthesis;
+  voiceButton.type = 'button'; voiceButton.className = 'btn';
+  box.insertBefore(voiceButton, logButton);
+  try { voice = localStorage.getItem('dbh-voice') !== 'no'; } catch { /* storage blocked */ }
+  const voices = () => (speech ? speech.getVoices() : []);
+  function hush() { clearTimeout(later); if (speech) speech.cancel(); }
+  /** Says it after the sound. A new sentence takes the place of one that is still going. */
+  function speak(text, urgent) {
+    hush();
+    if (!sound || !voice || !text || !speech) return;
+    later = setTimeout(() => {
+      const own = g.DBH_COACH.pickVoice(voices());
+      if (!own) return;
+      const say = new SpeechSynthesisUtterance(text);
+      say.voice = own; say.lang = own.lang;
+      speech.speak(say);
+    }, urgent ? 1250 : 450);
+  }
+  function showVoice() {
+    const none = !speech || (voices().length > 0 && !g.DBH_COACH.pickVoice(voices()));
+    voiceButton.disabled = none;
+    voiceButton.textContent = none ? 'Voice: not found' : 'Voice: ' + (voice ? 'on' : 'off');
+    voiceButton.title = none ? 'Windows has no English voice yet. Add one in the Windows settings, under Time & language, Speech.'
+      : 'Says what to buy after the sound, so you do not have to look at this window. Needs Sound: on.';
+    voiceButton.setAttribute('aria-pressed', String(voice && !none));
+  }
+  voiceButton.addEventListener('click', () => {
+    voice = !voice;
+    try { localStorage.setItem('dbh-voice', voice ? 'yes' : 'no'); } catch { /* storage blocked */ }
+    showVoice(); speak('Shop now. Buy Extra Health.');
+  });
+  if (speech) speech.addEventListener('voiceschanged', showVoice); // the list comes in late
+  showVoice();
   function beep(urgent) {
     if (!sound) return;
     const tones = [[660, 0], [990, .14]], loud = urgent ? .26 : .18;
@@ -510,7 +543,7 @@
     } catch { /* no sound device */ }
   }
   const showSound = () => { soundButton.textContent = sound ? 'Sound: on' : 'Sound: off'; soundButton.setAttribute('aria-pressed', String(sound)); };
-  soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); beep(); });
+  soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); hush(); beep(); });
   showSound();
 
   tauri.event.listen('watch-failed', (e) => { failed = true; app.wait(false); bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
@@ -526,7 +559,7 @@
     if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
-    if (heard.ring) beep(heard.urgent);
+    if (heard.ring) { beep(heard.urgent); speak(heard.say, heard.urgent); }
     line = !e.payload ? 'Waiting until Deadlock is in front'
       : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : lobby ? 'In the lobby as ' + lobby + '. Another hero in the match? Then the build changes by itself' : 'Watching. No match on screen yet';
     show();

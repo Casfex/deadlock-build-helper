@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
 const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
@@ -91,4 +91,18 @@ test('damaged saved results are fetched again', () => {
   const good = { at: 5, rows: [] };
   for (const x of [null, 5, 'x', [], { 1: null, 2: { at: 'x', rows: [] }, 3: { at: 1 } }]) assert.deepEqual(usable(x), {});
   assert.deepEqual(usable({ 1: good, 2: 7 }), { 1: good });
+});
+test('every sound comes with a short sentence to say, and only then', () => {
+  const said = (n, o, next = NEXT) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, o, {}, next); assert.equal(!!x.say, x.ring); if (x.say) all.push(x.say); } return all; };
+  assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin.', 'Shop now. Buy Metal Skin.']);
+  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
+  assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin.']);
+  assert.deepEqual(said(3, { broker: 2 }), ['Free tier 2 item at the Broker.']);
+  assert.deepEqual(said(9, { purse: 900 }), []);
+});
+test('only an English voice on this computer speaks', () => {
+  const v = (name, lang, localService, d = false) => ({ name, lang, localService, default: d });
+  assert.equal(pickVoice([]), null); assert.equal(pickVoice([v('online', 'en-US', false, true), v('Dutch', 'nl-NL', true, true)]), null);
+  assert.equal(pickVoice([v('Dutch', 'nl-NL', true, true), v('George', 'en-GB', true), v('Zira', 'en-US', true)]).name, 'Zira');
+  assert.equal(pickVoice([v('Zira', 'en-US', true), v('George', 'en-GB', true, true)]).name, 'George');
 });

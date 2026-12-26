@@ -23,11 +23,12 @@
     };
     reset(clock() / 1000);
 
-    /** r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
+    /** Gives the line to show, and with every ring a short sentence to say out loud.
+     *  r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
      *  on = the ability the item goes on. */
     function step(r, out, next) {
       const now = clock() / 1000;
-      if (!r || out.other) return { message: null, ring: false, report: null, tips: [] };
+      if (!r || out.other) return { message: null, ring: false, say: '', report: null, tips: [] };
       const foes = out.state.enemies.map((e) => e.heroId);
       const others = foes.length >= 4 && c.foes.length >= 4 && foes.filter((id) => c.foes.includes(id)).length <= 2;
       if (out.says.includes('New match') || others || now - c.last > 20 * 60) reset(now);
@@ -65,7 +66,7 @@
       if (!out.dead) c.diedAt = false;
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
-      let ring = false, urgent = false;
+      let ring = false, urgent = false, say = '';
       const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
       const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
@@ -76,6 +77,7 @@
         if (!out.dead && c.rings < (late ? 1 : TIMES) && (!c.rings || (urgent && (!c.urged || now - c.rungAt >= REMIND)))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
         // While you are dead you cannot do anything else, and the shop opens.
         if (out.dead && !c.diedAt) { ring = true; c.diedAt = true; }
+        if (ring) say = (out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + (next.sell ? `Sell ${next.sell}, then buy ${next.name}.` : `Buy ${next.name}.`);
         if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         if (!out.dead && pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
@@ -96,9 +98,9 @@
       const tell = band && band === c.band && now - c.bandAt < TEAM_SHOW;
       if (tell && band > 0) all.push({ kind: 'power', text: `Your team is ${Math.round((out.teamLead - 1) * 100)}% ahead on souls. Group up and take an objective.` });
       else if (tell) all.push({ kind: 'farm', text: `Your team is ${Math.round((1 - out.teamLead) * 100)}% behind on souls. Farm safe lanes, and fight only near your own objectives.` });
-      if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) ring = true; }
+      if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
-      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, report: report() };
+      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, say, report: report() };
     }
 
     /** Null until the app followed the match for five minutes. */
@@ -125,7 +127,13 @@
     return [['What killed you', killed], ['Your souls', souls], ['Next time', next]];
   }
 
-  const X = { makeCoach, lines };
+  /** The voice to speak with: English and on this computer. Online voices send the text away, so without a local one the app stays silent. */
+  function pickVoice(voices) {
+    const own = (voices || []).filter((v) => v.localService === true && /^en([-_]|$)/i.test(v.lang));
+    return own.find((v) => v.default) || own.find((v) => /^en[-_]US/i.test(v.lang)) || own[0] || null;
+  }
+
+  const X = { makeCoach, lines, pickVoice };
   g.DBH_COACH = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);
