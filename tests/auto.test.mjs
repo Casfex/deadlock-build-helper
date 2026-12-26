@@ -391,3 +391,25 @@ test('the log keeps every glance, also one that led to nothing, and the items of
   // The purchase is on the list in the very look after it, thanks to the glance.
   assert.deepEqual([n, n + 1].map((k) => again.right - replay(looks.slice(0, k)).right), [2, 1]);
 });
+
+test('one payment is one purchase, also when a wrong icon shows up in the same look', () => {
+  const plain = (cost) => Object.values(DATA.items).filter((i) => i.cost === cost && !i.components.length && !i.active), own = plain(800)[0], real = plain(6400)[0], wrong = plain(1600)[0], second = plain(1600)[1];
+  const at = (items, purse) => ({ ...look({ items: items.map((i) => i.name) }), purse });
+  const go = () => { const t = makeTracker(DATA, ENGINE); return { t, s: run(t, start(), at([own], 9000), 6).s }; };
+  let { t, s } = go();
+  s = run(t, s, at([own, wrong, real], 2620), 3).s;
+  assert.deepEqual(s.owned, [own.id, real.id], 'the dear one took the whole drop');
+  // The same when the item was seen between two looks: the next look sees the same drop once more.
+  ({ t, s } = go());
+  s = t.glance({ drop: 1, before: 9000, purse: 2600, items: [own.id, real.id], maybe: [], shop: true }, s);
+  if (!s) { ({ t, s } = go()); const g = { drop: 1, before: 9000, purse: 2600, items: [own.id, real.id], maybe: [], shop: true }; t.glance(g, s); s = t.glance(g, s); } // not in this build: seen twice
+  s = run(t, s.state, at([own, wrong, real], 2620), 3).s;
+  assert.deepEqual(s.owned, [own.id, real.id]);
+  // Two real purchases at once still count.
+  ({ t, s } = go());
+  assert.deepEqual(run(t, s, at([own, wrong, second], 5900), 2).s.owned, [own.id, wrong.id, second.id]);
+  // And the next payment is free to pay for something else.
+  ({ t, s } = go());
+  s = run(t, s, at([own, real], 2620), 2).s;
+  assert.deepEqual(run(t, s, at([own, real, wrong], 1050), 2).s.owned, [own.id, real.id, wrong.id]);
+});

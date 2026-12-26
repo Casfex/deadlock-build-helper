@@ -30,7 +30,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -188,6 +188,9 @@
       m.hint = only && only.id; m.hintAge = 0;
       if (!only || ((hidden || !planned(state).has(only.id)) && !twice)) return null;
       const { id, sold } = only, says = ['Saw you buy ' + DATA.items[id].name];
+      // Your souls pay for one item only. The last reading may have seen this drop already; otherwise the next one will.
+      const cost = price(id) - (sold ? DATA.items[sold].cost / 2 : 0);
+      if (!hidden && m.purses.length > 1 && m.purses.at(-1) < g.before - cost / 2) m.used[m.used.length - 1] += cost; else m.owed += cost;
       if (hidden) m.purse = Math.max(0, m.purse - price(id)); else { m.purse = g.purse; m.drop = g.drop; }
       m.auto.add(id); m.hint = null;
       m.bar = g.items.slice();
@@ -216,7 +219,7 @@
       m.full = m.full || isFull(r);
       if (!m.full) return { state, says, hero: null, foes: 0, purse: null, other: true };
       const visible = readPlayers(r, state.build.heroId);
-      if (r.purse != null) { m.purse = r.purse; m.purseAge = 0; m.purses.push(r.purse); if (m.purses.length > 8) m.purses.shift(); } else if (++m.purseAge > 5) m.purse = null;
+      if (r.purse != null) { m.purse = r.purse; m.purseAge = 0; m.purses.push(r.purse); m.used.push(m.owed); m.owed = 0; if (m.purses.length > 8) { m.purses.shift(); m.used.shift(); } } else if (++m.purseAge > 5) m.purse = null;
       // What was on the list before the app started watching: from earlier in this match, or from an old one.
       if (!m.carried) m.carried = { owned: new Set(state.owned), enemies: state.enemies.map((e) => e.heroId), checked: !state.owned.length };
 
@@ -313,15 +316,23 @@
         there.forEach((id) => m.seen.set(id, (m.seen.get(id) || 0) + 1));
         // Buying costs souls. The icon and the right drop in your souls in the same look: bought.
         // Without a drop an item has to stay in view longer: an empty slot can look like one.
-        const paid = (id, looks) => {
+        const priceOf = (id) => {
           const parts = [...inside(id)].filter((c) => state.owned.includes(c)).reduce((sum, c) => sum + DATA.items[c].cost, 0);
           // Sold something in the same visit? Half its price came back, so your souls dropped less.
           const back = state.owned.filter((o) => m.auto.has(o) && !there.includes(o) && replaced(o) && !inside(id).has(o)).reduce((sum, o) => sum + DATA.items[o].cost / 2, 0);
-          const price = Math.max(DATA.items[id].cost - parts - back, 400) * 0.8;
-          return m.purses.some((p, i) => i && i >= m.purses.length - looks && m.purses[i - 1] - p >= price);
+          return Math.max(DATA.items[id].cost - parts - back, 400);
         };
-        const bought = there.filter((id) => m.seen.get(id) >= (r.purse != null && paid(id, 1) ? 1 : m.purses.length < 2 || paid(id, 8) ? SURE : 5) && !state.owned.includes(id) && !m.ignored.has(id))
-          .sort((a, b) => DATA.items[a].cost - DATA.items[b].cost);
+        /** Which drop in your souls paid for this, less what other items already took from it. */
+        const paid = (id, looks) => m.purses.findLastIndex((p, i) => i && i >= m.purses.length - looks && m.purses[i - 1] - p - m.used[i] >= priceOf(id) * 0.8);
+        // The dearest item that fits the drop goes first, then the one that was in view longest.
+        const bought = there.filter((id) => !state.owned.includes(id) && !m.ignored.has(id))
+          .sort((a, b) => DATA.items[b].cost - DATA.items[a].cost || m.seen.get(b) - m.seen.get(a))
+          .filter((id) => {
+            const now = r.purse != null ? paid(id, 1) : -1, at = now > 0 ? now : paid(id, 8);
+            if (m.seen.get(id) < (now > 0 ? 1 : m.purses.length < 2 || at > 0 ? SURE : 5)) return false;
+            if (at > 0) m.used[at] += priceOf(id);
+            return true;
+          }).sort((a, b) => DATA.items[a].cost - DATA.items[b].cost || there.indexOf(a) - there.indexOf(b));
         for (const id of bought) { state = ENGINE.buy(state, id, DATA); m.auto.add(id); }
         if (bought.length) says.push('Saw you buy ' + bought.map((id) => DATA.items[id].name).join(', '));
         there.forEach((id) => { if (state.owned.includes(id)) m.auto.add(id); });
