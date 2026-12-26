@@ -1,4 +1,4 @@
-/* Turns a build into the text Deadlock understands: Build Browser, Build Options, "Paste Build". The game makes the same text with "Copy to Clipboard":
+/* Turns a build into the text Deadlock understands: Build Browser, Create new Build, the button "Paste Build". The game makes the same text with "Copy to Clipboard":
    the build as a protobuf message, packed as zstd, written as base64. */
 (function (g) {
   'use strict';
@@ -15,7 +15,8 @@
       ...s.items.flatMap((id) => { const on = target(id); return bytes(1, [...int(1, id), ...(on ? int(5, on) : [])]); }),
       ...text(2, s.name), ...text(3, s.note || ''), ...float(4, Math.max(300, s.items.length * 90 + 29)), ...float(5, 171), ...(s.role === 'core' ? [] : int(6, 1))]));
     const seen = {}, steps = order.map((id) => { const tier = seen[id] = seen[id] === undefined ? 0 : seen[id] + 1; return bytes(1, [...int(1, id), ...int(2, tier ? 1 : 2), ...int(3, -[1, 1, 2, 5][tier])]); });
-    return [...int(1, 0), ...int(2, build.heroId), ...int(3, 0), ...int(4, now), ...text(5, name), ...text(6, about), ...int(7, 0), ...int(8, 0), ...int(9, 0),
+    // The build number may be anything but 0: with 0 the game does nothing at all, without a word (tried in the game, December 2026).
+    return [...int(1, 1), ...int(2, build.heroId), ...int(3, 0), ...int(4, now), ...text(5, name), ...text(6, about), ...int(7, 0), ...int(8, 0), ...int(9, 0),
       ...bytes(10, [...parts.flat(), ...(steps.length ? bytes(2, steps.flat()) : [])])];
   }
   /** A zstd frame that holds the bytes as they are: valid for every reader, and no packing code needed. */

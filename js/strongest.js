@@ -115,7 +115,7 @@
     const own = x.kind === 'own', done = copied && copied.heroId === x.heroId;
     if (own && !g.DBH_GAMECODE) return null;
     return [h('h4', {}, 'Use it in the shop of the game'),
-      h('p', {}, own ? 'Copy it, then open Builds (B) in the game as ' + hero(x.heroId).name + ', go to Build Browser and choose Paste Build. It stays on your own account until you publish it.'
+      h('p', {}, own ? 'Copy it, then open Builds (B) in the game as ' + hero(x.heroId).name + ', go to Build Browser and choose Create new Build. At the top, click the first small button after the i: Paste Build. Then choose Save Changes. Only you see it until you publish it.'
         : ['In the game, open Builds (B) as ' + hero(x.heroId).name + ', go to Build Browser, Public, type ', h('strong', {}, String(x.build.id)), ' in the search box and press Enter. Its name is ', h('strong', {}, x.build.name), '.']),
       h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.heroId, on: { click: () => copy(x.heroId, own ? gameCode(x) : String(x.build.id)) } }, own ? 'Copy for the game' : 'Copy the number'),
         h('span', { role: 'status' }, done && (copied.ok ? 'Copied.' : 'Could not copy. Try again.')))];

@@ -15,7 +15,7 @@ function read(b) {
 const all = (m, f) => m.filter((x) => x[0] === f).map((x) => x[1]), one = (m, f) => all(m, f)[0];
 function build(text) {
   const m = read(unpack(Buffer.from(text, 'base64'))), d = read(one(m, 10));
-  return { heroId: one(m, 2), name: one(m, 5).toString(), about: one(m, 6).toString(),
+  assert.ok(one(m, 1) > 0, 'the game ignores a build with number 0'); return { heroId: one(m, 2), name: one(m, 5).toString(), about: one(m, 6).toString(),
     parts: all(d, 1).map(read).map((c) => ({ name: one(c, 2).toString(), items: all(c, 1).map(read).map((x) => [one(x, 1), one(x, 5) || null]), size: [one(c, 4), one(c, 5)], optional: !!one(c, 6) })),
     order: all(read(one(d, 2)), 1).map(read).map((x) => [one(x, 1), one(x, 2), one(x, 3)]) };
 }
