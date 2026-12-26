@@ -93,7 +93,7 @@ from the `console.log` the game writes when started with `-condebug`. Without th
 
 It also:
 - loads the build you last used in the game for your hero, from a small file Deadlock keeps in your Steam folder (read-only).
-  A build you pick in the app stays for your matches with that hero, until you pick another one in the app or in the game, or close the app. Private builds cannot be found online.
+  A build you pick in the app stays for your matches with that hero, until you pick another one in the app or in the game, or close the app. One of our own builds also stays when another build is active in the game, and after a restart. Private builds cannot be found online.
 - reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you.
 - says under "What is hurting you" what to watch out for and why: which strong enemies bring it, or that it killed you. You only tap there when the app misses something.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the

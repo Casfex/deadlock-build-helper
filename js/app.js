@@ -156,7 +156,10 @@
     return saved.map((b) => (isOwn(b) && (list.find((x) => x && x.build && x.build.id === b.id) || {}).build) || b);
   }
 
-  if (typeof module !== 'undefined') module.exports = { isOwn, renew, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  /** Your last pick for this hero, when that is a build of our own. The game does not know it, so what is active in the game may not replace it. */
+  function ownPick(saved, heroId) { const b = saved.find((x) => x.heroId === heroId); return b && isOwn(b) ? b : null; }
+
+  if (typeof module !== 'undefined') module.exports = { isOwn, renew, ownPick, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -851,6 +854,9 @@
     else search.focus();
   }
 
+  /** You picked the build of the game again, so the game decides from now on. */
+  function forgetOwn(heroId) { savedBuilds = savedBuilds.filter((b) => !(b.heroId === heroId && isOwn(b))); store(KEY_BUILDS, JSON.stringify(savedBuilds)); }
+
   function wait(on) { if (waiting !== on) { waiting = on; render(); } }
 
   function useBuild(build, auto) {
@@ -906,7 +912,7 @@
         }
         // First the build you last used in the game for this hero, so you do not end up with someone's copy of it.
         const heroId = Number(heroSel.value), used = !q.value.trim() && g.DBH_APP.gameBuilds[hero(heroId).code];
-        const own = used ? await buildFor(heroId, [], true, used).catch(() => null) : null;
+        const own = used ? await buildFor(heroId, [], true, used, true).catch(() => null) : null;
         if (mine !== ctrl) return;
         if (own) {
           const listed = found.findIndex((f) => f.build.id === own.id);
@@ -914,7 +920,7 @@
           found.unshift({ build: own, info: 'The build you last used in the game', game: true });
         }
         if (!found.length) message('No builds found', q.value.trim() ? 'Try a shorter name or another hero.' : 'Try another hero.');
-        else results.replaceChildren(h('ul', { class: 'result-list' }, found.map((f) => row(f.build, f.info, () => useBuild(f.build, f.game))))); // the game's build keeps following the game
+        else results.replaceChildren(h('ul', { class: 'result-list' }, found.map((f) => row(f.build, f.info, () => { if (f.game) forgetOwn(f.build.heroId); useBuild(f.build, f.game); })))); // the game's build keeps following the game
       } catch (e) {
         if (mine !== ctrl) return;
         message('Could not reach the build list', 'Check your internet. The builds above still work.', true);
@@ -978,7 +984,10 @@
   });
 
   /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
-  async function buildFor(heroId, items, fresh, gameBuild) {
+  /** exact = really the build of the game, also when you picked one of our own. */
+  async function buildFor(heroId, items, fresh, gameBuild, exact) {
+    const mine = !exact && ownPick(savedBuilds, heroId);
+    if (mine) return mine;
     // The build you last used in the game itself comes first.
     if (gameBuild) {
       const have = savedBuilds.concat(DATA.defaultBuild).find((b) => b.id === gameBuild && b.heroId === heroId);

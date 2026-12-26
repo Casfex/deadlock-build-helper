@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url), DATA = require('../data/game-data.js'), KNOW = require('../data/knowledge.js'), ENGINE = require('../js/engine.js');
-const { entries, split, tags, filters, byPhase, about, focus } = require('../js/strongest.js'), { makeReader, isOwn, renew } = require('../js/app.js');
+const { entries, split, tags, filters, byPhase, about, focus } = require('../js/strongest.js'), { makeReader, isOwn, renew, ownPick } = require('../js/app.js');
 const { cleanBuild, readMatch, writeMatch } = makeReader(DATA, KNOW, ENGINE);
 const text = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
@@ -73,4 +73,11 @@ test('what a build is built around follows from its items', () => {
   assert.equal(of(pair, on(5, 6)).kind, 'all', 'spread over two abilities');
   assert.equal(of(['Extra Spirit', 'Indomitable']).alive, true);
   assert.equal(focus({ ...entry(13, 50).build, sections: [] }, DATA, IMBUE), null);
+});
+
+test('a build of our own that you picked last goes before the one of the game', () => {
+  const own = { id: -13, heroId: 13 }, online = { id: 500, heroId: 13 }, other = { id: 600, heroId: 2 };
+  assert.equal(ownPick([other, own, online], 13), own);
+  assert.equal(ownPick([online, own], 13), null, 'you picked an online one after it');
+  assert.equal(ownPick([own], 2), null);
 });
