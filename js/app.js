@@ -149,7 +149,14 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
-  if (typeof module !== 'undefined') module.exports = { against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  /** Our own builds (js/strongest.js) have the hero's number below zero as their id. They are made again for every patch, so a saved one takes over the newest version. */
+  const isOwn = (build) => build.id < 0;
+  function renew(saved, strongest) {
+    const list = (strongest && Array.isArray(strongest.list) && strongest.list) || [];
+    return saved.map((b) => (isOwn(b) && (list.find((x) => x && x.build && x.build.id === b.id) || {}).build) || b);
+  }
+
+  if (typeof module !== 'undefined') module.exports = { isOwn, renew, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -314,7 +321,7 @@
     if (!state) state = ENGINE.newState(DATA.defaultBuild);
     try {
       const list = JSON.parse(read(KEY_BUILDS));
-      if (Array.isArray(list)) savedBuilds = list.map(cleanBuild).filter(Boolean).slice(0, 8);
+      if (Array.isArray(list)) savedBuilds = renew(list.map(cleanBuild).filter(Boolean), g.DBH_STRONGEST).map(cleanBuild).filter(Boolean).slice(0, 8);
     } catch (e) { /* the list of imported builds is only a convenience */ }
     render();
   }
@@ -852,7 +859,7 @@
     waiting = false;
     const same = build.heroId === state.build.heroId;
     const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
-    if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
+    if ((build.source === 'online' || isOwn(build)) && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
     }
@@ -875,7 +882,7 @@
 
     const local = [DATA.defaultBuild].concat(savedBuilds);
     const localList = h('ul', { class: 'result-list' }, local.map((b) =>
-      row(b, hero(b.heroId).name + ', ' + count(b) + ' items' + (b.source === 'online' ? ', saved here' : ', always available'), () => useBuild(b))));
+      row(b, hero(b.heroId).name + ', ' + count(b) + ' items' + (isOwn(b) ? ', our own build, saved here' : b.source === 'online' ? ', saved here' : ', always available'), () => useBuild(b))));
 
     const message = (title, text, retry) => results.replaceChildren(h('div', { class: 'msg', role: 'status' }, h('strong', {}, title), h('p', {}, text),
       retry ? h('button', { type: 'button', class: 'btn', on: { click: search } }, 'Try again') : ''));
@@ -1014,6 +1021,6 @@
     lobby(build) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, ENGINE.newState(build)); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => threatLabel(k).toLowerCase()) } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
-    ui: { h, fill, num, hero, heroPic, readOnline, icon }
+    ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
