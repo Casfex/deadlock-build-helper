@@ -29,7 +29,7 @@ function replay(build, incomes, { know = K, set = () => ({}) } = {}) {
   return { list, stuck, over: most, actives };
 }
 const LADDER = Array.from({ length: 23 }, (_, i) => 1000 + i * 2000); // up to 45,000 souls, about 40 minutes
-/** Names and notes inside a public build are the author's own words: only the items and their order go into the file. */
+/** Section names and notes inside a public build are the author's own words: only its title, to find it in the game, the items and their order go into the file. */
 const plain = (b) => { const n = {}; return { ...b, sections: b.sections.map((s) => { const name = `${s.phase[0].toUpperCase() + s.phase.slice(1)}${s.role === 'core' ? '' : ' options'}`; n[name] = (n[name] || 0) + 1; return { ...s, name: n[name] > 1 ? `${name} ${n[name]}` : name, note: '' }; }) }; };
 /** Advice from the first souls to a long match, alone and against a team with a strong lane opponent. */
 const works = (b) => { const rich = Array.from({ length: 58 }, (_, i) => 800 * (i + 1)), team = HEROES.filter((h) => h !== b.heroId).slice(0, 6).map((heroId, i) => ({ heroId, fed: i === 0 ? 2 : i === 1 ? 1 : 0, lane: i === 0 }));
@@ -141,7 +141,7 @@ console.log(`\n(b) SCORES, ${played.length} players of held-out matches, own les
 
 // ---------- the choice and the file ----------
 const one = (x) => Math.round(10 * x) / 10, list = HEROES.map((h) => {
-  const p = best[h], a = gains[0].h[h], b = gains[1].h[h], mine = a.raw > 0 && a.mean - 1.96 * a.se > 0, build = mine ? own[h] : { ...p.build, name: `${D.heroes[h].name}: best public build` };
+  const p = best[h], a = gains[0].h[h], b = gains[1].h[h], mine = a.raw > 0 && a.mean - 1.96 * a.se > 0, build = mine ? own[h] : p.build;
   // Uncertain: chance, that builds and heroes move from week to week, half of what was taken off for practice, and for an own build also half of its gain.
   const win = base[h] + p.eff + (mine ? b.mean : 0), sure = 1.96 * Math.sqrt(2500 / p.n + drift ** 2 + baseDrift ** 2 + (p.practice / 2) ** 2 + (mine ? b.se ** 2 + (b.mean / 2) ** 2 : 0)), n = mine ? rows.filter((q) => q[2] === h).length : p.n;
   const why = [...new Set(build.sections.filter((s) => s.role === 'core').flatMap((s) => s.items.filter((i) => usable(i) && cost(i) >= 1600 && V.own[h][i] !== undefined).map((i) => [i, score(h, i, ['early', 'mid', 'late'].indexOf(s.phase))])).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]).map((x) => x[0]))].slice(0, 4);
