@@ -609,11 +609,14 @@ test('a threat says whether it counts now and which strong enemies bring it', ()
 test('advice you keep passing by steps back, until the next phase', () => {
   const r = rec(st({ phase: 'early' })), id = r.next.itemId, price = data.items[id].cost;
   const first = E.letGo(st({ phase: 'early' }), data, r);
-  assert.deepEqual(first.advice, { id, at: 0 });
+  assert.deepEqual(first.advice, { id, at: 0, seen: 0 });
   assert.equal(E.letGo(first, data, r), first, 'nothing new, same state');
   const other = Object.values(data.items).filter((i) => i.id !== id && i.cost >= price && i.tier !== 5 && !(data.items[id].components || []).includes(i.id)).map((i) => ({ itemId: i.id, consumed: [], skipped: false }));
   assert.equal(E.letGo({ ...first, history: other.slice(0, 2) }, data, r).later, first.later, 'two other buys say little');
-  const gone = E.letGo({ ...first, history: other.slice(0, 3) }, data, r);
+  const late = E.letGo({ ...first, history: other.slice(0, 3) }, data, r);
+  assert.deepEqual([late.later, late.advice], [first.later, { id, at: 3, seen: 3 }], 'three at once: the app only now sees what you already had');
+  const two = E.letGo({ ...first, history: other.slice(0, 2) }, data, r);
+  const gone = E.letGo({ ...two, history: other.slice(0, 3) }, data, r);
   assert.deepEqual([gone.later, gone.advice], [[{ id, phase: r.phase }], null]);
   const now = rec(st({ phase: 'early', later: gone.later }));
   assert.notEqual(now.next.itemId, id);

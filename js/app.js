@@ -46,7 +46,7 @@
         .filter((x) => isObj(x) && ids([x.itemId]).length)
         .map((x) => ({ itemId: x.itemId, consumed: ids(x.consumed), skipped: x.skipped === true }));
       out.later = (Array.isArray(s.later) ? s.later : []).filter((x) => isObj(x) && DATA.items[x.id] && PHASES.includes(x.phase)).map((x) => ({ id: x.id, phase: x.phase }));
-      if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at)) out.advice = { id: s.advice.id, at: s.advice.at };
+      if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at) && Number.isInteger(s.advice.seen)) out.advice = { id: s.advice.id, at: s.advice.at, seen: s.advice.seen };
       return out;
     }
 
