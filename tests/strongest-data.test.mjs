@@ -25,6 +25,11 @@ test('builds have the shape of normalizeBuild, with items you can buy', () => {
     for (const s of b.sections) { assert.ok(['early', 'mid', 'late'].includes(s.phase) && ['core', 'counter', 'situational'].includes(s.role) && typeof s.ordered === 'boolean' && s.items.length && s.name); for (const i of s.items) assert.ok(D.items[i]?.tier < 5, `${name(x)}: ${i}`); }
     assert.ok(x.why.length <= 4 && x.why.every((i) => core(b).includes(i)), name(x)); }
 });
+test('own builds say how they did against the best public build; Grey Talon has an answer to every threat', () => {
+  for (const x of X.list) if (x.kind === 'own') { assert.ok(Number.isFinite(x.over.by) && x.over.sure > 0 && x.over.id > 0 && x.over.name, name(x)); } else assert.equal(x.over, undefined);
+  const all = X.list.find((x) => x.heroId === 17).build.sections.flatMap((s) => s.items);
+  for (const key of ['gun', 'spirit', 'healing', 'cc', 'burst']) assert.ok(all.some((i) => [...tree(i)].some((j) => K.threats[key].items.includes(j))), key);
+});
 test('own builds: left to right, nothing twice, no part after its upgrade, at most 4 active items', () => {
   for (const x of X.list.filter((y) => y.kind === 'own')) { const list = core(x.build), all = x.build.sections.flatMap((s) => s.items); assert.equal(new Set(all).size, all.length, name(x)); assert.ok(x.build.sections.filter((s) => s.role === 'core').every((s) => s.ordered));
     list.forEach((id, i) => assert.ok(!list.slice(0, i).some((b) => tree(b).has(id)), `${name(x)}: ${D.items[id].name}`)); const kept = list.filter((id) => !list.some((b) => b !== id && tree(b).has(id))); assert.ok(kept.filter((id) => D.items[id].active).length <= 4, name(x)); }

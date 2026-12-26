@@ -78,6 +78,9 @@ function compose(h) {
   const x = made[h]; if (!x || x.bad) return null; const sections = stages.map((phase, s) => ({ name: NAMES[s][0], note: '', phase, role: 'core', max: null, min: 0, ordered: true, items: x.items.filter((_, k) => x.stage[k] === s) })).filter((s) => s.items.length);
   // Answers: for every threat the two items that do best on this hero, so the advice still has something to choose from.
   const n = HEROES.indexOf(h), have = closure(x.items), extra = [[], []], own = x.items.map(index); for (const t of Object.values(K.threats)) for (const s of [1, 2]) { const value = (i) => worth(n, index(i), [1, 4, 7][s], own.filter((y) => H[n].bought[0][y] > 0.2)); const i = t.items.filter((y) => usable(y) && index(y) >= 0 && !have.has(y) && !x.items.some((g) => tree(y).has(g)) && (s === 1 ? [1600, 3200] : [3200, 6400]).includes(cost(y)) && H[n].bought[s][index(y)] >= 0.02 && value(y) > -1.5).sort((a, b) => value(b) - value(a)).find((y) => !extra.flat().includes(y)); if (i) extra[s - 1].push(i); }
+  // A threat without any answer yet: the best item that at least some players of the hero (0.5%) buy and that does not cost win chance. Few buy these, so this is a careful choice, not a proven one.
+  for (const key of ['gun', 'spirit', 'healing', 'cc', 'burst']) { const all = [...x.items, ...extra.flat()]; if (all.some((y) => [...tree(y)].some((z) => K.threats[key].items.includes(z)))) continue;
+    const value = (i) => mean([1, 2].map((s) => worth(n, index(i), [1, 4, 7][s], own.filter((y) => H[n].bought[0][y] > 0.2)))), i = K.threats[key].items.filter((y) => usable(y) && index(y) >= 0 && !have.has(y) && !all.some((g) => tree(y).has(g) || tree(g).has(y)) && cost(y) >= 3200 && H[n].bought[2][index(y)] >= 0.005 && value(y) > 0).sort((a, b) => value(b) - value(a))[0]; if (i) extra[cost(i) > 3200 ? 1 : 0].push(i); }
   extra.forEach((items, s) => { if (items.length) sections.push({ name: s ? 'Late answers' : 'Answers', note: 'Only when the enemy team asks for it.', phase: s ? 'late' : 'mid', role: 'situational', max: null, min: 0, ordered: false, items }); });
   return { id: -h, name: `${D.heroes[h].name}: strongest items`, heroId: h, source: 'builtin', sections };
 }
@@ -115,11 +118,12 @@ const one = (x) => Math.round(10 * x) / 10, list = HEROES.map((h) => {
   const win = base[h] + p.eff + (mine ? b.mean : 0), sure = 1.96 * Math.sqrt(2500 / p.n + drift ** 2 + baseDrift ** 2 + (p.practice / 2) ** 2 + (mine ? b.se ** 2 + (b.mean / 2) ** 2 : 0)), n = mine ? A.count[HEROES.indexOf(h)] + Z.count[HEROES.indexOf(h)] : p.n;
   const why = [...new Set(points(h, build).filter((x) => cost(x[0]) >= 1600 && x[1] > 0).sort((x, y) => y[1] - x[1]).map((x) => x[0]))].slice(0, 4);
   console.log(`${D.heroes[h].name.padEnd(15)} win ${win.toFixed(1)} +-${sure.toFixed(1)} base ${base[h].toFixed(1)} ${(mine ? 'own' : 'public').padEnd(6)} n ${String(n).padStart(6)} easy ${easy[h]} | public ${best[h].b} ${p.eff.toFixed(1)} | own less public ${b.raw.toFixed(1)} +-${(1.96 * b.rawSe).toFixed(1)} -> ${b.mean.toFixed(1)}`);
-  return { heroId: h, win: one(win), sure: one(sure), base: one(base[h]), matches: n, unsure: n < 1000 || sure > 4, kind: mine ? 'own' : 'public', easy: easy[h], why, build };
+  return { heroId: h, win: one(win), sure: one(sure), base: one(base[h]), matches: n, unsure: n < 1000 || sure > 4, kind: mine ? 'own' : 'public', easy: easy[h], ...(mine ? { over: { by: one(b.raw), sure: one(1.96 * b.rawSe), id: best[h].b, name: best[h].build.name } } : {}), why, build };
 }).sort((a, b) => b.win - a.win || a.heroId - b.heroId);
 const data = { made: Math.floor(Date.now() / 1000), patch: PATCH, from: FROM, to: new Date(last * 1000).toISOString().slice(0, 10), matches, list };
 fs.writeFileSync(OUT, `// The strongest build of every hero in this patch, best first. Made by sim/strongest.mjs from real matches (deadlock-api.com). Do not edit by hand.
 // win: expected win chance in % for an average player, sure: +- points, base: the same hero whatever the build. matches at the top: the ones of which every purchase was read.
+// over: how many points an own build won more than the best public one in the last test.
 // kind own: made by a computer that tried thousands of builds, and players who bought like it won more on later days. Otherwise the best public build.
 (function (g) { const X = {
   made: ${data.made}, patch: '${data.patch}', from: '${data.from}', to: '${data.to}', matches: ${data.matches}, list: [

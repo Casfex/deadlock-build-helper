@@ -121,12 +121,21 @@
         h('span', { role: 'status' }, done && (copied.ok ? 'Copied.' : 'Could not copy. Try again.')))];
   }
 
+  /** What the last test said about an own build next to the best public one, also when that is not flattering. */
+  function tested(x) {
+    const { by, sure, id, name } = x.over || {};
+    if (!Number.isFinite(by) || !Number.isFinite(sure)) return null;
+    const proven = by - sure > 0, says = Math.abs(by) < .05 ? 'did as well as' : 'did ' + points(Math.abs(by)) + (by > 0 ? ' better' : ' worse') + ' than';
+    return h('p', { class: 'hint' }, `In the last test it ${says} the best public build, give or take ${sure.toFixed(1)}. `, proven ? null : ['So it is ', h('strong', {}, 'not proven better'), `. You can also try the public one: "${name}", number ${id}.`]);
+  }
+
   function details(x) {
     const name = hero(x.heroId).name, core = around(x), mine = g.DBH_TABS.known()[x.heroId], guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
     return h('div', { class: 'best-more', id: 'best-' + x.heroId },
       h('p', { class: 'hint' }, x.kind === 'own' ? `Our own build: put together from items that win in real matches. Nobody has played it as a whole yet, so its win chance is an estimate, from ${num(x.matches)} players of this hero who bought more or fewer of these items.` : 'Public build: made by a player, and the best public one we found.',
         Number.isFinite(x.base) && ` ${name} wins ${x.base.toFixed(1)}% whatever the build.`,
         tags(x, new Set()).easy && ` Players new to ${name} lose ${points(x.easy)} less than players new to other heroes.`),
+      x.kind === 'own' && tested(x),
       mine !== 'seen' && h('p', { class: 'hint best-know' }, `The app has not seen you play ${name}. `,
         h('button', { type: 'button', class: 'seg', 'aria-pressed': mine === 'said', 'data-k': 'best-know-' + x.heroId, on: { click: () => { g.DBH_TABS.know(x.heroId, mine !== 'said'); draw(); } } }, 'I know this hero')),
       core && [h('h4', {}, core.short), h('p', {}, core.why)],
