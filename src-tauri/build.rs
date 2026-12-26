@@ -2,20 +2,23 @@
 // the app reads those from the player's own game install, so the exe can be shared.
 use std::{fs, path::Path};
 
-const FILES: [&str; 17] = [
+const FILES: [&str; 18] = [
     "index.html", "css/style.css", "data/game-data.js", "data/knowledge.js", "data/evidence.js", "data/broker.js", "data/playstyle.js",
-    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
+    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/strongest.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
 ];
+// Made by sim/strongest.mjs. Without it the app only misses the tab "Strongest builds".
+const OPTIONAL: &str = "data/strongest.js";
 
 fn main() {
     let dist = Path::new("dist");
     let _ = fs::remove_dir_all(dist);
-    for file in FILES.iter().chain(["js/desktop.js", "js/auto.js"].iter()) {
+    for file in FILES.iter().chain(["js/desktop.js", "js/auto.js", OPTIONAL].iter()) {
         let from = Path::new("..").join(file);
+        println!("cargo:rerun-if-changed={}", from.display());
+        if *file == OPTIONAL && !from.exists() { continue; }
         let to = dist.join(file);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::copy(&from, &to).unwrap_or_else(|e| panic!("cannot copy {}: {e}", from.display()));
-        println!("cargo:rerun-if-changed={}", from.display());
     }
     tauri_build::build();
 }

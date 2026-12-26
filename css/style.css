@@ -120,6 +120,7 @@ summary::-webkit-details-marker { display: none; }
 .tabs { flex: 0 1 400px; display: flex; padding: 3px; gap: 2px; background: rgba(0, 0, 0, .35); border-radius: 11px; }
 .tab { flex: 1 1 auto; font-size: 15px; }
 .tab[aria-pressed="true"] { font-weight: 700; }
+.tab-short { display: none; }
 .ask { display: flex; align-items: center; gap: 6px; }
 .asking .phase { display: none; }
 .notice { width: min(1180px, 100% - 16px); margin: 8px auto 0; padding: 10px 14px; background: #3a1c16; border: 1px solid var(--red); border-radius: var(--r); }
@@ -456,6 +457,38 @@ dialog .chip.owned { background: #eeeee8; }
 .build-win .down { color: var(--red); }
 .build-text { flex: 1 1 0; min-width: 0; display: grid; }
 .build-text strong { font: 400 17px/1.2 var(--poster); overflow-wrap: anywhere; }
+/* strongest builds */
+.best-filter { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin-top: 12px; padding: 3px; background: var(--tile); border-radius: 11px; }
+.best { display: grid; gap: 7px; margin-top: 12px; }
+.best > li { min-width: 0; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
+.best > li.on { border: 2px solid var(--lime); }
+.best-row { display: flex; align-items: center; gap: 12px; padding-right: 12px; }
+.best-row em { color: var(--lime); white-space: nowrap; }
+.best-open { flex: 1; min-width: 0; display: grid; grid-template: "rank pic name win" auto "rank pic meta win" auto "rank pic tags win" auto / 22px 48px minmax(0, 1fr) auto; align-items: center; align-content: center; column-gap: 11px; min-height: 68px; padding: 9px 0 9px 12px; text-align: left; background: none; border: 0; border-radius: var(--r); }
+.best-open .pic { grid-area: pic; width: 48px; height: 48px; }
+.best-rank { grid-area: rank; font: 400 20px/1 var(--poster); color: var(--dim); text-align: center; }
+.best-name { grid-area: name; display: flex; align-items: center; gap: 5px; font: 400 19px/1.2 var(--poster); }
+.best-name .ico { flex: none; width: 18px; height: 18px; color: var(--dim); }
+.best-open:hover .best-name, .best-open:hover .ico { color: var(--lime); }
+.best-open[aria-expanded="true"] .ico { transform: rotate(180deg); }
+.best-win { grid-area: win; white-space: nowrap; color: var(--dim); }
+.best-win b { font: 400 27px/1 var(--poster); color: var(--text); font-variant-numeric: lining-nums tabular-nums; }
+.best-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 13px; color: var(--dim); }
+.best-tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.best-tags > span { padding: 3px 6px; font-size: 12px; line-height: 1; border-radius: 5px; background: var(--tile-2); }
+.best-tags > .easy { color: var(--vitality); }
+.best-unsure { margin-top: 24px; }
+.best-more { padding: 4px 12px 14px; line-height: 1.4; }
+.best-more h4 { margin: 16px 0 6px; font: 400 19px/1.2 var(--poster); }
+.best-more h5 { margin: 12px 0 6px; font: 400 16px/1.2 var(--poster); color: var(--lime); }
+.best-part { margin-top: 6px; }
+.best-part .chips { grid-template-columns: repeat(auto-fill, minmax(min(180px, 46%), 1fr)); margin: 4px 0 0; }
+.best-part .chip:hover { border-color: transparent; }
+.best-why { display: grid; gap: 6px; }
+.best-why li { display: flex; align-items: center; gap: 10px; padding: 7px 9px; background: var(--tile-2); border-radius: 9px; }
+.best-why-text { min-width: 0; display: grid; }
+.best-why-text strong { font: 400 16px/1.2 var(--poster); }
+.best-why-text span { font-size: 14px; line-height: 1.3; color: var(--dim); }
 .report { margin-top: 10px; padding: 12px; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
 .report header { display: flex; gap: 12px; align-items: center; }
 .report header .pic { width: 52px; height: 52px; }
@@ -512,6 +545,16 @@ dialog .chip.owned { background: #eeeee8; }
   dialog { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); padding: 0 12px 12px; }
   .dlg-head { margin: 0 -12px; padding: 10px 12px; }
   .page-head { font-size: 32px; }
+}
+@media (max-width: 560px), (min-width: 1101px) { /* above 1100 px the tabs share one line with the build */
+  .tabs.four .tab-long { display: none; }
+  .tabs.four .tab-short { display: inline; }
+}
+@media (max-width: 560px) {
+  .best-row { gap: 8px; padding-right: 9px; }
+  .best-open { grid-template: "rank pic name" auto "rank pic win" auto "rank pic meta" auto "rank pic tags" auto / 20px 44px minmax(0, 1fr); column-gap: 8px; padding-left: 8px; }
+  .best-open .pic { width: 44px; height: 44px; }
+  .best-win b { font-size: 21px; }
 }
 @media (max-width: 400px) {
   .who-change span { display: none; }

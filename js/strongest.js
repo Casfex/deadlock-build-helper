@@ -1,0 +1,111 @@
+/* The tab "Strongest builds": which hero with which build wins most in this patch (data/strongest.js), and how to play it when you do
+   not know that hero yet. Without that data file there is no tab. js/tabs.js puts it on the page. */
+(function (g) {
+  'use strict';
+  const EASY = 1; // points that new players of a hero have to do better before it counts as easy to start with
+  const FILTERS = [['all', 'All'], ['new', 'New for you'], ['easy', 'Easy to start with']];
+
+  /** The entries that can be shown and loaded. clean = cleanBuild of js/app.js; anything it cannot read is left out. */
+  function entries(data, clean, heroes) {
+    const list = data && Array.isArray(data.list) ? data.list : [], seen = new Set();
+    return list.flatMap((x) => {
+      const build = x && Object.hasOwn(heroes, x.heroId) && Number.isFinite(x.win) && clean(x.build);
+      if (!build || build.heroId !== x.heroId || seen.has(x.heroId)) return [];
+      seen.add(x.heroId);
+      return [{ ...x, build, why: Array.isArray(x.why) ? x.why : [] }];
+    });
+  }
+  /** The ranking, best first and numbered, and apart from it the ones nobody can be sure about. */
+  function split(list) {
+    const best = list.slice().sort((a, b) => b.win - a.win);
+    return { ranked: best.filter((x) => !x.unsure).map((x, i) => ({ ...x, rank: i + 1 })), unsure: best.filter((x) => x.unsure) };
+  }
+  /** What to call an entry. played = the heroes in your saved match reports; without a report nothing is known, so nothing is new. */
+  const tags = (x, played) => ({ new: played.size > 0 && !played.has(x.heroId), easy: Number.isFinite(x.easy) && x.easy >= EASY });
+  /** The filters that leave something out and something over. None of those: no filter at all. */
+  function filters(list, played) {
+    const some = FILTERS.filter(([key]) => key === 'all' || list.some((x) => tags(x, played)[key]));
+    return some.length > 1 ? some : [];
+  }
+  /** Everything the build buys, per phase and in its own order. */
+  const byPhase = (build) => ['early', 'mid', 'late'].map((phase) => ({ phase, parts: build.sections.filter((s) => s.phase === phase) })).filter((p) => p.parts.length);
+
+  const day = (iso, year) => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', ...(year ? { year: 'numeric' } : {}) }); };
+  /** The honest line on top. */
+  function about(data) {
+    const patch = day(data.patch, true), from = day(data.from), to = day(data.to), n = Number(data.matches);
+    return (patch ? 'Patch of ' + patch + '. ' : '') + 'Based on ' + (n > 0 ? n.toLocaleString('en-US') + ' ' : '') + 'real matches' + (from && to ? ' from ' + from + ' to ' + to : '')
+      + '. "Strongest" means a few points more chance to win, and a strong hero is not always an easy one.';
+  }
+
+  if (typeof module !== 'undefined') module.exports = { entries, split, tags, filters, byPhase, about };
+  const app = g.DBH_APP, DATA = g.DBH_DATA, KNOW = g.DBH_KNOWLEDGE;
+  if (typeof document === 'undefined' || !app || !g.DBH_STRONGEST) return;
+
+  const { h, fill, num, hero, heroPic, itemPic, picture, price, icon, cleanBuild } = app.ui, PHASE = { early: 'Early game', mid: 'Mid game', late: 'Late game' };
+  const all = entries(g.DBH_STRONGEST, cleanBuild, DATA.heroes), { ranked, unsure } = split(all), opened = new Set();
+  if (!all.length) return;
+  let filter = 'all', go = () => {};
+
+  const points = (n) => n.toFixed(1) + (n.toFixed(1) === '1.0' ? ' point' : ' points');
+  function whyItem(id, x) {
+    const it = DATA.items[id], own = ((KNOW.own || {})[x.heroId] || {})[id];
+    return it && h('li', {}, itemPic(it), h('span', { class: 'best-why-text' }, h('strong', {}, it.name),
+      h('span', {}, own >= .5 && `About ${points(own)} more win chance on ${hero(x.heroId).name}. `, it.desc)));
+  }
+  function skills(build) {
+    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S);
+    if (!pick) return null;
+    const name = (id) => (S.names[id] || ['Ability'])[0], first = g.DBH_SKILLS.firstMax(pick.steps.map((s) => s.id));
+    return [h('h4', {}, 'Skills, left to right'), first && h('p', { class: 'hint' }, 'Finish ', h('strong', {}, name(first)), ' first.'),
+      h('ol', { class: 'skills' }, pick.steps.map((s) => h('li', { title: name(s.id) + (s.tier ? ' upgrade ' + s.tier : ' (unlock)') },
+        picture((S.names[s.id] || [])[1], name(s.id), 'ability'), h('span', { class: 'sr' }, name(s.id)), h('b', {}, s.tier ? '+' + s.tier : 'new'))))];
+  }
+  /** A part named after its phase needs no line of its own: the heading above it says the same. */
+  const plainPart = (s) => s.role === 'core' && !s.max && ['', s.phase, PHASE[s.phase].toLowerCase()].includes(s.name.trim().toLowerCase());
+  const part = (s) => h('div', { class: 'best-part' }, !plainPart(s) && h('p', { class: 'hint' }, s.name || 'Items', s.role !== 'core' && ' (only if you need it)', s.max && ', at most ' + s.max),
+    h('ul', { class: 'chips' }, s.items.map((id) => { const it = DATA.items[id]; return h('li', { class: 'chip', title: it.desc }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name), price(it.cost))); })));
+
+  function details(x) {
+    const name = hero(x.heroId).name, guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
+    return h('div', { class: 'best-more', id: 'best-' + x.heroId },
+      h('p', { class: 'hint' }, x.kind === 'own' ? 'Our own build: put together from items that win in real matches.' : 'Public build: made by a player, and the best public one we found.',
+        Number.isFinite(x.base) && ` ${name} wins ${x.base.toFixed(1)}% whatever the build.`,
+        tags(x, new Set()).easy && ` Players new to ${name} lose ${points(x.easy)} less than players new to other heroes.`),
+      why.length > 0 && [h('h4', {}, 'What makes it strong'), h('ul', { class: 'best-why' }, why)],
+      guide && [h('h4', {}, 'How to play it'), h('p', {}, guide.style), h('dl', { class: 'play' }, Object.keys(PHASE).map((p) => h('div', {}, h('dt', {}, PHASE[p]), h('dd', {}, guide[p]))))],
+      skills(x.build),
+      h('h4', {}, 'Items, in the order you buy them'),
+      byPhase(x.build).map((p) => h('section', {}, h('h5', {}, PHASE[p.phase]), p.parts.map(part))));
+  }
+
+  function row(x, played) {
+    const on = opened.has(x.heroId), t = tags(x, played), used = !app.waiting() && app.state().build.id === x.build.id;
+    return h('li', { class: used ? 'on' : '' },
+      h('div', { class: 'best-row' },
+        h('button', { type: 'button', class: 'best-open', 'data-k': 'best-' + x.heroId, 'aria-expanded': on, 'aria-controls': on ? 'best-' + x.heroId : null, on: { click: () => { if (on) opened.delete(x.heroId); else opened.add(x.heroId); draw(); } } },
+          h('span', { class: 'best-rank' }, x.rank && [h('span', { class: 'sr' }, 'Number '), x.rank]), heroPic(hero(x.heroId)),
+          h('strong', { class: 'best-name' }, hero(x.heroId).name, icon('down')),
+          h('span', { class: 'best-win' }, h('span', { class: 'sr' }, ' wins '), h('b', {}, x.win.toFixed(1) + '%'), Number.isFinite(x.sure) && h('span', {}, ' ± ' + x.sure.toFixed(1))),
+          h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, num(x.matches) + ' matches')),
+          (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'New for you'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
+        used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + x.heroId, 'aria-label': 'Use this build for ' + hero(x.heroId).name, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
+      on && details(x));
+  }
+
+  function draw() {
+    const played = new Set(g.DBH_TABS.played()), choices = filters(all, played);
+    if (!choices.some(([key]) => key === filter)) filter = 'all';
+    const keep = (list) => list.filter((x) => filter === 'all' || tags(x, played)[filter]), sure = keep(ranked), rest = keep(unsure);
+    fill(document.getElementById('page-strongest'), h('h2', { class: 'head page-head' }, 'The ', h('em', {}, 'strongest'), ' builds'),
+      h('p', { class: 'hint' }, about(g.DBH_STRONGEST)),
+      choices.length > 0 && h('div', { class: 'best-filter', role: 'group', 'aria-label': 'Show' }, choices.map(([key, text]) =>
+        h('button', { type: 'button', class: 'seg', 'aria-pressed': key === filter, 'data-k': 'best-show-' + key, on: { click: () => { filter = key; draw(); } } }, text))),
+      sure.length > 0 && h('ol', { class: 'best' }, sure.map((x) => row(x, played))),
+      rest.length > 0 && [h('h3', { class: 'head best-unsure' }, 'Not sure yet'), h('p', { class: 'hint' }, 'Too few matches to give these a place in the list.'),
+        h('ul', { class: 'best' }, rest.map((x) => row(x, played)))]);
+  }
+
+  /** then = what to do after "Use this". */
+  g.DBH_STRONGEST_PAGE = { show(then) { go = then; draw(); } };
+})(typeof window !== 'undefined' ? window : globalThis);

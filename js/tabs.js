@@ -1,4 +1,4 @@
-/* The tabs at the top: your match, a comparison of builds on real results, and the reports of your last matches. */
+/* The tabs at the top: your match, a comparison of builds on real results, the strongest builds (js/strongest.js), and the reports of your last matches. */
 (function (g) {
   'use strict';
   const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
@@ -27,19 +27,22 @@
   if (typeof document === 'undefined' || !app) return;
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
-  const PAGES = [['match', 'Your match'], ['builds', 'Compare builds'], ['reports', 'Match reports']];
+  // The short name is for where four long ones do not fit.
+  const best = g.DBH_STRONGEST_PAGE, PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Compare'], best && ['strongest', 'Strongest builds', 'Strongest'], ['reports', 'Match reports', 'Reports']].filter(Boolean);
   let page = 'match', chosen = null, ctrl = null;
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
 
   function open(name) {
     page = name;
-    fill($('tabs'), PAGES.map(([id, text]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': id === page, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, text)));
+    fill($('tabs'), PAGES.map(([id, text, short]) => h('button', { type: 'button', class: 'tab', 'aria-label': text, 'aria-pressed': id === page, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, h('span', { class: 'tab-long' }, text), h('span', { class: 'tab-short' }, short))));
+    $('tabs').classList.toggle('four', PAGES.length > 3);
     for (const [id] of PAGES) $('page-' + id).hidden = id !== page;
     // The alert line of the desktop app stays in view on every page.
     const coach = $('coach');
     if (page === 'match') $('page-match').querySelector('.col-pick').prepend(coach); else $('page-match').before(coach);
     if (page === 'builds') showBuilds(app.state().build.heroId);
+    if (page === 'strongest') best.show(() => { open('match'); g.scrollTo(0, 0); $('tabs').querySelector('.tab').focus({ preventScroll: true }); }); // the button you pressed is gone
     if (page === 'reports') showReports();
   }
 
@@ -120,6 +123,6 @@
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
-  g.DBH_TABS = { open, keep, page: () => page };
+  g.DBH_TABS = { open, keep, page: () => page, played: () => reports().map((r) => Number(r.heroId)) };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);
