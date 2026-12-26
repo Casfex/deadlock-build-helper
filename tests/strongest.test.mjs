@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url), DATA = require('../data/game-data.js'), KNOW = require('../data/knowledge.js'), ENGINE = require('../js/engine.js');
-const { entries, split, tags, filters, byPhase, about } = require('../js/strongest.js'), { makeReader, isOwn, renew } = require('../js/app.js');
+const { entries, split, tags, filters, byPhase, about, focus } = require('../js/strongest.js'), { makeReader, isOwn, renew } = require('../js/app.js');
 const { cleanBuild, readMatch, writeMatch } = makeReader(DATA, KNOW, ENGINE);
 const text = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
@@ -58,4 +58,19 @@ test('an own build survives saving and loading, and a saved one takes over the n
 test('everything the page loads is packed into the app', () => {
   const page = text('index.html'), packed = text('src-tauri/build.rs');
   for (const [, file] of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(packed.includes('"' + file + '"'), file);
+});
+
+test('what a build is built around follows from its items', () => {
+  const IMBUE = require('../data/imbue.js'), id = (name) => Object.values(DATA.items).find((i) => i.name === name && i.tier < 5).id;
+  const of = (names, more = {}) => focus({ ...entry(13, 50).build, sections: [section('early', names.map(id))], ...more }, DATA, IMBUE);
+  assert.equal(of(['Rapid Rounds', 'Lucky Shot', 'Extra Spirit']).kind, 'gun');
+  assert.equal(of(['Lucky Shot', 'Boundless Spirit']).kind, 'both');
+  assert.equal(of(['Extra Spirit', 'Boundless Spirit']).kind, 'all');
+  assert.equal(of(['Lightning Scroll', "Diviner's Kevlar"]).kind, 'ultimate');
+  assert.equal(of(['Melee Charge', 'Spirit Strike', 'Melee Lifesteal', 'Lifestrike']).kind, 'melee');
+  const pair = ['Compress Cooldown', 'Mystic Expansion'], on = (a, b) => ({ imbue: { [id(pair[0])]: a, [id(pair[1])]: b } });
+  assert.deepEqual([of(pair, on(5, 5)).kind, of(pair, on(5, 5)).ability], ['one', 5]);
+  assert.equal(of(pair, on(5, 6)).kind, 'all', 'spread over two abilities');
+  assert.equal(of(['Extra Spirit', 'Indomitable']).alive, true);
+  assert.equal(focus({ ...entry(13, 50).build, sections: [] }, DATA, IMBUE), null);
 });

@@ -30,6 +30,28 @@
   /** Everything the build buys, per phase and in its own order. */
   const byPhase = (build) => ['early', 'mid', 'late'].map((phase) => ({ phase, parts: build.sections.filter((s) => s.phase === phase) })).filter((p) => p.parts.length);
 
+  const MELEE = [26002154, 465043967, 800008313, 1252627263, 1437614329, 3190916303]; // Melee Charge, Spirit Strike, Crushing Fists, Lifestrike, Melee Lifesteal, Spirit Snatch
+  const ULTIMATE = ['Lightning Scroll', "Diviner's Kevlar"]; // these do nothing without the ultimate
+  /** What the build is built around, from the items it always buys: 'melee', 'gun', 'both' (gun and abilities), 'one' (one ability), 'ultimate' or 'all' (abilities).
+      share = part of the souls per kind of item, alive = half or more goes to health and defence, items = the ones that say so. */
+  function focus(build, DATA, IMBUE) {
+    const items = [...new Set(build.sections.filter((s) => s.role === 'core').flatMap((s) => s.items))].map((id) => DATA.items[id]).filter((it) => it && it.tier < 5);
+    const souls = (slot) => items.reduce((n, it) => n + (it.slot === slot ? it.cost : 0), 0), gun = souls('weapon'), spirit = souls('spirit'), total = gun + spirit + souls('vitality');
+    if (!total) return null;
+    const share = { gun: gun / total, spirit: spirit / total, vitality: 1 - (gun + spirit) / total }, alive = share.vitality >= .5, on = {};
+    for (const it of items) if (IMBUE.items.includes(it.id)) { // the same choice as "Put it on" in js/app.js
+      const id = IMBUE.choose(build, it.id).ability;
+      if (id) (on[id] ??= []).push(it);
+    }
+    const [first, second] = Object.entries(on).sort((a, b) => b[1].length - a[1].length), fists = items.filter((it) => MELEE.includes(it.id)), big = items.filter((it) => ULTIMATE.includes(it.name));
+    const guns = gun + spirit ? gun / (gun + spirit) : 0, say = (kind, list = [], ability = null) => ({ kind, items: list, ability, share, alive });
+    if (fists.length >= 4) return say('melee', fists);
+    if (guns >= .65) return say('gun');
+    if (guns >= .4) return say('both');
+    if (first && first[1].length >= 2 && !(second && second[1].length === first[1].length)) return say('one', first[1], Number(first[0]));
+    return big.length === 2 ? say('ultimate', big) : say('all');
+  }
+
   const day = (iso, year) => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', ...(year ? { year: 'numeric' } : {}) }); };
   /** The honest line on top. */
   function about(data) {
@@ -38,7 +60,7 @@
       + '. "Strongest" means a few points more chance to win, and a strong hero is not always an easy one.';
   }
 
-  if (typeof module !== 'undefined') module.exports = { entries, split, tags, filters, byPhase, about };
+  if (typeof module !== 'undefined') module.exports = { entries, split, tags, filters, byPhase, about, focus };
   const app = g.DBH_APP, DATA = g.DBH_DATA, KNOW = g.DBH_KNOWLEDGE;
   if (typeof document === 'undefined' || !app || !g.DBH_STRONGEST) return;
 
@@ -48,6 +70,16 @@
   let filter = 'all', go = () => {};
 
   const points = (n) => n.toFixed(1) + (n.toFixed(1) === '1.0' ? ' point' : ' points');
+  /** focus() in words: short for the list, and with the reason for an open entry. */
+  function around(x) {
+    const f = g.DBH_IMBUE && focus(x.build, DATA, g.DBH_IMBUE);
+    if (!f) return null;
+    const names = ((g.DBH_SKILL_DATA || {}).names || {})[f.ability], what = { melee: 'melee hits', gun: 'the gun', both: 'the gun and abilities', one: names ? names[0] : 'one ability', ultimate: 'the ultimate', all: 'all abilities' }[f.kind];
+    const pct = (n) => Math.round(n * 100) + '%', list = f.items.map((it) => it.name).join(', ');
+    const why = { melee: `${f.items.length} items make your melee hits stronger or work through them: ${list}.`, one: `${f.items.length} items go on this one ability: ${list}.`, ultimate: `${list} only work when you use your ultimate.`,
+      all: 'The spirit items help all abilities, or are spread over several.' }[f.kind];
+    return { short: 'Built around ' + what + (f.alive ? ' and staying alive' : ''), why: [why, `Of the souls, ${pct(f.share.gun)} goes to gun items, ${pct(f.share.spirit)} to spirit items and ${pct(f.share.vitality)} to health and defence.`].filter(Boolean).join(' ') };
+  }
   function whyItem(id, x) {
     const it = DATA.items[id], own = ((KNOW.own || {})[x.heroId] || {})[id];
     return it && h('li', {}, itemPic(it), h('span', { class: 'best-why-text' }, h('strong', {}, it.name),
@@ -67,11 +99,12 @@
     h('ul', { class: 'chips' }, s.items.map((id) => { const it = DATA.items[id]; return h('li', { class: 'chip', title: it.desc }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name), price(it.cost))); })));
 
   function details(x) {
-    const name = hero(x.heroId).name, guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
+    const name = hero(x.heroId).name, core = around(x), guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
     return h('div', { class: 'best-more', id: 'best-' + x.heroId },
       h('p', { class: 'hint' }, x.kind === 'own' ? `Our own build: put together from items that win in real matches. Nobody has played it as a whole yet, so its win chance is an estimate, from ${num(x.matches)} players of this hero who bought more or fewer of these items.` : 'Public build: made by a player, and the best public one we found.',
         Number.isFinite(x.base) && ` ${name} wins ${x.base.toFixed(1)}% whatever the build.`,
         tags(x, new Set()).easy && ` Players new to ${name} lose ${points(x.easy)} less than players new to other heroes.`),
+      core && [h('h4', {}, core.short), h('p', {}, core.why)],
       why.length > 0 && [h('h4', {}, 'What makes it strong'), h('ul', { class: 'best-why' }, why)],
       guide && [h('h4', {}, 'How to play it'), h('p', {}, guide.style), h('dl', { class: 'play' }, Object.keys(PHASE).map((p) => h('div', {}, h('dt', {}, PHASE[p]), h('dd', {}, guide[p]))))],
       skills(x.build),
@@ -80,7 +113,7 @@
   }
 
   function row(x, played) {
-    const on = opened.has(x.heroId), t = tags(x, played), used = !app.waiting() && app.state().build.id === x.build.id;
+    const on = opened.has(x.heroId), t = tags(x, played), core = around(x), used = !app.waiting() && app.state().build.id === x.build.id;
     return h('li', { class: used ? 'on' : '' },
       h('div', { class: 'best-row' },
         h('button', { type: 'button', class: 'best-open', 'data-k': 'best-' + x.heroId, 'aria-expanded': on, 'aria-controls': on ? 'best-' + x.heroId : null, on: { click: () => { if (on) opened.delete(x.heroId); else opened.add(x.heroId); draw(); } } },
@@ -88,6 +121,7 @@
           h('strong', { class: 'best-name' }, hero(x.heroId).name, icon('down')),
           h('span', { class: 'best-win' }, h('span', { class: 'sr' }, ' wins '), h('b', {}, x.win.toFixed(1) + '%'), Number.isFinite(x.sure) && h('span', {}, ' ± ' + x.sure.toFixed(1))),
           h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, x.kind === 'own' ? 'Estimate' : num(x.matches) + ' matches')),
+          core && h('span', { class: 'best-core' }, core.short),
           (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'New for you'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
         used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + x.heroId, 'aria-label': 'Use this build for ' + hero(x.heroId).name, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
       on && details(x));
