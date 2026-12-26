@@ -133,7 +133,23 @@
     return [marked && (died ? 'Killed you' : 'Marked by you'), who && who + (from.length > 1 ? ' are strong' : ' is strong')].filter(Boolean).join('. ');
   }
 
-  if (typeof module !== 'undefined') module.exports = { hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  /** Who or what a counter is for: the strongest enemy behind it, or the damage you marked or died to. '' when it is no counter to anyone. */
+  function against(p, threats, nameOf, labelOf) {
+    if (!p || p.kind !== 'counter' || !p.threat || p.strong) return '';
+    const t = (threats || []).find((x) => x.key === p.threat);
+    return t && !t.problem && t.from && t.from.length ? nameOf(t.from[0]) : labelOf(p.threat);
+  }
+
+  /** The part you can buy first when you do not have the souls for the whole item yet. One from your build goes first. */
+  function startWith(id, state, data) {
+    const have = new Set(), add = (x) => { have.add(x); ((data.items[x] || {}).components || []).forEach(add); };
+    state.owned.forEach(add);
+    const open = ((data.items[id] || {}).components || []).filter((c) => data.items[c] && !have.has(c) && !state.skipped.includes(c));
+    const mine = new Set(state.build.sections.flatMap((s) => s.items));
+    return open.find((c) => mine.has(c)) || open[0] || null;
+  }
+
+  if (typeof module !== 'undefined') module.exports = { against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -424,6 +440,8 @@
   let shownPick = null, coming = null; // coming = the item that most likely follows the advised one
   const allFull = (max) => 'All ' + max + (max < 12 ? ' open' : '') + ' slots are full.';
 
+  const versus = (p, label = threatLabel) => against(p, result && result.threats, (id) => hero(id).name, label);
+
   function renderNext() {
     const box = $('next');
     if (waiting) {
@@ -461,14 +479,14 @@
     const sellId = sl.sell !== null && item(sl.sell) ? sl.sell : null;
     // The build item this counter jumps ahead of: the engine puts it first among the alternatives.
     const first = counter && result.alternatives[0], ahead = first && first.kind === 'core' && !first.upgrade ? item(first.itemId) : null;
-    const extra = [];
+    const part = startWith(p.itemId, state, DATA), extra = [];
     if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
     if (it.active && !whenOf(it)) extra.push('You have to press a key to use it.');
     const more = [!repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' ')), whenLine(it)].filter(Boolean);
     fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
-        h('span', { class: 'kind' }, counter && !p.strong && icon('counter'), p.strong ? 'Strong on ' + hero(state.build.heroId).name : counter ? 'Counter' + (p.threat ? ': ' + threatLabel(p.threat) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
+        h('span', { class: 'kind' }, counter && !p.strong && icon('counter'), p.strong ? 'Strong on ' + hero(state.build.heroId).name : counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
       h('div', { class: 'card-top', title: hover(it) },
         itemPic(it, 'xl'),
         h('div', { class: 'title' },
@@ -483,6 +501,7 @@
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, allFull(sl.max) + ' Sell something before you buy this.'),
       targetLine(it),
+      part && h('p', { class: 'before' }, 'You can start with', itemPic(item(part)), h('strong', {}, item(part).name), price(item(part).cost)),
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
         : h('p', { class: 'why reason' }, p.reason),
@@ -993,7 +1012,7 @@
     },
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
     lobby(build) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, ENGINE.newState(build)); },
-    next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name } : null; },
+    next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => threatLabel(k).toLowerCase()) } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, readOnline, icon }
   };

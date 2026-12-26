@@ -99,6 +99,7 @@ test('every sound comes with a short sentence to say, and only then', () => {
   const said = (n, o, next = NEXT) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, o, {}, next); assert.equal(!!x.say, x.ring); if (x.say) all.push(x.say); } return all; };
   assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin.', 'Shop now. Buy Metal Skin.']);
   assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
+  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, against: 'Silver' }), ['Buy Metal Skin, against Silver.']);
   assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin.']);
   assert.deepEqual(said(3, { broker: 2 }), ['Free tier 2 item at the Broker.']);
   assert.deepEqual(said(9, { purse: 900 }), []);

@@ -47,8 +47,8 @@
     }
 
     /** Gives the line to show (or how the match goes, when nothing is urgent), and with every ring a short sentence to say out loud.
-     *  r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
-     *  on = the ability the item goes on. */
+     *  r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on, against } or null. sell = the item that has to go first,
+     *  on = the ability the item goes on, against = who or what a counter is for. */
     function step(r, out, next) {
       const now = clock() / 1000;
       if (!r || out.other) return { message: null, ring: false, say: '', status: null, report: null, tips: [] };
@@ -100,7 +100,7 @@
         if (!out.dead && c.rings < (late ? 1 : TIMES) && (!c.rings || (urgent && (!c.urged || now - c.rungAt >= REMIND)))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
         // While you are dead you cannot do anything else, and the shop opens.
         if (out.dead && !c.diedAt) { ring = true; c.diedAt = true; }
-        if (ring) say = (out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + (next.sell ? `Sell ${next.sell}, then buy ${next.name}.` : `Buy ${next.name}.`);
+        if (ring) say = (out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
         if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         if (!out.dead && pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });

@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
+const { against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -97,4 +97,20 @@ test('what is hurting you comes with the reason', () => {
   assert.equal(why([], true), 'Marked by you');
   assert.equal(why([0], false, false, false), '', 'strong, but not enough of it to count');
   assert.equal(hurtWhy(undefined, false, false, String), '');
+});
+
+test('a counter says who or what it is for', () => {
+  const name = (id) => ({ 7: 'Wraith', 80: 'Silver' })[id], label = (k) => k + ' damage', p = { kind: 'counter', threat: 'tank' };
+  assert.equal(against(p, [{ key: 'tank', from: [80, 7] }], name, label), 'Silver');
+  assert.equal(against({ ...p, threat: 'gun' }, [{ key: 'gun', from: [7], problem: true }], name, label), 'gun damage', 'it killed you, whoever did it');
+  assert.equal(against({ ...p, kind: 'core' }, [{ key: 'tank', from: [80] }], name, label), '');
+  assert.equal(against({ kind: 'counter', threat: null }, [], name, label), '');
+});
+test('a big item says which part you can buy first', () => {
+  const id = (n) => Object.values(DATA.items).find((i) => i.name === n).id, long = id('Long Range'), fast = id('High-Velocity Rounds'), sharp = id('Sharpshooter');
+  const s = { owned: [], skipped: [], build: { sections: [{ items: [sharp, long] }] } };
+  assert.equal(startWith(sharp, s, DATA), long);
+  assert.equal(startWith(sharp, { ...s, owned: [long] }, DATA), fast);
+  assert.equal(startWith(sharp, { ...s, owned: [long, id('Armor Piercer')] }, DATA), null, 'both parts are there or used up');
+  assert.equal(startWith(id('Extra Health'), s, DATA), null);
 });

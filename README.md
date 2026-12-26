@@ -105,6 +105,7 @@ It also:
 - stops pushing an item you keep passing by: after three other buys it moves to "Or one of these", until the next phase of the match.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
+- says who or what a counter is for, on the card and out loud ("Buy Armor Piercer, against Silver"), and which part of a big item you can buy first.
 - gives everything you can afford a green glow, and says what to sell for a better item once your open slots are full.
 - only while the Broker is in the game (he left on 25 December 2026): lights up "Broker picks" for four minutes when a free Broker item is ready (minute 7, 14, 21 and 28), with one sound. It takes the
   match clock from the same `console.log` and cannot see whether you took the item: press "Got it" to turn the light off.
