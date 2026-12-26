@@ -199,8 +199,15 @@
     }
     const planned = (state) => new Set(state.build.sections.flatMap((s) => s.items).flatMap((id) => [id, ...inside(id)]));
 
+    // A build you picked in this app stays for your next matches with that hero, until you pick another one here or in the game.
+    // Not after a restart: you may have picked another one in the game in the meantime.
+    let before = null; // the picked build that was already there when the app started, false for none
+    const keeps = (state) => !!state.byHand && before !== null && state.build.id !== before;
+    const fresh = (state) => (keeps(state) ? { ...ENGINE.newState(state.build), byHand: true } : ENGINE.newState(state.build));
+
     /** Takes one reading. Returns the new state, what changed in words, and a hero to find a build for. */
     function step(r, state) {
+      if (before === null) before = !!state.byHand && state.build.id;
       const says = [];
       if (++m.hintAge > 1) m.hint = null; // twice in a row means within a few seconds, not in two visits to the shop
       if (!r) m.bar = null;
@@ -212,7 +219,7 @@
         reset();
         m.build = state.build.heroId;
         m.carried = { owned: new Set(), enemies: [], checked: true };
-        return { state: ENGINE.newState(state.build), says: ['New match'], hero: null, foes: 0, purse: null };
+        return { state: fresh(state), says: ['New match'], hero: null, foes: 0, purse: null };
       }
       if (r.left.length) m.strange = 0;
       // Until both teams were seen, choose nothing: no hero, no build, no items.
@@ -239,7 +246,7 @@
         if (slots) { m.slots = slots; m.side = side; m.me = me; }
         m.build = state.build.heroId;
         m.carried = { owned: new Set(), enemies: [], checked: true };
-        state = ENGINE.newState(state.build);
+        state = fresh(state);
         says.push('New match');
         if (!slots) return { state, says, hero: null, foes: 0, purse: null };
       }
@@ -307,7 +314,7 @@
           const sameTeam = now.filter((e) => m.carried.enemies.includes(e.hero)).length >= 3;
           const known = (id) => there.includes(id) || r.maybe.includes(id) || there.some((x) => inside(x).has(id));
           if (!sameTeam && ![...m.carried.owned].some(known)) { // nothing matches, so the list is from an old match
-            state = { ...ENGINE.newState(state.build), enemies: state.enemies };
+            state = { ...fresh(state), enemies: state.enemies };
             m.carried.owned.clear(); m.auto.clear();
             says.push('New match');
           }
@@ -398,7 +405,7 @@
     /** The watcher starts again and counts the drops in your souls from one. */
     const restart = () => { m.drop = 0; m.hint = null; };
 
-    return { step, glance, reset, restart };
+    return { step, glance, reset, restart, keeps };
   }
 
   const GLANCES = 12; // glances kept per look: there are about eight between two looks
@@ -632,12 +639,13 @@
     shown = code; left = true; me = null;
     tracker.reset(); // so that faces from the last match do not bring its hero back
     const from = app.state().build;
+    if (from.heroId === hero.id && tracker.keeps(app.state())) { app.lobby(from, true); return; }
     app.buildFor(hero.id, [], false, inGame(hero.id)).then((build) => {
       if (shown === code && lobby && !app.busy() && app.state().build === from) app.lobby(build);
     }, () => { setTimeout(() => { if (shown === code) shown = null; }, 20000); });
   });
 
-  // Which build you last used in the game, per hero. A build you pick in this app stays for the rest of the match.
+  // Which build you last used in the game, per hero. A build you pick in this app goes first (see keeps).
   let last = {}, tried = null, me = null;
   tauri.event.listen('last-builds', (e) => {
     const before = last, first = !Object.keys(before).length;

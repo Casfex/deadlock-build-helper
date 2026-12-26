@@ -864,7 +864,7 @@
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
     }
     $('dlg-build').close();
-    if (auto === true) delete next.byHand; else next.byHand = true; // your own choice stays for this match
+    if (auto === true) delete next.byHand; else next.byHand = true; // your own choice stays, see keeps in js/auto.js
     act('Now using ' + build.name, next);
   }
 
@@ -1018,7 +1018,7 @@
       return now;
     },
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
-    lobby(build) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, ENGINE.newState(build)); },
+    lobby(build, byHand) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => threatLabel(k).toLowerCase()) } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon }

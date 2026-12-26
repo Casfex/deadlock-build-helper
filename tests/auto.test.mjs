@@ -413,3 +413,12 @@ test('one payment is one purchase, also when a wrong icon shows up in the same l
   s = run(t, s, at([own, real], 2620), 2).s;
   assert.deepEqual(run(t, s, at([own, real, wrong], 1050), 2).s.owned, [own.id, real.id, wrong.id]);
 });
+
+test('a build you picked stays in the next match, but not after a restart', () => {
+  const other = look(); for (const [i, p] of other.left.concat(other.right).entries()) if (!p.me) p.hero = Object.keys(DATA.heroes).map(Number).filter((x) => !look().left.concat(look().right).some((q) => q.hero === x))[i];
+  const second = (state) => run(state.t, state.s, other, 12).s;
+  const go = (first, then) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, first, look(), 6); return second({ t, s: then ? { ...s, ...then } : s }); };
+  const plain = go(start()); assert.ok(!plain.byHand);
+  assert.equal(go(start(), { byHand: true, build: { ...start().build, id: 99 } }).byHand, true, 'picked while the app was open');
+  assert.ok(!go({ ...start(), byHand: true }).byHand, 'picked before the app started');
+});
