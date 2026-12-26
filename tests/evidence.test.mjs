@@ -39,6 +39,12 @@ test('without a good answer in the build one from outside is advised against a v
   assert.equal(p.itemId, METAL); assert.match(p.reason, /^Not in your build/); assert.ok(p.reason.length <= 110);
   assert.ok(!all(state([], 1), k).some((x) => x.section === 'Not in your build'));
 });
+test('dying to spirit damage brings the late answer of the build forward to the mid game, gun damage does not', () => {
+  const RESILIENCE = 2163598980, b = { ...build([SHIELDING]), sections: [...build([]).sections.filter((x) => x.items.length), { name: 'Late answers', note: '', phase: 'late', role: 'situational', max: null, min: 0, ordered: false, items: [RESILIENCE, METAL] }] };
+  const s = (problem, phase) => ({ ...state([], 0), build: b, phase, problems: problem ? { [problem]: true } : {} }), k = know({ [CORE[1]]: 0, [RESILIENCE]: 0, [METAL]: 0 });
+  assert.equal(next(s('spirit', 'mid'), k).itemId, RESILIENCE); assert.equal(next(s('gun', 'mid'), k).kind, 'core');
+  assert.equal(next(s('spirit', 'early'), k).kind, 'core'); assert.equal(next(s(null, 'mid'), k).kind, 'core');
+});
 test('without evidence the advice works as before', () => { delete K0.own; delete K0.foe; assert.equal(next(state([VEST], 2), K0).itemId, VEST); });
 
 test('a later item of the same part goes first only when it is clearly better at this stage', () => {

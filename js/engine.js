@@ -58,6 +58,7 @@
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
   const MAX_OUTSIDE = 2; // it stays your build
   const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
+  const EARLIER = ['spirit']; // damage you die to that is worth an answer from the late part of the build in the mid game
   const PATIENCE = 3; // this many other buys, together at least as dear, and the player clearly does not want the advised item now
   const VERY_FED = 4.75; // enemy points from which a second, higher tier counter is worth it
 
@@ -431,9 +432,13 @@
       if (proven) {
         const best = (a, b) => answer(b.id) - answer(a.id) || good.indexOf(a.id) - good.indexOf(b.id);
         const suits = (id) => open(id) && !tooDear(id) && itemOf(data, id).tier >= minTier;
-        const found = sections.filter((sec) => PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
+        const from = (inPhase) => sections.filter((sec) => inPhase(PHASES.indexOf(sec.phase)) && hasRoom(sec))
           .flatMap((sec) => sec.items.map((id) => ({ id, section: sec })))
           .filter((c) => good.includes(c.id) && suits(c.id) && (t.problem || answer(c.id) >= HELPS)).sort(best);
+        let found = from((p) => p <= now);
+        // You keep dying to spirit damage and the build has its answer only in the late part: do not wait for that part. Real players who
+        // did this won a little more than with another item of the same price; against gun damage they did not (91,000 matches).
+        if (!found.length && t.problem && EARLIER.includes(key) && now === 1) found = from((p) => p === 2);
         // The build has no good answer to a very fed enemy: then one from outside the build.
         if (found.length || !t.strong.some((e) => e.fed === 2) || !DEFEND.includes(key) || outsiders >= MAX_OUTSIDE) return found;
         return good.filter((id) => usable(itemOf(data, id)) && suits(id) && itemOf(data, id).tier <= now + 2 && worth(id) >= HELPS_OUTSIDE)
