@@ -832,7 +832,7 @@
     if (waiting && auto !== true) state = ENGINE.newState(state.build);
     waiting = false;
     const same = build.heroId === state.build.heroId;
-    const next = same ? { ...state, build, skipped: [] } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
+    const next = same ? { ...state, build, skipped: [], later: [], advice: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
