@@ -41,11 +41,8 @@ test('one death that flickers counts once', () => {
   go(9); go(3, { dead: true }, hit); go(6); go(2, { dead: true }, hit);
   assert.equal(go(80).report.deaths.length, 1);
 });
-test('dead enemies, a big item and the team score give a moment to fight', () => {
+test('several dead enemies give a moment for an objective', () => {
   assert.match(setup()(1, { away: 3 }).message.text, /^3 enemies look dead/);
-  const go = setup(); go(2); assert.match(go(1, { owned: [1378931225] }).message.text, /^You just got Metal Skin/);
-  const t = setup(); assert.match(t(1, { teamLead: 1.2 }).message.text, /20% ahead/); assert.equal(t(15, { teamLead: 1.2 }).message, null);
-  assert.match(setup()(1, { teamLead: 0.8 }).message.text, /20% behind/); assert.equal(setup()(1, { teamLead: 1.3, souls: 600 }).message, null);
 });
 test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
 test('a report says what to do better', () => {
@@ -67,11 +64,17 @@ test('nearly enough souls: plan the shop, without a sound', () => {
   assert.equal(setup()(5, { purse: 2000 }).message, null); assert.equal(setup()(5, { purse: 2800, souls: 30000 }).message, null);
   assert.equal(setup()(5, { purse: 2800 }, { shop: true }).message, null); assert.equal(setup()(5, { purse: 2800, dead: true }).message, null);
 });
-test('far behind in lane: farm first, now and then', () => {
-  const go = setup(), slow = { pace: { mine: 7700, average: 9100 } };
-  assert.match(go(3, slow).message.text, /^You are 1,400 souls behind the match average/);
-  assert.equal(go(12, slow).message, null); assert.match(go(27, slow).message.text, /behind the match average/);
-  for (const pace of [null, { mine: 8500, average: 9100 }, { mine: 1000, average: 1700 }, { mine: 15000, average: 19000 }]) assert.equal(setup()(5, { pace }).message, null);
+test('when nothing is urgent, one line says how the match goes', () => {
+  const at = (mine, teamLead, average = 9000) => ({ teamLead, pace: { mine: mine * average, average } });
+  for (const [mine, team, says] of [[1, 1, /^Even match/], [1.3, 1.3, /^You and your team are ahead/], [1.3, .8, /^You are ahead, your team is behind/], [.8, 1.3, /^Your team is ahead, you are behind/],
+    [.8, 1, /^You are behind/], [1, .8, /^Your team is behind/], [.8, .8, /^You and your team are behind/]]) {
+    const x = setup()(3, at(mine, team)); assert.match(x.status, says); assert.equal(x.message, null); assert.equal(x.rings.length, 0);
+  }
+  assert.equal(setup()(5, at(1.3, 1.3, 1500)).status, null, 'too early to say');
+  assert.equal(setup()(5, { pace: null }).status, null, 'souls not readable');
+  const go = setup(); go(3, at(1, 1)); assert.match(go(2, at(1.3, 1)).status, /^Even/, 'a short peak changes nothing');
+  assert.match(go(1, at(1.3, 1)).status, /^You are ahead/); assert.match(go(9, at(1.08, 1)).status, /^You are ahead/, 'does not flip around the line');
+  assert.match(go(3, { pace: null }).status, /^You are ahead/, 'keeps the last one while the souls are hidden'); assert.match(go(3, at(1, 1)).status, /^Even/);
 });
 test('skill steps follow the souls you have', () => {
   const levels = [[0, 'u'], [200, 'p'], [500, 'u'], [900, 'p'], [1400, 'p'], [2000, 'u'], [2600, 'u'], ...Array.from({ length: 40 }, (_, i) => [3000 + i * 100, 'p'])];

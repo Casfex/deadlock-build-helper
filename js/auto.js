@@ -500,7 +500,7 @@
   const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, active: x.active === true, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
   const tell = () => { tracker.restart(); return tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); }); };
   button.addEventListener('click', () => {
-    on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setLead(null); app.setCoach(null, 0);
+    on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setCoach(null, 0);
     if (!on) { app.wait(false); hush(); } // you mark everything yourself
     try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
     tell(); show();
@@ -576,7 +576,6 @@
     if (out.hurt) app.hurt = out.hurt;
     app.setPurse(out.purse);
     out.broker = app.broker(minutesSince(clock), clock);
-    if (out.lead !== undefined) app.setLead(out.lead);
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
     if (heard.ring) { beep(heard.urgent); speak(heard.say, heard.urgent); }

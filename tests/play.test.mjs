@@ -26,11 +26,11 @@ test('every hero gets a style and three stages, and the hero text only fits its 
   assert.equal(P.guide(talon, DATA, KNOW), P.HEROES[17]);
   assert.equal(P.guide({ heroId: 17, sections: [sec('a', 'early', 'Rapid Rounds')] }, DATA, KNOW), P.ROLES.far);
 });
-test('right now follows souls, strong enemies and what kills you', () => {
-  const base = { state: { enemies: [], problems: {} }, next: { itemId: id('Boundless Spirit'), pay: 6400 }, purse: null, lead: null, phase: 'late' };
+test('right now follows your purse, strong enemies and what kills you', () => {
+  const base = { state: { enemies: [], problems: {} }, next: { itemId: id('Boundless Spirit'), pay: 6400 }, purse: null };
   assert.deepEqual(P.rightNow(base, DATA, KNOW), []);
-  const t = P.rightNow({ ...base, purse: 8627, lead: .8, state: { enemies: [{ heroId: 2, fed: 1 }, { heroId: 76, fed: 2 }], problems: { spirit: true } } }, DATA, KNOW);
-  assert.equal(t.length, 3); assert.match(t[0], /8,627 souls. Buy Boundless Spirit/); assert.match(t[1], /behind/); assert.match(t[2], /^Graves is very fed/);
+  const t = P.rightNow({ ...base, purse: 8627, state: { enemies: [{ heroId: 2, fed: 1 }, { heroId: 76, fed: 2 }], problems: { spirit: true } } }, DATA, KNOW);
+  assert.equal(t.length, 3); assert.match(t[0], /8,627 souls. Buy Boundless Spirit/); assert.match(t[1], /^Graves is very fed/); assert.match(t[2], /^Spirit damage/);
 });
 
 test('every active item in the shop says when to use it, and no other item does', () => {

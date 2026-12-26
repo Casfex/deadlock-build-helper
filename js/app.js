@@ -183,7 +183,6 @@
     clock: 'M12 3a9 9 0 1 0 .01 0M12 7.500V12l3 2',
     danger: 'M12 4l9 16H3zM12 10v4.500M12 17v.5',
     power: 'M13 2L5 13.500h6L10 22l8-11.500h-6z',
-    farm: 'M12 21V10M12 13c-5 0-7-3-7-7 4 0 7 2 7 7zM12 11c0-4 2.500-6 7-6 0 4-2.500 6-7 6z',
     calm: 'M5 12.500l4.500 4.500L19 7.500',
     hurt: 'M12 20C5 15.500 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15.500 12 20zM12 7l-2 4 4 2-2 3',
     book: 'M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14',
@@ -566,11 +565,11 @@
   }
 
   /** How to play this build: per stage, and what matters right now. */
-  let playFor = '', lead = null, coach = null, mySouls = 0;
+  let playFor = '', coach = null, mySouls = 0;
   function renderPlay() {
     if (!g.DBH_PLAY) return;
     const phase = (result && result.phase) || 'early', guide = g.DBH_PLAY.guide(state.build, DATA, KNOW);
-    const tips = g.DBH_PLAY.rightNow({ state, next: result && result.next, purse, lead, phase, tips: coach && coach.tips }, DATA, KNOW);
+    const tips = g.DBH_PLAY.rightNow({ state, next: result && result.next, purse, tips: coach && coach.tips }, DATA, KNOW);
     const now = JSON.stringify([guide, phase, tips]);
     if (now === playFor) return;
     playFor = now;
@@ -581,17 +580,17 @@
         h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p]))))));
   }
 
-  /** One line at the top: the most important thing right now, from js/coach.js. */
+  /** One line at the top: the most important thing right now, or else how the match goes. From js/coach.js. */
   let coachText = null;
   function renderCoach() {
-    const el = $('coach'), msg = coach && coach.message, text = msg ? msg.kind + msg.text : '';
+    const el = $('coach'), msg = coach && coach.message, calm = (coach && coach.status) || 'Nothing urgent. Follow the build below.', text = msg ? msg.kind + msg.text : calm;
     el.hidden = !coach;
     if (coach && coach.ring) { el.classList.remove('ring'); void el.offsetWidth; el.classList.add('ring'); }
     else if (!msg) el.classList.remove('ring');
     if (text === coachText) return;
     coachText = text;
     el.setAttribute('data-kind', msg ? msg.kind : 'calm');
-    fill(el, icon(msg && (LINES[msg.kind] ? msg.kind : ['shop', 'urgent'].includes(msg.kind) && 'bag') || 'calm'), h('p', {}, msg ? msg.text : 'Nothing urgent. Follow the build below.'));
+    fill(el, icon(msg && (LINES[msg.kind] ? msg.kind : ['shop', 'urgent'].includes(msg.kind) && 'bag') || 'calm'), h('p', {}, msg ? msg.text : calm));
   }
 
   let skillsFor = '';
@@ -976,7 +975,6 @@
     tell(text) { news = text; render(); }, // stays until the app closes
 
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
-    setLead(n) { lead = n; renderPlay(); },
     waiting: () => waiting, wait,
     /** Which free Broker item waits for you now. match = when it started. Returns the tier, or null. */
     broker(minutes, match) {

@@ -143,12 +143,10 @@
     return ROLES[p.far ? 'far' : p.close ? 'close' : has('burst') && has('mobile') ? 'dive' : has('cc') && p.spirit >= .5 ? 'control' : p.gun > .5 ? 'gun' : 'spirit'];
   }
 
-  /** What matters most at this moment, at most three things. lead = your souls divided by the enemy average, or null. */
-  function rightNow({ state, next, purse, lead, phase, tips }, DATA, KNOW) {
+  /** What matters most at this moment, at most three things. */
+  function rightNow({ state, next, purse, tips }, DATA, KNOW) {
     const out = (tips || []).slice(), num = (n) => n.toLocaleString('en-US');
     if (!tips && next && purse !== null && purse >= next.pay) out.push(`You carry ${num(purse)} souls. Buy ${DATA.items[next.itemId].name} before your next fight.`);
-    if (lead && lead < .85) out.push(phase === 'early' ? 'You are behind on souls. Play safe near your guardian and take every last hit you can.' : 'You are behind on souls. Farm the lanes near your side first, and fight only with your team.');
-    if (lead && lead > 1.15) out.push('You are ahead on souls. Use it now: win a fight with your team, then take a guardian or walker.');
     const top = state.enemies.filter((e) => e.fed && DATA.heroes[e.heroId]).sort((a, b) => b.fed - a.fed)[0];
     if (top) {
       const k = KNOW.heroes[top.heroId] || { damage: 'mixed', traits: [] };
