@@ -23,10 +23,25 @@ pub fn panel(area: &Img) -> Img {
     Img { w: area.w - x0, h, px }
 }
 
-pub fn read(area: &Img) -> Option<Damage> {
-    let im = area.resized(AREA.0 as usize, AREA.1 as usize);
-    let mut bars: Vec<(usize, [usize; 2])> = Vec::new(); // left edge and length per kind
-    for left in edges(&im) {
+/// One line of the report: where its bar starts, the middle of its height, and the bar length per kind.
+pub struct Bar { pub left: usize, pub mid: usize, pub len: [usize; 2] }
+
+/// The area at the size the other functions here work with.
+pub fn scaled(area: &Img) -> Img { area.resized(AREA.0 as usize, AREA.1 as usize) }
+
+#[cfg(test)]
+pub fn read(area: &Img) -> Option<Damage> { total(&bars(&scaled(area))) }
+
+pub fn total(bars: &[Bar]) -> Option<Damage> {
+    let sum = |k: usize| bars.iter().map(|b| b.len[k]).sum::<usize>();
+    let d = Damage { gun: sum(0), spirit: sum(1) };
+    (d.gun + d.spirit >= 60).then_some(d)
+}
+
+/// The bars of the report, in a picture from `scaled`.
+pub fn bars(im: &Img) -> Vec<Bar> {
+    let mut bars: Vec<Bar> = Vec::new();
+    for left in edges(im) {
         let mut y = 0;
         let mut here = Vec::new();
         while y < im.h {
@@ -40,15 +55,13 @@ pub fn read(area: &Img) -> Option<Damage> {
                     for x in left..im.w { if let Some(k) = kind(im.at(x, line)) { n[k] += 1; } }
                     for k in 0..2 { best[k] = best[k].max(n[k]); }
                 }
-                here.push((left, best));
+                here.push(Bar { left, mid: (from + y) / 2, len: best });
             }
             y = y.max(from + 1);
         }
         if here.len() > bars.len() { bars = here; } // all bars of the report start at the same place
     }
-    let sum = |k: usize| bars.iter().map(|b| b.1[k]).sum::<usize>();
-    let d = Damage { gun: sum(0), spirit: sum(1) };
-    (d.gun + d.spirit >= 60).then_some(d)
+    bars
 }
 
 /// Columns where many lines change from something else into a bar colour.

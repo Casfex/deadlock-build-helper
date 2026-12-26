@@ -12,6 +12,7 @@ const RIGHT: f32 = 1054.6;
 const STEP: f32 = 117.0;
 const CARD: usize = 46; // half size
 const ITEM: usize = 36;
+const FACE: usize = 48; // the small portrait in the damage report, in a picture from report::scaled
 
 /// Colour picture, values 0-255.
 pub struct Img { pub w: usize, pub h: usize, pub px: Vec<[f32; 3]> }
@@ -150,6 +151,8 @@ pub struct Reading {
     pub purse: Option<u32>,
     /// What hit you, from the report the game shows while you are dead.
     pub damage: Option<crate::report::Damage>,
+    /// Which heroes did that, the most first: hero and total bar length. Troopers, towers and portraits that are not clear are left out.
+    pub by: Vec<(u64, usize)>,
     /// How long copying the screen and the whole look took, in milliseconds.
     pub ms: (u32, u32),
     /// How the screen was copied: "gdi", or "dxgi" in exclusive fullscreen.
@@ -177,7 +180,7 @@ impl Reading {
     }
 }
 
-pub struct Eyes { cards: Vec<Template>, items: Vec<Template>, numbers: Vec<(f32, Vec<f32>)>, digits: Vec<Vec<f32>>, covered: Vec<u64> }
+pub struct Eyes { cards: Vec<Template>, faces: Vec<Template>, items: Vec<Template>, numbers: Vec<(f32, Vec<f32>)>, digits: Vec<Vec<f32>>, covered: Vec<u64> }
 
 const NUM_W: usize = 36;
 const NUM_H: usize = 24;
@@ -187,7 +190,7 @@ const K_SIZE: f32 = 14.0;
 impl Eyes {
     /// `citadel` is the game's `game/citadel` folder.
     pub fn open(citadel: &Path, heroes: &[Named], items: &[Named]) -> Result<Eyes, String> {
-        let keep = |n: &str| n.ends_with(".vtex_c") && (n.starts_with("panorama/images/heroes/") && n.contains("_card") || n.starts_with("panorama/images/items/"));
+        let keep = |n: &str| n.ends_with(".vtex_c") && (n.starts_with("panorama/images/heroes/") && (n.contains("_card") || n.ends_with("_mm_psd.vtex_c")) || n.starts_with("panorama/images/items/"));
         let mut paks = vec![Pak::open(&citadel.join("pak01_dir.vpk"), keep).ok_or("Deadlock's picture file could not be read")?];
         for folder in mod_folders(citadel) {
             let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
@@ -195,7 +198,7 @@ impl Eyes {
             files.sort();
             paks.extend(files.iter().filter_map(|p| Pak::open(p, keep)));
         }
-        let (mut cards, mut icons, mut covered) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut cards, mut faces, mut icons, mut covered) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for pak in &paks {
             for h in heroes {
                 for kind in ["card", "card_critical", "card_gloat"] {
@@ -204,6 +207,9 @@ impl Eyes {
                         if kind == "card" && is_solid(&p) && !covered.contains(&h.id) { covered.push(h.id); }
                     }
                 }
+            }
+            for h in heroes {
+                if let Some(p) = pak.picture(&format!("panorama/images/heroes/{}_mm_psd.vtex_c", h.file)) { faces.push(Template::new(h.id, &p, FACE, |_, _| true)); }
             }
             for i in items {
                 let found = ["psd", "png"].iter().find_map(|x| pak.picture(&format!("panorama/images/items/{}_{x}.vtex_c", i.file)));
@@ -219,7 +225,7 @@ impl Eyes {
         numbers.extend((10..100).map(|n| (n as f32, pen.draw(&n.to_string(), true))));
         numbers.extend((100..1000).map(|n| (n as f32 / 1000.0, pen.draw(&n.to_string(), false))));
         let digits = (0..10).map(|d| pen.digit(char::from(b'0' + d))).collect();
-        Ok(Eyes { cards, items: icons, numbers, digits, covered })
+        Ok(Eyes { cards, faces, items: icons, numbers, digits, covered })
     }
 
     #[cfg(test)]
@@ -241,6 +247,26 @@ impl Eyes {
         }
         self.look_at_bar(bar, &mut r);
         r
+    }
+
+    /// The damage report: how much gun and spirit damage, and which heroes did it.
+    pub fn look_at_report(&self, area: &Img, r: &mut Reading) {
+        let im = crate::report::scaled(area);
+        let bars = crate::report::bars(&im);
+        r.damage = crate::report::total(&bars);
+        if r.damage.is_none() { return; }
+        for b in &bars {
+            let (id, best, next) = self.face(&im, b);
+            if best < 0.7 || best - next < 0.12 { continue; } // real portraits score 0.94 or more, troopers and towers at most 0.4
+            let n = b.len[0] + b.len[1];
+            match r.by.iter_mut().find(|x| x.0 == id) { Some(x) => x.1 += n, None => r.by.push((id, n)) }
+        }
+        r.by.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+
+    fn face(&self, im: &Img, b: &crate::report::Bar) -> (u64, f32, f32) {
+        let half = FACE as f32 / 2.0;
+        winner(compare(&self.faces, im, b.left as f32 - 32.0 - half, b.mid as f32 - half, im.h).into_iter())
     }
 
     /// Only your souls: cheap enough to do twice a second.
@@ -587,6 +613,43 @@ mod tests {
     }
 
     /// Uses the installed game, so it is skipped on a computer without Deadlock, and without the private pictures.
+    /// Draws a report with every hero in it, on the dark panel of the game. Nobody may be missed or taken for someone else.
+    #[test]
+    fn every_hero_is_seen_in_the_report() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        for one in &h { assert!(eyes.faces.iter().any(|f| f.id == one.id), "no portrait of {}", label(one.id)); }
+        for f in &eyes.faces {
+            let mut a = Img { w: 640, h: 830, px: vec![[30.0, 38.0, 22.0]; 640 * 830] };
+            for (row, len) in [(0, 200), (1, 90)] {
+                let top = 107 + row * 51;
+                for y in top..top + 45 { for x in 243..243 + len { a.px[y * 640 + x] = [138.0, 85.0, 179.0]; } }
+                if row == 0 { for (x, y, c) in &f.points { a.px[(top + 22 + y - 24) * 640 + 243 - 56 + x] = *c; } }
+            }
+            let mut r = Reading::default();
+            eyes.look_at_report(&a, &mut r);
+            assert_eq!(r.by, vec![(f.id, 200)], "{}", label(f.id)); // the second bar has no portrait
+        }
+    }
+
+    /// Real reports from the match log on this computer: private, so skipped when they are not there.
+    #[test]
+    fn reads_who_hit_you() {
+        for (name, want) in [("2026-12-26 21.09.25/death-05", vec!["Yamato", "The Doorman"]), ("2026-12-26 21.09.25/death-06", vec!["Seven"]), ("2026-12-25 20.16.36/death-01", vec!["Abrams"])] {
+            let (Some(citadel), Ok(p)) = (crate::game_fonts::citadel(), image::open(format!("../app/matches/{name}.png"))) else { continue };
+            let (h, i) = names();
+            let (eyes, p) = (Eyes::open(&citadel, &h, &i).unwrap(), p.to_rgb8());
+            let p = Img::from_rgb(p.width() as usize, p.height() as usize, p.as_raw(), 3);
+            let mut a = Img { w: 640, h: 830, px: vec![[20.0; 3]; 640 * 830] };
+            for y in 0..p.h { for x in 0..p.w { a.px[y * 640 + 172 + x] = p.at(x, y); } }
+            let (mut r, t) = (Reading::default(), std::time::Instant::now());
+            eyes.look_at_report(&a, &mut r);
+            println!("{name}: {:?} in {:?}", r.by, t.elapsed());
+            assert_eq!(r.by.iter().map(|x| label(x.0)).collect::<Vec<_>>(), want, "{name}");
+        }
+    }
+
     #[test]
     fn reads_real_match_pictures() {
         if !Path::new("tests/pictures").exists() { return; }

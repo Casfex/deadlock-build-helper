@@ -102,7 +102,7 @@ fn see_now(eyes: &see::Eyes, camera: &mut screen::Camera) -> Option<see::Reading
     let before = std::time::Instant::now();
     let area = if r.someone_down() { camera.grab_report() } else { None };
     copying += before.elapsed();
-    r.damage = area.as_ref().and_then(report::read);
+    if let Some(area) = &area { eyes.look_at_report(area, &mut r); }
     *LAST_TOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(top);
     *LAST_REPORT.lock().unwrap_or_else(|e| e.into_inner()) = area;
     r.ms = (copying.as_millis() as u32, start.elapsed().as_millis() as u32);
