@@ -41,7 +41,7 @@ There is no ready-made download: you build the app once from this code. You need
 
 ## Use it on Mac or Linux
 Watching the game only works on Windows, also when you play Deadlock on Linux through Proton. On Mac and Linux you use the helper in your browser.
-You get the same advice, counters and "Compare builds", but you click the enemies and the items you buy yourself. The shop alerts, the Broker reminder,
+You get the same advice, counters, "Compare builds" and "Strongest builds", but you click the enemies and the items you buy yourself. The shop alerts, the Broker reminder,
 match reports and the F8 and F9 keys need the Windows app. There is nothing to build.
 
 1. Get the code. In a terminal:
@@ -115,6 +115,11 @@ It also:
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
+The tab "Strongest builds" ranks the hero and build combinations that win most in this patch (`data/strongest.js`), with the win chance, how far that can be off and on how many
+matches it rests. Heroes with too few matches stand apart. "Our own build" is put together from items that win in real matches, "Public build" was made by a player. Open an entry to see how to play the hero,
+which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "New for you" marks heroes that are not in your saved match reports, which stay on this computer.
+Without `data/strongest.js` the tab is not there.
+
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
 
@@ -159,6 +164,7 @@ are skipped in a fresh copy: those pictures are not shared.
    with several versions of the advice (it needs older engines in the data folder; take those lines out otherwise).
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
+   `node sim/strongest.mjs <data dir>` makes `data/strongest.js` again, the ranking in the tab "Strongest builds".
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.
