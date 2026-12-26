@@ -69,7 +69,7 @@
   function details(x) {
     const name = hero(x.heroId).name, guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
     return h('div', { class: 'best-more', id: 'best-' + x.heroId },
-      h('p', { class: 'hint' }, x.kind === 'own' ? 'Our own build: put together from items that win in real matches.' : 'Public build: made by a player, and the best public one we found.',
+      h('p', { class: 'hint' }, x.kind === 'own' ? `Our own build: put together from items that win in real matches. Nobody has played it as a whole yet, so its win chance is an estimate, from ${num(x.matches)} players of this hero who bought more or fewer of these items.` : 'Public build: made by a player, and the best public one we found.',
         Number.isFinite(x.base) && ` ${name} wins ${x.base.toFixed(1)}% whatever the build.`,
         tags(x, new Set()).easy && ` Players new to ${name} lose ${points(x.easy)} less than players new to other heroes.`),
       why.length > 0 && [h('h4', {}, 'What makes it strong'), h('ul', { class: 'best-why' }, why)],
@@ -87,7 +87,7 @@
           h('span', { class: 'best-rank' }, x.rank && [h('span', { class: 'sr' }, 'Number '), x.rank]), heroPic(hero(x.heroId)),
           h('strong', { class: 'best-name' }, hero(x.heroId).name, icon('down')),
           h('span', { class: 'best-win' }, h('span', { class: 'sr' }, ' wins '), h('b', {}, x.win.toFixed(1) + '%'), Number.isFinite(x.sure) && h('span', {}, ' ± ' + x.sure.toFixed(1))),
-          h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, num(x.matches) + ' matches')),
+          h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, x.kind === 'own' ? 'Estimate' : num(x.matches) + ' matches')),
           (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'New for you'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
         used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + x.heroId, 'aria-label': 'Use this build for ' + hero(x.heroId).name, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
       on && details(x));

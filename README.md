@@ -116,7 +116,7 @@ The tab "Compare builds" asks deadlock-api.com for real results of the last 14 d
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 The tab "Strongest builds" ranks the hero and build combinations that win most in this patch (`data/strongest.js`), with the win chance, how far that can be off and on how many
-matches it rests. Heroes with too few matches stand apart. "Our own build" is put together from items that win in real matches, "Public build" was made by a player. Open an entry to see how to play the hero,
+matches it rests. Heroes with too few matches stand apart. "Our own build" is put together from items that win in real matches; nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Open an entry to see how to play the hero,
 which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "New for you" marks heroes that are not in your saved match reports, which stay on this computer.
 Without `data/strongest.js` the tab is not there.
 
