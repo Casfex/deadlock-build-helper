@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
+const { hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -86,4 +86,15 @@ test('more active items than the game allows gives a warning', () => {
 test('search does not mind spaces, signs and capitals', () => {
   for (const [name, q] of [['Mo & Krill', 'mo k'], ['Metal Skin', 'metalskin'], ["Enchanter's Emblem", 'enchanters'], ['High-Velocity Rounds', 'high velocity'], ['Haze', '']]) assert.ok(nameHas(name, q), q);
   assert.ok(!nameHas('Metal Skin', 'haze'));
+});
+
+test('what is hurting you comes with the reason', () => {
+  const why = (from, marked = false, died = false, triggered = true) => hurtWhy({ triggered, from }, marked, died, (id) => 'ABC'[id]);
+  assert.equal(why([0]), 'A is strong');
+  assert.equal(why([0, 1]), 'A and B are strong');
+  assert.equal(why([0, 1, 2]), 'A, B and more are strong');
+  assert.equal(why([0], true, true), 'Killed you. A is strong');
+  assert.equal(why([], true), 'Marked by you');
+  assert.equal(why([0], false, false, false), '', 'strong, but not enough of it to count');
+  assert.equal(hurtWhy(undefined, false, false, String), '');
 });

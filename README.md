@@ -95,6 +95,7 @@ It also:
 - loads the build you last used in the game for your hero, from a small file Deadlock keeps in your Steam folder (read-only).
   A build you pick in the app stays for that match. Private builds cannot be found online.
 - reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you.
+- says under "What is hurting you" what to watch out for and why: which strong enemies bring it, or that it killed you. You only tap there when the app misses something.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the
   damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The logs of the newest 100 matches and the pictures of the newest 10 stay, all on this computer. "Match log: on" turns it off.
 - shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and comes back every 90 seconds when you keep walking around with enough souls), what keeps

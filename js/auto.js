@@ -381,7 +381,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     /** The watcher starts again and counts the drops in your souls from one. */
@@ -573,6 +573,7 @@
     if (out.says.some((t) => t.startsWith('Saw you buy'))) app.sawBuy = Date.now();
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
+    if (out.hurt) app.hurt = out.hurt;
     app.setPurse(out.purse);
     out.broker = app.broker(minutesSince(clock), clock);
     if (out.lead !== undefined) app.setLead(out.lead);

@@ -598,3 +598,10 @@ test('an early item you passed by comes back when it does clearly better than th
   assert.match(next(0.9).reason, /passed this by/);
   assert.equal(next(0.3).itemId, 20, 'a small difference keeps the order of the build');
 });
+
+test('a threat says whether it counts now and which strong enemies bring it', () => {
+  const threat = (s, key) => rec(s).threats.find((t) => t.key === key);
+  assert.deepEqual([threat(st({ enemies: [foe(1, 1), foe(2, 2)] }), 'spirit')].map((t) => [t.triggered, t.from]), [[true, [2]]]);
+  const calm = threat(st({ enemies: [foe(1, 0)] }), 'gun');
+  assert.deepEqual([calm.triggered, calm.from], [false, []], 'an enemy who is not strong is no reason');
+});

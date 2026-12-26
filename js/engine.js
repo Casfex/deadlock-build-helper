@@ -630,6 +630,8 @@
         label: (labels[t.key] && labels[t.key].label) || t.key,
         score: t.score,
         covered: cover[t.key].length > 0,
+        triggered: t.triggered, // counts in the advice right now
+        from: t.strong.map((e) => e.heroId), // the strong enemies behind it, worst first
       })),
     };
   }

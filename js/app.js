@@ -125,7 +125,13 @@
     return n > max ? `You marked ${n} active items, but the game allows ${max}. Tap one you do not have in "The whole build" and take it off.` : '';
   }
 
-  if (typeof module !== 'undefined') module.exports = { nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  /** Why the app thinks this hurts you, or '' when it does not. t = the threat as the engine sees it, died = what the app saw kill you. */
+  function hurtWhy(t, marked, died, nameOf) {
+    const from = ((t && t.triggered && t.from) || []).map(nameOf), who = from.slice(0, 2).join(from.length > 2 ? ', ' : ' and ') + (from.length > 2 ? ' and more' : '');
+    return [marked && (died ? 'Killed you' : 'Marked by you'), who && who + (from.length > 1 ? ' are strong' : ' is strong')].filter(Boolean).join('. ');
+  }
+
+  if (typeof module !== 'undefined') module.exports = { hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -539,21 +545,23 @@
   }
 
   function renderProblems() {
-    const info = {};
+    const info = {}, died = (g.DBH_APP && g.DBH_APP.hurt) || [];
     for (const t of (result && result.threats) || []) info[t.key] = t;
-    const marked = THREATS.filter((k) => state.problems[k]).map(threatLabel);
-    fill($('problems'), fold('problems', 'problems', foldHead('hurt', 'problems-h', 'What is hurting you?', marked.join(', ') || 'Nothing marked'),
+    const why = Object.fromEntries(THREATS.map((k) => [k, hurtWhy(info[k], !!state.problems[k], died.includes(k), (id) => hero(id).name)]));
+    const now = THREATS.filter((k) => why[k]).sort((a, b) => ((info[b] || {}).score || 0) - ((info[a] || {}).score || 0));
+    fill($('problems'), fold('problems', 'problems', foldHead('hurt', 'problems-h', 'What is hurting you', now.map(threatLabel).join(', ') || 'Nothing stands out yet'),
+      h('p', { class: 'hint' }, 'Filled in from strong enemies and from what killed you. Tap one only when the app misses something.'),
       h('div', { class: 'problems' }, THREATS.map((k) => {
         const on = !!state.problems[k], label = threatLabel(k), covered = info[k] && info[k].covered;
         return h('button', {
-          type: 'button', class: 'problem', 'aria-pressed': on, 'data-k': 'prob-' + k,
+          type: 'button', class: 'problem' + (why[k] ? ' seen' : ''), 'aria-pressed': on, 'data-k': 'prob-' + k,
           on: { click: () => {
             const problems = { ...state.problems };
             if (on) delete problems[k]; else problems[k] = true;
             act(on ? label + ' is no longer a problem' : 'Marked as a problem: ' + label, { ...state, problems });
           } }
         }, h('span', { class: 'box' }, on && icon('tick')), h('span', { class: 'problem-label' }, label),
-        covered && h('span', { class: 'covered' }, 'have an answer'));
+        (why[k] || covered) && h('span', { class: 'covered' }, [why[k], covered && 'You have an answer'].filter(Boolean).join('. ')));
       }))));
   }
 

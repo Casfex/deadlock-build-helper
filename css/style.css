@@ -271,6 +271,7 @@ summary:hover > .ico:last-child { color: var(--lime); }
 .lane:hover { border-color: var(--lime); }
 .lane[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); font-weight: 700; }
 #enemies .hint { margin-top: 8px; }
+#problems .hint { margin-bottom: 8px; }
 .headrow [aria-expanded="true"] > .ico { transform: rotate(180deg); }
 .btn.add { width: 100%; min-height: 84px; flex-direction: column; gap: 4px; border: 2px dashed #55555b; background: none; white-space: normal; text-align: center; }
 .btn.add strong { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
@@ -298,6 +299,7 @@ summary:hover .fold-ico { background: #303035; }
 .problem:hover { border-color: var(--lime); }
 .box { grid-row: 1 / span 2; width: 20px; height: 20px; border: 2px solid var(--dim); border-radius: 5px; display: grid; place-items: center; }
 .box .ico { width: 14px; height: 14px; }
+.problem.seen { border-color: var(--lime); }
 .problem[aria-pressed="true"] { background: var(--lime); color: var(--ink); font-weight: 700; }
 .problem[aria-pressed="true"] .box { border-color: currentColor; }
 .problem-label:last-child { grid-row: 1 / span 2; }
