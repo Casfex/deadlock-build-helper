@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   const WAITED = 60, SPARE = 1600;    // urgent from this many seconds after you could pay, or with this many souls more than you need
-  const REMIND = 45, TIMES = 6;       // seconds between two urgent alerts, and how many alerts until you buy something
+  const REMIND = 90, TIMES = 6;       // seconds between two urgent alerts, and how many alerts until you buy something
   const WORTH = 1600;                 // cheaper items can wait until you pass the shop anyway
   const LATE = 25000;                 // own souls after about 27 minutes; from then on waiting costs next to nothing, so one alert is enough
   const SPIKE = 90, BIG = 3200;      // a big item gives you a good moment for this many seconds

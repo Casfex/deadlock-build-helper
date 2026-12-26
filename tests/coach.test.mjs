@@ -17,8 +17,8 @@ test('late in the match one calm alert is enough, and with many souls it comes b
 });
 test('walking around with enough souls gets urgent, until you buy something', () => {
   const go = setup(), a = go(12, { purse: 3300 }); assert.equal(a.message.kind, 'shop'); assert.equal(a.rings.length, 1);
-  const b = go(30, { purse: 3300 }); assert.equal(b.message.kind, 'urgent'); assert.match(b.message.text, /^Shop now: buy Metal Skin\. 3,300 souls unspent for 3 min\.$/);
-  assert.ok(b.rings.length >= 3 && b.rings[1] - b.rings[0] === 9, 'every 45 seconds');
+  const b = go(45, { purse: 3300 }); assert.equal(b.message.kind, 'urgent'); assert.match(b.message.text, /^Shop now: buy Metal Skin\. 3,300 souls unspent for 4 min\.$/);
+  assert.ok(b.rings.length >= 3 && b.rings[1] - b.rings[0] === 18, 'every 90 seconds');
   assert.equal(a.rings.length + b.rings.length + go(200, { purse: 3300 }).rings.length, 6, 'it stops after six');
   assert.equal(go(12, { purse: 3300, owned: [334300056] }).message.kind, 'shop', 'after a purchase it starts again');
   assert.equal(setup()(3, { purse: 5000 }).message.kind, 'urgent', 'far more than you need: at once');
