@@ -117,7 +117,7 @@ build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and the
 
 The tab "Strongest builds" ranks the hero and build combinations that win most in this patch (`data/strongest.js`), with the win chance, how far that can be off and on how many
 matches it rests. Heroes with too few matches stand apart. "Our own build" is put together from items that win in real matches; nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Every entry says what the build is built around: the gun, melee hits, one ability, the ultimate or all abilities, counted from its items. Open an entry to see how to play the hero,
-which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "Not played here yet" marks heroes the app has not seen you play; with "I know this hero" in an open entry you take that off. The app remembers this on this computer only.
+which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "Copy for the game" copies one of our own builds as text for "Paste Build" in the build browser of Deadlock; for a public build you get its name and number to look it up there. "Not played here yet" marks heroes the app has not seen you play; with "I know this hero" in an open entry you take that off. The app remembers this on this computer only.
 Without `data/strongest.js` the tab is not there.
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought

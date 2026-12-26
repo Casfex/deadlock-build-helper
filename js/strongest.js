@@ -98,6 +98,29 @@
   const part = (s) => h('div', { class: 'best-part' }, !plainPart(s) && h('p', { class: 'hint' }, s.name || 'Items', s.role !== 'core' && ' (only if you need it)', s.max && ', at most ' + s.max),
     h('ul', { class: 'chips' }, s.items.map((id) => { const it = DATA.items[id]; return h('li', { class: 'chip', title: it.desc }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name), price(it.cost))); })));
 
+  /** The text for "Paste Build" in the game: the items in order, the ability an item goes on, and the skill order. */
+  function gameCode(x) {
+    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(x.build, S);
+    return g.DBH_GAMECODE.code(x.build, { name: x.build.name, about: 'Made by Deadlock Build Helper from real matches. Patch of ' + g.DBH_STRONGEST.patch + '.', order: pick ? pick.steps.map((s) => s.id) : [],
+      target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(x.build, id)) || {}).ability, now: g.DBH_STRONGEST.made });
+  }
+  let copied = null; // the hero whose text was copied last
+  async function copy(heroId, text) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { /* no access to the clipboard */ }
+    copied = { heroId, ok }; draw();
+  }
+  /** How to get this build in the shop of the game. */
+  function inGame(x) {
+    const own = x.kind === 'own', done = copied && copied.heroId === x.heroId;
+    if (own && !g.DBH_GAMECODE) return null;
+    return [h('h4', {}, 'Use it in the shop of the game'),
+      h('p', {}, own ? 'Copy it, then open Builds (B) in the game as ' + hero(x.heroId).name + ', go to Build Browser and choose Paste Build. It stays on your own account until you publish it.'
+        : ['In the game, open Builds (B) as ' + hero(x.heroId).name + ', go to Build Browser, Public, type ', h('strong', {}, String(x.build.id)), ' in the search box and press Enter. Its name is ', h('strong', {}, x.build.name), '.']),
+      h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.heroId, on: { click: () => copy(x.heroId, own ? gameCode(x) : String(x.build.id)) } }, own ? 'Copy for the game' : 'Copy the number'),
+        h('span', { role: 'status' }, done && (copied.ok ? 'Copied.' : 'Could not copy. Try again.')))];
+  }
+
   function details(x) {
     const name = hero(x.heroId).name, core = around(x), mine = g.DBH_TABS.known()[x.heroId], guide = g.DBH_PLAY && g.DBH_PLAY.guide(x.build, DATA, KNOW), why = x.why.map((id) => whyItem(id, x)).filter(Boolean);
     return h('div', { class: 'best-more', id: 'best-' + x.heroId },
@@ -110,6 +133,7 @@
       why.length > 0 && [h('h4', {}, 'What makes it strong'), h('ul', { class: 'best-why' }, why)],
       guide && [h('h4', {}, 'How to play it'), h('p', {}, guide.style), h('dl', { class: 'play' }, Object.keys(PHASE).map((p) => h('div', {}, h('dt', {}, PHASE[p]), h('dd', {}, guide[p]))))],
       skills(x.build),
+      inGame(x),
       h('h4', {}, 'Items, in the order you buy them'),
       byPhase(x.build).map((p) => h('section', {}, h('h5', {}, PHASE[p.phase]), p.parts.map(part))));
   }
@@ -123,7 +147,7 @@
           h('strong', { class: 'best-name' }, hero(x.heroId).name, icon('down')),
           h('span', { class: 'best-win' }, h('span', { class: 'sr' }, ' wins '), h('b', {}, x.win.toFixed(1) + '%'), Number.isFinite(x.sure) && h('span', {}, ' ± ' + x.sure.toFixed(1))),
           h('span', { class: 'best-meta' }, h('span', {}, x.kind === 'own' ? 'Our own build' : 'Public build'), ' ', h('span', {}, x.kind === 'own' ? 'Estimate' : num(x.matches) + ' matches')),
-          core && h('span', { class: 'best-core' }, core.short),
+          h('span', { class: 'best-core' }, x.kind !== 'own' && h('span', { class: 'best-title' }, x.build.name), core && h('span', {}, core.short)),
           (t.new || t.easy) && h('span', { class: 'best-tags' }, t.new && h('span', {}, 'Not played here yet'), ' ', t.easy && h('span', { class: 'easy' }, 'Easy to start with'))),
         used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + x.heroId, 'aria-label': 'Use this build for ' + hero(x.heroId).name, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
       on && details(x));

@@ -2,9 +2,9 @@
 // the app reads those from the player's own game install, so the exe can be shared.
 use std::{fs, path::Path};
 
-const FILES: [&str; 18] = [
+const FILES: [&str; 19] = [
     "index.html", "css/style.css", "data/game-data.js", "data/knowledge.js", "data/evidence.js", "data/broker.js", "data/playstyle.js",
-    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/strongest.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
+    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/strongest.js", "js/gamecode.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
 ];
 // Made by sim/strongest.mjs. Without it the app only misses the tab "Strongest builds".
 const OPTIONAL: &str = "data/strongest.js";
