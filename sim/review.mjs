@@ -1,10 +1,13 @@
 // Reads one match log and reports how the match went and how well the app followed it. Changes nothing.
 // Usage: node sim/review.mjs [match]      match = (part of) a folder name in app/matches, a path, or nothing for the newest real match
 //        node sim/review.mjs --list
+// It also looks the match up at deadlock-api.com to compare with what you really bought. That sends your hero and the time of the match, no name
+// or account. --offline leaves it out.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { compare, find } from './real.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), need = createRequire(import.meta.url);
 const D = need('../data/game-data.js'), BROKER = need('../data/broker.js'), E = need('../js/engine.js'), { makeTracker } = need('../js/auto.js');
@@ -37,7 +40,7 @@ export function read(file) {
 
 /** Is this your own item bar? While you are dead it can be a teammate's: then your portrait is grey, or the mark is on somebody else.
  *  The end of a match shows other players too, without the portraits. */
-const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me));
+export const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me));
 
 /** What the log says about one match. */
 export function review(looks, day) {
@@ -158,7 +161,22 @@ export function replay(looks) {
   return { checked, right, tooMany };
 }
 
-export function print(name, looks, bad, running) {
+/** What you really bought, from the public record of the match. */
+function printReal({ why, result: c }, say, top) {
+  say('\nCHECKED AGAINST THE REAL MATCH (deadlock-api.com)');
+  if (why) { say(`Not checked: ${why}.`); return; }
+  say(`Match ${c.id}. You bought ${c.bought} items while the app was watching: it saw ${c.seen.length} by itself (${pct(c.seen.length, c.bought)}), ${c.hand.length} were marked by hand first, ${c.missed.length} were missed`);
+  top(c.missed, 10, (m) => `${clockOf(m.at)} ${itemName(m.id)}: missed, you had it for ${long(m.seconds)}`);
+  if (c.delay !== null) say(`Seen ${c.delay} s after you bought it (the middle one), the slowest was ${itemName(c.worst.id)} after ${long(c.worst.seconds)}${c.clock === 'purchases' ? '. Counted from the fastest one, because the log has no match clock (-condebug)' : c.clock === 'website' ? '. The start of the match is not exact here' : ''}`);
+  say(`On the list but never bought: ${c.never.length}. Put on the list again without buying: ${c.again.length}`);
+  top([...c.never, ...c.again], 8, (m) => `${clockOf(m.at)} ${itemName(m.id)}`);
+  if (c.sold || c.soldWrong.length) say(`Sold: ${c.soldSeen} of ${c.sold} noticed. Taken off the list while you still had it: ${c.soldWrong.length}${c.soldWrong.length ? ` (${c.soldWrong.slice(0, 5).map((w) => clockOf(w.at) + ' ' + itemName(w.id)).join(', ')})` : ''}`);
+  say(`List equal to what you really had: ${pct(c.right, c.looks)} of ${c.looks} looks`);
+  if (c.unwatched || c.brief) say(`Not counted: ${c.unwatched} bought while the app was not watching, ${c.brief} replaced or sold within seconds`);
+}
+const clockOf = (at) => [at / 3600 % 24, at / 60 % 60, at % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':');
+
+export function print(name, looks, bad, running, real) {
   const day = Date.parse(name.slice(0, 10)), r = review(looks, day || undefined), again = replay(looks), say = (...a) => console.log(...a);
   const top = (list, n, line) => { list.slice(0, n).forEach((x) => say('  ' + line(x))); if (list.length > n) say(`  and ${list.length - n} more`); };
   say(`MATCH ${name}${running ? ' (the log changed less than 2 minutes ago: the match may still be going on)' : ''}`);
@@ -186,6 +204,8 @@ export function print(name, looks, bad, running) {
   say(`Not looking for ${HOLE} s or more (game not in front, or a menu): ${r.holes.length}`);
   top(r.holes, 5, (h) => `after ${h.t}, ${long(h.seconds)}`);
 
+  if (real) printReal(real, say, top);
+
   const followed = r.buys.filter((b) => b.followed).length, parts = r.buys.filter((b) => b.part).length;
   say(`\nADVICE AND PURCHASES: ${r.buys.length} purchases, ${followed} as advised, ${parts} a part of the advised item`);
   top(r.buys, 40, (b) => `${b.t} ${itemName(b.id)}${b.followed ? ' (as advised)' : b.part ? ` (part of ${itemName(b.advised)})` : b.advised ? ` (advice was ${itemName(b.advised)})` : ''}${b.seen ? '' : ' [by hand]'}`);
@@ -205,7 +225,7 @@ export function print(name, looks, bad, running) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dir = path.join(ROOT, 'app', 'matches'), arg = process.argv[2];
+  const dir = path.join(ROOT, 'app', 'matches'), offline = process.argv.includes('--offline'), arg = process.argv.slice(2).find((a) => a !== '--offline');
   const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => fs.existsSync(path.join(dir, f, 'log.jsonl'))).sort() : [];
   const load = (folder) => ({ folder, file: path.join(folder, 'log.jsonl'), ...read(path.join(folder, 'log.jsonl')) });
   const length = (m) => (m.looks.length ? m.looks.at(-1).at - m.looks[0].at : 0);
@@ -223,6 +243,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       m = null;
     }
     if (!m || !m.looks.length) { console.error('No match log found' + (arg ? ' for "' + arg + '"' : '') + '. See: node sim/review.mjs --list'); process.exit(1); }
-    print(path.basename(m.folder), m.looks, m.bad, Date.now() - fs.statSync(m.file).mtimeMs < 120000);
+    const name = path.basename(m.folder);
+    let real = null;
+    if (!offline) {
+      console.log('Looking this match up at deadlock-api.com. That sends your hero and the time of the match, nothing else. Skip it with --offline.\n');
+      real = await find(m.looks, name);
+      if (real.match) real = { result: compare(m.looks, name, real.match, real.player, D, isMine) };
+    }
+    print(name, m.looks, m.bad, Date.now() - fs.statSync(m.file).mtimeMs < 120000, real);
   }
 }
