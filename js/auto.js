@@ -426,7 +426,7 @@
       last = now;
       const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
       const line = {
-        t: time(now).join(':'), ms: r.ms, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
+        t: time(now).join(':'), ms: r.ms, how: r.how, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
         me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
       };
       // What the build holds, so that the match can be played again later. With the time in UTC, for a log that is read somewhere else.

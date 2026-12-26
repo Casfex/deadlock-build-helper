@@ -66,9 +66,9 @@ match reports and the F8 and F9 keys need the Windows app. There is nothing to b
 **Update:** run `git pull` in the folder and reload the page.
 
 ## Use the Windows app
-- Set Deadlock to borderless windowed. It still fills your whole screen, and the app can stay on top of the game. All matches so far were played this way.
-- True (exclusive) fullscreen is not tested yet. The app cannot stay on top there, so put it on a second screen. If it keeps saying
-  "No match on screen yet" during a match, go back to borderless.
+- Fullscreen and borderless windowed can both be used. In fullscreen the app may not stay on top of the game: put it on a second screen, or listen to the voice.
+- When an ordinary copy of the screen does not work in fullscreen, the app asks the graphics card for the picture (Desktop Duplication).
+  If it still keeps saying "No match on screen yet" during a match, try borderless. In the match log, `how` says which way was used: `gdi` or `dxgi`.
 - Start the app before or during a match.
 - It finds your hero, build, enemies and items by itself. "Change build" picks another build.
 - F8 marks the suggested item as bought, F9 marks the item to sell first as sold, for when watching is off or misses something.
@@ -96,9 +96,10 @@ It also:
   A build you pick in the app stays for that match. Private builds cannot be found online.
 - reads the damage report while you are dead (keep it on "Incoming damage") and marks gun or spirit damage as hurting you.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the
-  damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The newest 10 matches stay, all on this computer. "Match log: on" turns it off.
-- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and comes back every 45 seconds when you keep walking around with enough souls), what keeps
+  damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The logs of the newest 100 matches and the pictures of the newest 10 stay, all on this computer. "Match log: on" turns it off.
+- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and comes back every 90 seconds when you keep walking around with enough souls), what keeps
   killing you, or a good moment to fight. "Enemies look dead" is a guess from grey portraits.
+- says out loud what to buy after that sound ("Shop now. Buy Metal Skin."), with an English voice of Windows itself. Nothing is sent away for it. "Voice: on" turns it off.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
@@ -111,7 +112,8 @@ It also:
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
-After a match, `node sim/review.mjs` reports how well the app followed it. In Claude Code: `/match-review`.
+After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
+with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
 
 ## How it is made
 The app is a small Rust program with a web page inside, held together by [Tauri 2](https://tauri.app). The Rust part looks at the screen,
@@ -126,7 +128,7 @@ the page decides what to advise and shows it.
 | Python | Packs an experimental game mod. Not part of the app | `reader-mod` |
 
 From screen to advice:
-1. `screen.rs` copies the top bar and your item bar, about every 4 seconds.
+1. `screen.rs` (with `duplicate.rs` for fullscreen) copies the top bar and your item bar, about every 4 seconds.
 2. `see.rs` compares them with the pictures from your own Deadlock folder (`pak.rs` reads those) and `report.rs` reads the damage report.
 3. `js/auto.js` turns those looks into facts: who the enemies are, what you bought or sold, who is getting strong.
 4. `js/engine.js` picks the next item from your build, the counters in `data/knowledge.js` and the results of real matches in `data/evidence.js`.
