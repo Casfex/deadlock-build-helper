@@ -368,3 +368,26 @@ test('after watching starts again the first purchase counts', () => {
   assert.equal(t.glance(next, x), null, 'still the same drop');
   t.restart(); assert.deepEqual(t.glance(next, x).state.owned, CHEAP.slice(0, 3));
 });
+test('the log keeps every glance, also one that led to nothing, and the items of the build', async () => {
+  const { makeLog } = require('../js/auto.js'), { replay, review } = await import('../sim/review.mjs'), lines = []; let now = new Date(2026, 11, 26, 20, 0, 0);
+  const rec = makeLog((c, a) => { if (c === 'log_line') lines.push(JSON.parse(a.line)); return Promise.resolve(); }, () => null, () => (now = new Date(+now + 1000)));
+  const t = makeTracker(DATA, ENGINE); let s = start();
+  const go = (r) => { const o = t.step(r, s); s = o.state; rec(r, o); }, see = (g) => { const o = t.glance(g, s); rec.glance(g, o && o.id); s = o ? o.state : s; };
+  const bar = (ids, purse) => ({ ...look({ items: ids.map((id) => DATA.items[id].name) }), purse });
+  for (let i = 0; i < 8; i++) go(bar(CHEAP.slice(0, 1), 5000));
+  const n = lines.length, g = { drop: 1, before: 5000, purse: 4200, items: CHEAP.slice(0, 1), maybe: [], shop: false };
+  see(g); see(g); see({ ...g, items: CHEAP.slice(0, 2) }); go(bar(CHEAP.slice(0, 2), 4200));
+  for (let i = 0; i < 40; i++) rec.glance({ ...g, drop: 2, before: 4200, purse: 3000 - i }, null);
+  rec.glance({ ...g, drop: 2 }, 'busy'); go(bar(CHEAP.slice(0, 2), 3000));
+  assert.deepEqual(lines[0].plan, [...new Set(s.build.sections.flatMap((x) => x.items))]);
+  assert.equal(lines[0].epoch, Math.round(new Date(2026, 11, 26, 20, 0, Number(lines[0].t.slice(-2))) / 1000));
+  assert.ok(lines.slice(1).every((l) => !l.plan));
+  assert.deepEqual(lines[n].glances.map((x) => [x.n || 1, x.did, x.items.length]), [[2, null, 1], [1, CHEAP[1], 2]]);
+  assert.equal(lines[n + 1].glances.length, 12); assert.equal(lines[n + 1].moreGlances, 29);
+  const looks = lines.map((x, i) => ({ ...x, at: i * 4 })), r = review(looks);
+  assert.deepEqual(r.drops.map((d) => d.id), [CHEAP[1], null]);
+  const again = replay(looks); assert.equal(again.tooMany, 0);
+  assert.equal(replay(looks.map(({ plan, epoch, glances, moreGlances, ...old }) => old)).checked, again.checked, 'an older log');
+  // The purchase is on the list in the very look after it, thanks to the glance.
+  assert.deepEqual([n, n + 1].map((k) => again.right - replay(looks.slice(0, k)).right), [2, 1]);
+});

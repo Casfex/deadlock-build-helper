@@ -42,7 +42,7 @@ const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [
 /** What the log says about one match. */
 export function review(looks, day) {
   const start = looks[0].at, end = looks.at(-1).at;
-  const r = { seconds: end - start, looks: looks.length, holes: [], buys: [], says: [], byHand: [], wrong: [], full: [], deaths: [], advice: [], tooMany: 0, tooManyActive: 0, checked: 0, right: 0, unread: 0, alive: 0, carried: 0, waited: 0, most: 0, waits: [] };
+  const r = { seconds: end - start, looks: looks.length, holes: [], drops: [], buys: [], says: [], byHand: [], wrong: [], full: [], deaths: [], advice: [], tooMany: 0, tooManyActive: 0, checked: 0, right: 0, unread: 0, alive: 0, carried: 0, waited: 0, most: 0, waits: [] };
   const open = new Map(); // item + what is wrong with it -> since when
   const close = (key, now) => { const w = open.get(key); open.delete(key); if (now - w.at >= LONG) r.wrong.push({ ...w, seconds: now - w.at }); };
   let before = null, up = 9, wait = null;
@@ -54,6 +54,15 @@ export function review(looks, day) {
   for (const x of looks) {
     const passed = before ? x.at - before.at : 0;
     if (passed >= HOLE) r.holes.push({ t: before.t, seconds: passed });
+    // Your souls dropped as much as an item costs. All glances with the same number are about one drop.
+    for (const g of x.glances || []) {
+      if (!g.drop) continue; // a look at the open shop while your souls were hidden
+      let d = r.drops.at(-1);
+      if (!d || d.drop !== g.drop || d.before !== g.before) r.drops.push(d = { t: g.t, drop: g.drop, before: g.before, purse: g.purse, dead: !!x.dead, busy: true, id: null, maybe: new Set(), at: x.at, later: null });
+      if (typeof g.did === 'number') d.id = g.did;
+      if (g.did !== 'busy') d.busy = false;
+      g.maybe.forEach((id) => d.maybe.add(id));
+    }
     for (const s of x.says || []) r.says.push({ t: x.t, text: s });
     const owned = (x.owned || []).filter((id) => D.items[id]), bar = (x.items || []).filter((id) => D.items[id]), maybe = x.maybe || [];
 
@@ -70,6 +79,8 @@ export function review(looks, day) {
       for (const id of owned.filter((o) => !was.includes(o))) {
         const seen = told.includes(itemName(id)), next = before.advice?.item;
         if (!seen) r.byHand.push({ t: x.t, id, what: 'added' });
+        const drop = r.drops.at(-1);
+        if (drop && drop.id === null && x.at - drop.at <= 15) drop.later = id; // a full look found it
         r.buys.push({ t: x.t, id, seen, advised: next, followed: next === id, part: !!next && next !== id && inside(next).has(id) });
       }
       // Parts of an upgrade leave the list with the purchase.
@@ -127,10 +138,17 @@ export function replay(looks) {
   const F = (list) => (list || []).map((p) => ({ hero: p[0], souls: p[1], me: p[2] === 'me' })), me = looks.findLast((x) => x.me)?.me;
   if (!me) return null;
   const build = { ...D.defaultBuild, heroId: me }, t = makeTracker(D, E);
-  let s = E.newState(build), checked = 0, right = 0, tooMany = 0;
+  let now = build, s = E.newState(now), checked = 0, right = 0, tooMany = 0, drop = 0;
   for (const x of looks) {
+    if (x.plan) { now = { ...build, sections: [{ ...build.sections[0], items: x.plan }] }; s = { ...s, build: E.newState(now).build }; }
+    // The glances came before this look. The count of drops starts again when watching does.
+    for (const g of x.glances || []) {
+      if (g.did === 'busy') continue;
+      if (g.drop) { if (g.drop < drop) t.restart(); drop = g.drop; }
+      for (let i = 0; i < (g.n || 1); i++) s = t.glance(g, s)?.state || s;
+    }
     const out = t.step({ ...x, left: F(x.left), right: F(x.right), covered: [] }, s);
-    s = out.hero ? E.newState({ ...build, heroId: out.hero }) : out.state;
+    s = out.hero ? E.newState({ ...now, heroId: out.hero }) : out.state;
     const bar = (x.items || []).filter((id) => D.items[id]);
     if (s.owned.length > MAX_SLOTS) tooMany++;
     if (!bar.length || !isMine(x)) continue;
@@ -158,6 +176,11 @@ export function print(name, looks, bad, running) {
   say(`Souls not readable: ${pct(r.unread, r.alive)} of the looks while alive`);
   say(`Longest wrong entries (${r.wrong.length} of ${LONG} s or more):`);
   top(r.wrong.slice().sort((a, b) => b.seconds - a.seconds), 8, (w) => `${w.t} ${itemName(w.id)}: ${w.what}, ${long(w.seconds)}`);
+  if (r.drops.length) {
+    const lost = r.drops.filter((d) => d.id === null), names = (ids) => [...ids].slice(0, 3).map(itemName).join(', ');
+    say(`Drops in your souls between two looks: ${r.drops.length}, ${r.drops.length - lost.length} seen as a purchase at once${lost.length ? '. The others:' : ''}`);
+    top(lost, 10, (d) => `${d.t} ${num(d.before)} to ${d.purse === null ? 'not readable' : num(d.purse)}: ${d.later ? `a full look then found ${itemName(d.later)}` : d.busy ? 'the app was busy' : d.dead ? 'no item, you were dead' : 'no item'}${!d.later && d.maybe.size ? ` (hard to read, maybe ${names(d.maybe)})` : ''}`);
+  }
   say(`Changed by hand (F8, F9 or a click): ${r.byHand.length}`);
   top(r.byHand, 12, (b) => `${b.t} ${itemName(b.id)} ${b.what}`);
   say(`Not looking for ${HOLE} s or more (game not in front, or a menu): ${r.holes.length}`);

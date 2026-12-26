@@ -390,12 +390,28 @@
     return { step, glance, reset, restart };
   }
 
+  const GLANCES = 12; // glances kept per look: there are about eight between two looks
+
   /** Writes down each look at a match. `send(command, args)` does the saving; `advise(state)` says what the app suggests. */
   function makeLog(send, advise, clock = () => new Date()) {
-    let game = null, last = 0, pictures = 0, deadFor = 0, team = [], had = 0, unknown = 0;
+    let game = null, last = 0, pictures = 0, deadFor = 0, team = [], had = 0, unknown = 0, plan = '', glances = [], more = 0;
     const two = (n) => String(n).padStart(2, '0');
     const time = (d) => [d.getHours(), d.getMinutes(), d.getSeconds()].map(two);
-    return function record(r, out, extra) {
+
+    /** A glance goes into the line of the next look. did = the item it showed you bought, null for nothing, or 'busy' when the app could not use it.
+     *  The same one again only counts up n: whether something was there twice in a row matters. */
+    record.glance = (g, did) => {
+      const { drop, before, purse, items, maybe, shop } = g, now = { drop, before, purse, items, maybe, shop, did };
+      const same = glances.at(-1), what = ({ t, n, ...rest }) => JSON.stringify(rest);
+      if (same && what(same) === what(now)) { same.n = (same.n || 1) + 1; return; }
+      if (glances.length >= GLANCES && typeof did !== 'number') { more++; return; }
+      glances.push({ t: time(clock()).join(':'), ...now });
+    };
+    return record;
+
+    function record(r, out, extra) {
+      const seen = glances.length ? { glances, ...(more ? { moreGlances: more } : {}) } : {};
+      glances = []; more = 0;
       if (!r || out.other || !out.foes && !out.says.includes('New match')) return;
       const now = clock(), foes = out.state.enemies.map((e) => e.heroId), owned = out.state.owned.length;
       // Also when you pressed New match yourself, or the enemy team is another one.
@@ -405,14 +421,17 @@
       if (foes.length >= 4) team = foes;
       if (!game || others || emptied || out.says.includes('New match') || now - last > 20 * 60000) {
         game = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()) + ' ' + time(now).join('.');
-        pictures = 0; deadFor = 0; unknown = 0;
+        pictures = 0; deadFor = 0; unknown = 0; plan = '';
       }
       last = now;
       const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
       const line = {
         t: time(now).join(':'), ms: r.ms, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
-        me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...extra
+        me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
       };
+      // What the build holds, so that the match can be played again later. With the time in UTC, for a log that is read somewhere else.
+      const items = [...new Set(s.build.sections.flatMap((x) => x.items))], key = s.build.id + ':' + items;
+      if (key !== plan) { plan = key; line.plan = items; line.epoch = Math.round(now / 1000); }
       deadFor = out.dead ? deadFor + 1 : 0;
       const jobs = [];
       // Two pictures per death: the report may still be sliding in on the first.
@@ -422,7 +441,7 @@
       if (unknown === 30) jobs.push(send('log_top', { game }));
       jobs.push(send('log_line', { game, line: JSON.stringify(line) }));
       return Promise.all(jobs);
-    };
+    }
   }
 
   /** Tells when a match is really going on with the build that is loaded. Another hero gets another build first. */
@@ -564,8 +583,8 @@
       : out.foes ? 'Watching: ' + (out.purse === null ? '' : out.purse.toLocaleString('en-US') + ' souls, ') + out.state.owned.length + ' items, ' + out.foes + ' of 6 enemies' + (out.death ? '. Last death: ' + out.death : '') : lobby ? 'In the lobby as ' + lobby + '. Another hero in the match? Then the build changes by itself' : 'Watching. No match on screen yet';
     show();
     if (logging) {
-      if (quick.length) out.says.push(...quick.map((q) => q.text));
-      const saving = record(e.payload, out, { ...(quick.length ? { quick } : {}), gameBuild: out.me ? inGame(out.me) : null });
+      if (quick.length) out.says.push(...quick);
+      const saving = record(e.payload, out, { ...(clock ? { start: clock } : {}), gameBuild: out.me ? inGame(out.me) : null });
       if (saving) saving.catch((x) => { line += '. Match log could not be saved: ' + x; show(); });
     }
     quick = [];
@@ -578,14 +597,15 @@
   }).then(tell);
 
   // Your souls dropped between two readings: show the next item while you are still in the shop.
-  let quick = []; // purchases seen this way since the last reading, for the match log
+  let quick = []; // what was said about these purchases since the last reading, for the match log
   tauri.event.listen('glance', (e) => {
-    if (!on || app.busy() || app.waiting()) return;
-    const out = tracker.glance(e.payload, app.state());
+    if (!on || !e.payload) return;
+    const busy = app.busy() || app.waiting(), out = busy ? null : tracker.glance(e.payload, app.state());
+    if (logging) record.glance(e.payload, busy ? 'busy' : out && out.id);
     if (!out) return;
     app.sawBuy = Date.now();
     const text = out.says.join('. ');
-    quick.push({ t: new Date().toTimeString().slice(0, 8), text });
+    quick.push(text);
     app.seen(text, out.state);
     app.setPurse(out.purse);
   });
