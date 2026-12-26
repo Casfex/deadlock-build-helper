@@ -1,14 +1,17 @@
 // Gives a whole build one mark with the model of learn.mjs and the habits of habits.mjs, and checks on later days that a higher mark means more wins.
 // Usage: node sim/judge-build.mjs <data dir> <first day of learning> <first check day> <day to stop before>
 import fs from 'node:fs'; import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
-import { HEROES, ITEMS, TIMES, HEAD, PLAYER } from './pack.mjs'; import { habits, parts, mixOf, AT } from './habits.mjs';
+import { HEROES, ITEMS, TIMES, HEAD, PLAYER, focusOf } from './pack.mjs'; import { leanOf } from './model.mjs'; import { habits, parts, mixOf, AT } from './habits.mjs';
 const D = createRequire(import.meta.url)('../data/game-data.js'), NH = HEROES.length, NI = ITEMS.length, NT = TIMES.length, PRICE = [800, 1600, 3200, 6400], me = fileURLToPath(import.meta.url);
 export const COST = ITEMS.map((i) => D.items[i].cost), dayOf = (iso) => Date.parse(iso + 'T00:00:00Z') / 86400000;
 export function loadModel(S) { const j = JSON.parse(fs.readFileSync(S + '/model.json')), b = fs.readFileSync(S + '/model.bin'), m = new SharedArrayBuffer(b.length); new Uint8Array(m).set(b); return { ...j, buffer: m }; }
-/** worth(hero, item, moment, items you have): points of win chance compared with what players of this hero buy for the same price at that moment. */
+/** worth(hero, item, moment, items you have, ability that is maxed first): points of win chance compared with what players of this hero buy for the same price at that moment. */
 export function scorer(model) {
   const V = {}; let o = 0; for (const [t, n] of model.terms) { V[t] = new Float32Array(model.buffer, o, n); o += n * 4; } const usual = new Float32Array(model.buffer, o, NH * NT * 4), stage = (t) => (t < 3 ? 0 : t < 5 ? 1 : 2);
-  return (h, i, t, had) => { const p = PRICE.indexOf(COST[i]); let v = V.item[i * NT + t] + V.own[h * NI + i] + V.when[(h * NI + i) * 3 + stage(t)] - (p < 0 ? 0 : usual[(h * NT + t) * 4 + p]); for (const y of had) v += V.pair[y * NI + i] + V.heroPair[(h * NI + y) * NI + i]; return v; };
+  const worth = (h, i, t, had, f = 4) => { const p = PRICE.indexOf(COST[i]); let v = V.item[i * NT + t] + V.own[h * NI + i] + V.when[(h * NI + i) * 3 + stage(t)] + V.focusItem[(h * 5 + f) * NI + i] - (p < 0 ? 0 : usual[(h * NT + t) * 4 + p]); const l = leanOf(had); v += V.lean[(l * NI + i) * NT + t] + V.heroLean[(h * 4 + l) * NI + i]; for (const y of had) v += V.pair[y * NI + i] + V.heroPair[(h * NI + y) * NI + i]; return v; };
+  /** Points for maxing this ability first, from 12 to 25 minutes, whatever you buy. Only differences between abilities of one hero mean something. */
+  worth.focus = (h, f) => [3, 4, 5, 6].reduce((a, t) => a + V.focus[(h * 5 + f) * NT + t], 0) / 4;
+  return worth;
 }
 /** Points for the mix of prices, only inside what players of this hero do. */
 export const mixWorth = (habit, k, m) => [0, 1, 2].reduce((a, q) => a + habit.mix[k][q] * Math.max(habit.usual[k][q][0], Math.min(habit.usual[k][q][1], m[q])), 0);
@@ -17,8 +20,8 @@ if (!isMainThread && workerData?.judge) {
   const { S, part, from, to, model, H } = workerData.judge, b = fs.readFileSync(`${S}/pack/${part}.bin`), M = new Int32Array(b.buffer, b.byteOffset, b.length / 4), worth = scorer(model), out = AT.map(() => []);
   for (let a = 0, no = 0; a < M.length; no++) { const day = M[a + 2], win = M[a + 3], ps = []; a += HEAD; for (let k = 0; k < 12; k++) { ps.push(a); a += PLAYER + 2 * M[a + PLAYER - 1]; } if (day < from || day >= to) continue;
     AT.forEach((t, k) => { const s = [0, 0]; for (const p of ps) { if (!M[p + 4 + t]) return; s[M[p + 1]] += M[p + 4 + t]; }
-      for (const p of ps) { const h = M[p], team = M[p + 1]; let own = [], total = 0, weight = 0, n = 0; for (let q = 0; q < M[p + PLAYER - 1]; q++) { const x = M[p + PLAYER + 2 * q], sold = M[p + PLAYER + 2 * q + 1], i = x & 255, sec = x >> 8; if (sec > TIMES[t]) break; own = own.filter((y) => !parts[i].has(y[0]) && !(y[1] && y[1] <= sec)); if (own.some((y) => y[0] === i)) continue;
-          let z = 0; while (z + 1 < NT && TIMES[z + 1] < sec) z++; const v = worth(h, i, z, own.map((y) => y[0])); total += v; weight += v * COST[i]; n += COST[i]; own.push([i, sold]); }
+      for (const p of ps) { const h = M[p], team = M[p + 1], f = focusOf(M[p + PLAYER - 3], M[p + PLAYER - 2]); let own = [], total = 0, weight = 0, n = 0; for (let q = 0; q < M[p + PLAYER - 1]; q++) { const x = M[p + PLAYER + 2 * q], sold = M[p + PLAYER + 2 * q + 1], i = x & 255, sec = x >> 8; if (sec > TIMES[t]) break; own = own.filter((y) => !parts[i].has(y[0]) && !(y[1] && y[1] <= sec)); if (own.some((y) => y[0] === i)) continue;
+          let z = 0; while (z + 1 < NT && TIMES[z + 1] < sec) z++; const v = worth(h, i, z, own.map((y) => y[0]), f); total += v; weight += v * COST[i]; n += COST[i]; own.push([i, sold]); }
         const m = mixOf(own.filter((y) => !(y[1] && y[1] <= TIMES[t])).map((y) => y[0])); if (m[3] < 2400) continue; const A = Math.log(s[team] / s[1 - team]);
         out[k].push(no, h, win === team ? 100 : 0, A, Math.log(M[p + 4 + t] * 6 / s[1 - team]), A * A * A, Math.min(1, m[3] / M[p + 4 + t]), total, weight / n, mixWorth(H[h], k, m)); } }); }
   parentPort.postMessage(out.map((x) => Float32Array.from(x)));

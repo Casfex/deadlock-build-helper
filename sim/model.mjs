@@ -2,38 +2,44 @@
 // Every purchase gets the sum of small parts (TERMS). Each part starts at 0 and only moves as far as the number of matches allows, so rare things stay close to 0.
 // Works on the files of pack.mjs, spread over threads. Used by evolve.mjs.
 import fs from 'node:fs'; import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
-import { HEROES, ITEMS, TIMES, HEAD, PLAYER } from './pack.mjs';
+import { HEROES, ITEMS, TIMES, HEAD, PLAYER, focusOf } from './pack.mjs';
 const D = createRequire(import.meta.url)('../data/game-data.js'), NH = HEROES.length, NI = ITEMS.length, NT = TIMES.length, NOISE = 2300; // NOISE: spread of one result, in points squared
 const PRICE = [800, 1600, 3200, 6400], priceOf = ITEMS.map((i) => PRICE.indexOf(D.items[i].cost)), stage = (t) => (t < 3 ? 0 : t < 5 ? 1 : 2); // before 12 minutes, 12-20, later
+const slot = ITEMS.map((i) => ['weapon', 'spirit'].indexOf(D.items[i].slot)), price = ITEMS.map((i) => D.items[i].cost);
+/** Way of playing so far, from the items you have: 0 spirit, 1 both, 2 gun, 3 too early to tell. */
+export function leanOf(own) { let g = 0, s = 0; for (const i of own) { if (slot[i] === 0) g += price[i]; else if (slot[i] === 1) s += price[i]; } return g + s < 2400 ? 3 : g < 0.35 * (g + s) ? 0 : g < 0.65 * (g + s) ? 1 : 2; }
 export const dayOf = (iso) => Date.parse(iso + 'T00:00:00Z') / 86400000;
 /** size = number of keys, spread = how large the part is expected to be (points squared). */
 export const TERMS = {
   hero: { size: NH * NT, spread: 4 }, foe: { size: NH * NT, spread: 2 }, // how strong heroes are at that moment: says nothing about items
   had: { size: NI * NT, spread: 1 }, heroHad: { size: NH * NI, spread: 0.5 }, // what you already have, whatever you buy next: counted when it was bought, so not again here
   item: { size: NI * NT, spread: 2 }, own: { size: NH * NI, spread: 1.5 }, when: { size: NH * NI * 3, spread: 0.3 }, against: { size: NH * NI, spread: 0.1 },
+  focus: { size: NH * 5 * NT, spread: 2 }, // the ability that is maxed first, whatever you buy
+  focusItem: { size: NH * 5 * NI, spread: 0.3 }, lean: { size: 4 * NI * NT, spread: 0.3 }, heroLean: { size: NH * 4 * NI, spread: 0.3 }, // an item next to that ability, and next to a gun or spirit way of playing
   pair: { size: NI * NI, spread: 0.1 }, heroPair: { size: NH * NI * NI, spread: 0.05 },
 };
-const MANY = { foe: 6, against: 6 }, ASIDE = ['hero', 'foe', 'had', 'heroHad']; // ASIDE: not about the item that is bought
+const MANY = { foe: 6, against: 6 }, ASIDE = ['hero', 'foe', 'had', 'heroHad', 'focus']; // ASIDE: not about the item that is bought
 
 if (!isMainThread && workerData?.model) {
   const { S, part, W, A, from, to, keep, days, drop } = workerData.model, b = fs.readFileSync(`${S}/pack/${part}.bin`), M = new Int32Array(b.buffer, b.byteOffset, b.length / 4);
   const parents = ITEMS.map((id) => { const out = new Set(), add = (x) => (D.items[x].components || []).forEach((c) => { if (!out.has(c)) { out.add(c); add(c); } }); add(id); return [...out].map((c) => ITEMS.indexOf(c)).filter((c) => c >= 0); });
-  let cap = 1 << 20, n = 0, no = 0, nm = 0, H = new Uint8Array(cap), I = new Uint8Array(cap), T = new Uint8Array(cap), P = new Uint8Array(cap), Q = new Uint32Array(cap), R = new Float32Array(cap), OF = new Uint32Array(cap + 1), O = new Uint8Array(cap * 8), FO = new Uint8Array(1 << 20), SO = new Float32Array(cap * 2);
+  let cap = 1 << 20, n = 0, no = 0, nm = 0, H = new Uint8Array(cap), I = new Uint8Array(cap), T = new Uint8Array(cap), P = new Uint8Array(cap), F = new Uint8Array(cap), L = new Uint8Array(cap), Q = new Uint32Array(cap), R = new Float32Array(cap), OF = new Uint32Array(cap + 1), O = new Uint8Array(cap * 8), FO = new Uint8Array(1 << 20), SO = new Float32Array(cap * 2);
   const grow = (x, k) => { const y = new x.constructor(k); y.set(x); return y; }, gone = new Set(drop || []);
   for (let a = 0; a < M.length;) { const id = M[a] + M[a + 1] * 2 ** 30, day = M[a + 2], win = M[a + 3], ps = []; a += HEAD; for (let k = 0; k < 12; k++) { ps.push(a); a += PLAYER + 2 * M[a + PLAYER - 1]; }
     if (day < from || day >= to || (keep && (id * 2654435761 % 4294967296) / 4294967296 >= keep) || gone.has(id)) continue; const phase = days ? days.findIndex((d) => day < d) : 0;
     const soul = TIMES.map((_, t) => { let s = [0, 0], ok = true; for (const p of ps) { const v = M[p + 4 + t]; if (!v) ok = false; s[M[p + 1]] += v; } return ok ? s : null; }), base = nm * 2; if (base * 6 + 12 > FO.length) FO = grow(FO, FO.length * 2);
     const c = [0, 0]; for (const p of ps) { const t = M[p + 1]; FO[(base + t) * 6 + c[t]++] = M[p]; } nm++;
-    for (const p of ps) { const team = M[p + 1], ni = M[p + PLAYER - 1], had = []; if (n + 64 > cap) { cap *= 2; H = grow(H, cap); I = grow(I, cap); T = grow(T, cap); P = grow(P, cap); Q = grow(Q, cap); R = grow(R, cap); OF = grow(OF, cap + 1); SO = grow(SO, cap * 2); } if (no + 64 * 16 > O.length) O = grow(O, O.length * 2);
+    for (const p of ps) { const team = M[p + 1], ni = M[p + PLAYER - 1], had = [], focus = focusOf(M[p + PLAYER - 3], M[p + PLAYER - 2]); if (n + 64 > cap) { cap *= 2; H = grow(H, cap); I = grow(I, cap); T = grow(T, cap); P = grow(P, cap); F = grow(F, cap); L = grow(L, cap); Q = grow(Q, cap); R = grow(R, cap); OF = grow(OF, cap + 1); SO = grow(SO, cap * 2); } if (no + 64 * 16 > O.length) O = grow(O, O.length * 2);
       for (let k = 0; k < ni; k++) { const x = M[p + PLAYER + 2 * k], sold = M[p + PLAYER + 2 * k + 1], sec = x >> 8, i = x & 255; let t = -1; while (t + 1 < NT && TIMES[t + 1] < sec) t++;
         const now = had.filter((y) => !(y[1] && y[1] <= sec) && !parents[i].includes(y[0])); if (now.some((y) => y[0] === i)) continue;
         if (t >= 0 && soul[t] && sec < 2700) { // Souls at the second of the purchase, between the two moments that are known. With only the moment before, whoever got rich since then buys other items and wins more, and the item would get the credit.
-          const u = t + 1 < NT && soul[t + 1] ? (sec - TIMES[t]) / (TIMES[t + 1] - TIMES[t]) : 0, mid = (a, b) => (u ? a + (b - a) * u : a), s = [0, 1].map((k) => mid(soul[t][k], u ? soul[t + 1][k] : 0)), mine = mid(M[p + 4 + t], u ? M[p + 5 + t] : 0); H[n] = M[p]; I[n] = i; T[n] = t; P[n] = phase; Q[n] = base + (1 - team); R[n] = win === team ? 100 : 0; SO[2 * n] = Math.log(s[team] / s[1 - team]); SO[2 * n + 1] = Math.log(mine * 6 / s[1 - team]); OF[n] = no; for (const y of now) if (no < O.length) O[no++] = y[0]; n++; OF[n] = no; }
+          const u = t + 1 < NT && soul[t + 1] ? (sec - TIMES[t]) / (TIMES[t + 1] - TIMES[t]) : 0, mid = (a, b) => (u ? a + (b - a) * u : a), s = [0, 1].map((k) => mid(soul[t][k], u ? soul[t + 1][k] : 0)), mine = mid(M[p + 4 + t], u ? M[p + 5 + t] : 0); H[n] = M[p]; I[n] = i; T[n] = t; P[n] = phase; F[n] = focus; L[n] = leanOf(now.map((y) => y[0])); Q[n] = base + (1 - team); R[n] = win === team ? 100 : 0; SO[2 * n] = Math.log(s[team] / s[1 - team]); SO[2 * n + 1] = Math.log(mine * 6 / s[1 - team]); OF[n] = no; for (const y of now) if (no < O.length) O[no++] = y[0]; n++; OF[n] = no; }
         had.length = 0; had.push(...now, [i, sold]); } } }
   // Expected result from the souls: one small curve per moment.
   const NF = 5, X = (r, x) => { const a = SO[2 * r], c = SO[2 * r + 1]; x[0] = 1; x[1] = a; x[2] = c; x[3] = a * a * a; x[4] = a * c; };
   const x = new Float64Array(NF);
-  const keys = { hero: (r) => H[r] * NT + T[r], item: (r) => I[r] * NT + T[r], own: (r) => H[r] * NI + I[r], when: (r) => (H[r] * NI + I[r]) * 3 + stage(T[r]) };
+  const keys = { hero: (r) => H[r] * NT + T[r], item: (r) => I[r] * NT + T[r], own: (r) => H[r] * NI + I[r], when: (r) => (H[r] * NI + I[r]) * 3 + stage(T[r]),
+    focus: (r) => (H[r] * 5 + F[r]) * NT + T[r], focusItem: (r) => (H[r] * 5 + F[r]) * NI + I[r], lean: (r) => (L[r] * NI + I[r]) * NT + T[r], heroLean: (r) => (H[r] * 4 + L[r]) * NI + I[r] };
   const many = { had: (r, z) => O[OF[r] + z] * NT + T[r], heroHad: (r, z) => H[r] * NI + O[OF[r] + z], foe: (r, z) => FO[Q[r] * 6 + z] * NT + T[r], against: (r, z) => FO[Q[r] * 6 + z] * NI + I[r], pair: (r, z) => O[OF[r] + z] * NI + I[r], heroPair: (r, z) => (H[r] * NI + O[OF[r] + z]) * NI + I[r] }, count = (term, r) => MANY[term] || OF[r + 1] - OF[r];
   const itemPart = new Float32Array(n), hadPart = new Float32Array(n); let real = null; // real: what every model is judged on, fixed once by 'fix'
   parentPort.on('message', ({ job, term, phase, delta, forward, groups }) => { let out = null;
