@@ -48,6 +48,9 @@
   const LEFT = 0.5; // the same for an item you passed by in an earlier part of the build
   const LEFT_COST = 1600; // cheaper ones are not worth going back for
   const LOOK = 8; // how many items ahead
+  // The same for a big item from any part of the build, once DEAR_FROM is spent. In 630,000 purchases on days the scores were not learned from,
+  // every point more went with 0.7 to 1 point more win chance at equal souls.
+  const STRONG = 1;
   const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
   const FOE = 2; // how many times the enemy team counts when choosing a counter. 3 adapts more, but does worse in sim/judge.mjs
   const SUITS = 0.2; // points better than usual against this enemy team before an optional item is called a counter
@@ -532,6 +535,17 @@
       if (best && worth(best.itemId) - worth(first.itemId) >= LEFT) {
         corePicks.splice(corePicks.indexOf(best), 1);
         corePicks.unshift({ ...best, reason: fit(`You passed this by in ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'You passed this by earlier, and it does better on your hero in real matches than the next one in line.') });
+      }
+    }
+
+    // From here on a big item that does much better goes first, wherever it stands in the build.
+    if (proven && corePicks.length > 1 && spentNow >= DEAR_FROM) {
+      const first = corePicks[0];
+      const best = corePicks.slice(1).filter((p) => costOf(data, p.itemId) >= LATE_COST && !treeOf(data, p.itemId).has(first.itemId))
+        .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
+      if (best && worth(best.itemId) - worth(first.itemId) >= STRONG) {
+        corePicks.splice(corePicks.indexOf(best), 1);
+        corePicks.unshift({ ...best, reason: fit(`Before ${itemOf(data, first.itemId).name}: now it does clearly better on your hero in real matches.`, 'Now it does clearly better on your hero in real matches than the next one in line.') });
       }
     }
 
