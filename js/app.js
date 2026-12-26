@@ -45,6 +45,8 @@
       out.history = (Array.isArray(s.history) ? s.history : [])
         .filter((x) => isObj(x) && ids([x.itemId]).length)
         .map((x) => ({ itemId: x.itemId, consumed: ids(x.consumed), skipped: x.skipped === true }));
+      out.later = (Array.isArray(s.later) ? s.later : []).filter((x) => isObj(x) && DATA.items[x.id] && PHASES.includes(x.phase)).map((x) => ({ id: x.id, phase: x.phase }));
+      if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at)) out.advice = { id: s.advice.id, at: s.advice.at };
       return out;
     }
 
@@ -336,7 +338,12 @@
   let announced = '';
   function render(prefix) {
     document.body.classList.toggle('waiting', waiting);
-    try { result = ENGINE.recommend(state, DATA, KNOW); }
+    try {
+      result = ENGINE.recommend(state, DATA, KNOW);
+      const passed = state.later, kept = ENGINE.letGo(state, DATA, result);
+      if (kept !== state) { state = kept; save(); }
+      if (kept.later !== passed) result = ENGINE.recommend(state, DATA, KNOW);
+    }
     catch (e) { console.error(e); result = null; }
     try { coming = ENGINE.after(state, DATA, KNOW, result); }
     catch (e) { console.error(e); coming = null; }

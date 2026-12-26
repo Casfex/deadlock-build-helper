@@ -102,6 +102,7 @@ It also:
   killing you, or a good moment for an objective. When nothing is urgent, the same line says how the match goes for you and your team, and what fits that: farm, fight or defend. "Enemies look dead" is a guess from grey portraits.
 - says out loud what to buy after that sound ("Shop now. Buy Metal Skin."), with an English voice of Windows itself. Nothing is sent away for it. "Voice: on" turns it off.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
+- stops pushing an item you keep passing by: after three other buys it moves to "Or one of these", until the next phase of the match.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
 - gives everything you can afford a green glow, and says what to sell for a better item once your open slots are full.

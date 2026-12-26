@@ -1,8 +1,10 @@
 // Advice rules for the Deadlock Build Helper. Pure functions: no DOM, no clock, no randomness, inputs are never changed.
 //
-// State has one field on top of the contract in BRIEF.md:
+// State has these fields on top of the contract in BRIEF.md:
 //   history: [{ itemId, consumed: [itemId], skipped: bool }]   one entry per buy, oldest first; undoBuy removes it
-// It tells undoBuy which components to give back and whether the item was skipped before, and tells recommend
+//   advice: { id, at }   what is advised now, and how many buys there were when that started
+//   later: [{ id, phase }]   advice you passed by: not first again in that phase (see letGo)
+// The history tells undoBuy which components to give back and whether the item was skipped before, and tells recommend
 // whether the last buys were counters. Saved states without it still work: undo then only removes the item, and
 // the order of the owned items counts as the order of buying.
 (function (g) {
@@ -53,6 +55,7 @@
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
   const MAX_OUTSIDE = 2; // it stays your build
   const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
+  const PATIENCE = 3; // this many other buys, together at least as dear, and the player clearly does not want the advised item now
   const VERY_FED = 4.75; // enemy points from which a second, higher tier counter is worth it
 
   // ---------- reading input safely ----------
@@ -103,6 +106,7 @@
       skipped: ids(s.skipped),
       phase: PHASES.includes(s.phase) ? s.phase : 'auto',
       history: historyOf(s),
+      later: list(s.later).filter((x) => x && Number.isInteger(x.id) && PHASES.includes(x.phase)).map((x) => ({ id: x.id, phase: x.phase })),
     };
   }
 
@@ -591,9 +595,12 @@
 
     const counters = [...uncovered, ...seconds];
     const firsts = (group) => group.map((a) => a.picks[0]);
-    const next = (streak > 0
+    // What you passed by several times goes last, until the next phase.
+    const passedBy = (p) => !!p && s.later.some((x) => x.id === p.itemId && x.phase === phase);
+    const choices = (streak > 0
       ? [...firsts(urgent.filter(wins)), ...corePicks, ...firsts(counters), ...wanted]
-      : [...firsts(counters.filter(wins)), ...early, ...wanted, ...corePicks, ...firsts(counters)])[0] || upgrades[0] || null;
+      : [...firsts(counters.filter(wins)), ...early, ...wanted, ...corePicks, ...firsts(counters)]).concat(upgrades);
+    const next = choices.find((p) => !passedBy(p)) || choices[0] || null;
 
     // All slots full and every item still has a use later, which is common before the last slots open. Then one of them
     // goes for a clearly better item: waiting with full pockets costs more than buying a cheap part again.
@@ -609,9 +616,9 @@
     if (next ? tooActive(next.itemId) : sections.some((sec) => hasRoom(sec) && sec.items.some((id) => open(id) && tooActive(id)))) slots.active = maxActive;
 
     const alternatives = [];
-    const pool = next && next.kind === 'counter'
+    const pool = [...choices.filter(passedBy).slice(0, 1), ...(next && next.kind === 'counter'
       ? [corePicks[0], ...firsts(counters), ...wanted, ...counters.flatMap((a) => a.picks), ...corePicks, ...upgrades]
-      : [...firsts(counters).slice(0, 2), ...wanted, ...corePicks, ...upgrades];
+      : [...firsts(counters).slice(0, 2), ...wanted, ...corePicks, ...upgrades])];
     pool.forEach((p) => {
       if (!p || alternatives.length >= MAX_ALTERNATIVES) return;
       if ([next, ...alternatives].some((x) => x.itemId === p.itemId)) return;
@@ -779,7 +786,19 @@
     return then && then.itemId !== first.itemId ? then : null;
   }
 
-  const X = { activeLimit, newState, payFor, phaseOf, threatScores, recommend, after, buy, undoBuy, sell, skip, normalizeBuild };
+  /** Remembers what is advised and since when. After PATIENCE other buys that cost at least as much, the item steps back: it stays
+   *  among the other good buys, and can come first again in the next phase. Gives the same state back when nothing changed. */
+  function letGo(state, data, result) {
+    const next = result && result.next, buys = historyOf(state), was = state.advice;
+    if (!next) return state;
+    const id = next.itemId;
+    if (!was || was.id !== id || !(was.at <= buys.length)) return { ...state, advice: { id, at: buys.length } };
+    const others = buys.slice(was.at).map((b) => b.itemId).filter((x) => !treeOf(data, id).has(x));
+    if (others.length < PATIENCE || total(data, others) < costOf(data, id) || list(state.later).some((x) => x.id === id && x.phase === result.phase)) return state;
+    return { ...state, advice: null, later: [...list(state.later), { id, phase: result.phase }] };
+  }
+
+  const X = { activeLimit, letGo, newState, payFor, phaseOf, threatScores, recommend, after, buy, undoBuy, sell, skip, normalizeBuild };
   g.DBH_ENGINE = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);
