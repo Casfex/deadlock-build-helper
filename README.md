@@ -167,8 +167,9 @@ are skipped in a fresh copy: those pictures are not shared.
    Buying against the enemy who killed you in two of your last three deaths wins no more than another item of the same price when he is not rich (spirit 0.0 +- 0.4 points, gun -1.0 +- 0.7), so "Kills you" is only shown.
    Used: a first big spirit defence while most of the damage you take is spirit (+0.7 +- 0.3), and a counter against a spirit hero with 1.25 times your souls (+1.3 +- 0.9).
    The tab "Strongest builds" (`data/strongest.js`) has its own steps, with one data folder: `matches.mjs`, `pack.mjs`, `learn.mjs` (learns what an item is worth together with the
-   items you have; needs 6 GB of memory) and `strongest.mjs`, which lets the builds evolve. A new build only comes in when players who bought like it won more on later days. `--final` does the last test, on days
-   nothing was chosen with, and writes the file. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.
+   items you have, the ability you max first and playing with gun, spirit or both; needs 6 GB of memory) and `strongest.mjs`, which evolves a build for each of the 292 ways heroes are played and lets the best compete with public builds. A new build only comes in when players who bought like it won more on later days. `--final`, run after that, does the last test, on days
+   nothing was chosen with, and writes the file when the new builds are better. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.
+   A build for every way of playing did not beat them on the same days: one of 44 heroes got a new candidate, and in the last test it won 0.5 points more (+- 0.8), so nothing was replaced.
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.
