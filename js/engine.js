@@ -47,7 +47,7 @@
   const LEFT = 0.5; // points better than the next item before an item goes first that you passed by in an earlier part of the build
   const LEFT_COST = 1600; // cheaper ones are not worth going back for
   const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
-  const FOE = 1; // how many times the enemy team counts when choosing a counter. 2, 3 and 4 did no better or a little worse in 105,000 matches (README)
+  const FOE = 4; // how many times the enemy team counts when choosing a counter. For winning 1 to 4 make next to no difference (README), but with 4 the counters differ more from match to match
   const SUITS = 0.5; // points better than usual against this enemy team before an optional item is called a counter
   const HARM = 0.1; // points of win chance that one percent more damage counts for: you play for kills
   // An item for defence goes before the build only while enough of your items are gun or spirit: this many percent points under players who do a lot of damage
@@ -386,7 +386,7 @@
     const versus = (id) => foes.reduce((n, f) => n + (f[id] || 0), 0);
     const harm = ((knowledge && knowledge.harm) || {})[s.build && s.build.heroId] || {}; // percent more or less damage after buying it (data/damage.js)
     const worth = (id) => ((own || {})[id] || 0) + (when[id] || 0) + versus(id) + HARM * (harm[id] || 0);
-    // What orders the counters. With FOE at 1 the enemy team weighs as much as the item itself.
+    // What orders the counters: the enemy team weighs more than how good an item is in general, so you do not get the same ones every match.
     const answer = (id) => worth(id) + (FOE - 1) * versus(id);
     // An optional item goes first only for the enemies in this match. The one it does best against says why.
     const earlyReason = (id) => {
