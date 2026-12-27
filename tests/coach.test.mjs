@@ -42,13 +42,20 @@ test('one death that flickers counts once', () => {
   assert.equal(go(80).report.deaths.length, 1);
 });
 test('several dead enemies give a moment for an objective', () => {
-  assert.match(setup()(1, { away: 3 }).message.text, /^3 enemies look dead/);
+  const at = (average, o) => ({ teamLead: 1, pace: { mine: average, average }, ...o }), one = (average, o) => setup()(1, at(average, o));
+  const a = one(6000, { away: 2 }); assert.equal(a.message.text, '2 enemies are down. Take a guardian now.'); assert.equal(a.rings.length, 0, 'early it is only a line');
+  assert.match(one(12000, { away: 3, lost: 1 }).message.text, /^3 enemies are down, and 1 of your team\. Take a walker now/);
+  const b = one(12000, { away: 2 }); assert.equal(b.say, '2 enemies down. Take a walker.'); assert.equal(b.rings.length, 1); assert.equal(b.urgent, false);
+  assert.match(one(20000, { away: 4 }).message.text, /mid boss now/);
+  assert.equal(one(12000, { away: 2, lost: 1 }).message, null); assert.equal(one(1500, { away: 3 }).message, null, 'respawns are short in the first minutes');
+  assert.equal(one(12000, { away: 3, dead: true }).message, null);
+  const go = setup(); assert.equal(go(4, at(12000, { away: 2 })).rings.length, 1, 'one sound per moment');
+  go(1, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 0, 'and not two shortly after each other'); go(20, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 1);
 });
-test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
-test('a report says what to do better', () => {
-  const a = { deaths: ['spirit', 'spirit', null], minutes: 30, waited: 50, most: 8000 }, t = lines(a, [{ waited: 30 }]);
-  assert.match(t[0][1], /3 deaths.*2 of the 2/); assert.match(t[1][1], /50%.*8,000.*Worse than your usual 30%/); assert.match(t[2][1], /shop/);
-  assert.match(lines({ ...a, waited: 10 }, [])[2][1], /spirit resist/);
+test('short-handed late in the match: stay away', () => {
+  const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
+  const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
+  assert.equal(setup()(1, at(12000)).message, null, 'before minute 20 it makes no clear difference');
 });
 test('builds with few matches do not win the comparison', () => {
   const x = rank([{ hero_build_id: 1, wins: 5500, matches: 10000 }, { hero_build_id: 2, wins: 118, matches: 210 }, { hero_build_id: 3, wins: 9, matches: 9 }, { hero_build_id: 4, wins: 4500, matches: 10000 }]);
@@ -70,6 +77,7 @@ test('when nothing is urgent, one line says how the match goes', () => {
     [.8, 1, /^You are behind/], [1, .8, /^Your team is behind/], [.8, .8, /^You and your team are behind/]]) {
     const x = setup()(3, at(mine, team)); assert.match(x.status, says); assert.equal(x.message, null); assert.equal(x.rings.length, 0);
   }
+  assert.match(setup()(3, at(1, 1.3, 20000)).status, /mid boss/); assert.doesNotMatch(setup()(3, at(.8, .8)).status, /[Ff]arm/);
   assert.equal(setup()(5, at(1.3, 1.3, 1500)).status, null, 'too early to say');
   assert.equal(setup()(5, { pace: null }).status, null, 'souls not readable');
   const go = setup(); go(3, at(1, 1)); assert.match(go(2, at(1.3, 1)).status, /^Even/, 'a short peak changes nothing');

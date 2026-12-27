@@ -144,8 +144,9 @@
       const mine = m.me === null ? 0 : souls(m.me), rest = m.slots.map((_, i) => (i === m.me ? 0 : souls(i))).filter(Boolean);
       return mine && rest.length >= 8 ? { mine: Math.round(mine * 1000), average: Math.round(rest.reduce((a, b) => a + b, 0) / rest.length * 1000) } : null;
     };
-    /** Enemies who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
-    const away = () => (m.side ? m.slots.slice(...(m.side === 'left' ? [0, 6] : [6, 12])).filter((s) => s.grey >= 2 && s.grey <= 14).length : 0);
+    /** Players on one side who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
+    const fallen = (side) => m.slots.slice(...(side === 'left' ? [0, 6] : [6, 12])).filter((s) => s !== m.slots[m.me] && s.grey >= 2 && s.grey <= 14).length;
+    const away = () => (m.side ? fallen(m.side) : 0), lost = () => (m.side ? fallen(m.side === 'left' ? 'right' : 'left') : 0);
 
     /** Items the app saw you buy that are off the list now: you took them off, so do not put them back. Parts of an upgrade are not. */
     function leaveOut(owned) {
@@ -381,7 +382,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), lost: lost(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     /** The watcher starts again and counts the drops in your souls from one. */
@@ -427,7 +428,7 @@
       const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
       const line = {
         t: time(now).join(':'), ms: r.ms, how: r.how, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage,
-        me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
+        down: out.away || out.lost ? [out.away, out.lost] : undefined, me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
       };
       // What the build holds, so that the match can be played again later. With the time in UTC, for a log that is read somewhere else.
       const items = [...new Set(s.build.sections.flatMap((x) => x.items))], key = s.build.id + ':' + items;

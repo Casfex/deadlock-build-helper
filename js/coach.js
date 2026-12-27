@@ -1,4 +1,4 @@
-/* Watches how the match goes: when to shop, what keeps killing you, when to fight, and a short report. Pure, so tests can run it in Node. */
+/* Watches how the match goes: when to shop, what keeps killing you, when to take an objective or stay away, and a short report. Pure, so tests can run it in Node. */
 (function (g) {
   'use strict';
   const WAITED = 60, SPARE = 1600;    // urgent from this many seconds after you could pay, or with this many souls more than you need
@@ -8,45 +8,56 @@
   const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs, and yours by the match average
   const KEEP = 0.03, STAYS = 3;       // the status changes only when it is this far over the line, for this many looks
   const FROM = 2500;                  // average souls in the match before the status says who is ahead (about minute 4)
+  const STAGES = [8900, 17800];       // average souls at minute 12 and 20
+  const EDGE = 2, QUIET = 90;         // so many more down on one side than on the other is a moment; seconds between two sounds for it
   const NEAR = 500;                   // this many souls short: about one wave, so plan the shop visit now
   const BROKER = 60;                  // seconds the line about a free Broker item stays
   const HEAVY = 0.6;                  // share of the damage that makes a death a gun or spirit death
-  // How the match goes: [you, your team], each 1 ahead, 0 even, -1 behind. General advice, not from win rates.
-  const STATUS = {
-    '1,1': 'You and your team are ahead. Group up and take objectives.',
-    '1,0': 'You are ahead. Fight next to your team, and take an objective after a kill.',
-    '1,-1': 'You are ahead, your team is behind. Stay with them, and do not die alone.',
-    '0,1': 'Your team is ahead. Group up and take an objective.',
-    '0,0': 'Even match. Farm between fights, and fight only with teammates close by.',
-    '0,-1': 'Your team is behind. Farm safe lanes, and fight only near your own objectives.',
-    '-1,1': 'Your team is ahead, you are behind. Farm first, and join the big fights.',
-    '-1,0': 'You are behind. Farm the next waves before you fight.',
-    '-1,-1': 'You and your team are behind. Farm close to your base and defend together.',
-  };
+  /* What to do is measured in 7,360 public matches (sim/moments.md), against teams in the same situation:
+   *  - two or more enemies down than teammates, and then a walker, their base or the mid boss: 7 to 12 points more wins; nothing taken: 0.
+   *    Before minute 12 a guardian: 3 points.
+   *  - from minute 20, two or more teammates down: fighting on costs 3.5 points on average, staying away 1.
+   *  - whether you farm or fight more than your teammates makes no difference, also when you are behind. So the app does not tell you to. */
+  const WHO = { '1,1': 'You and your team are ahead', '1,0': 'You are ahead', '1,-1': 'You are ahead, your team is behind', '0,1': 'Your team is ahead', '0,0': 'Even match',
+    '0,-1': 'Your team is behind', '-1,1': 'Your team is ahead, you are behind', '-1,0': 'You are behind', '-1,-1': 'You and your team are behind' };
+  const GOALS = ['a guardian', 'a walker', 'a walker, their base or the mid boss'];
+  const advice = (side, stage) => `${WHO[side]}. ` + { 1: `Stay together and take ${GOALS[stage]}.`, 0: `Stay near your team, and take ${GOALS[stage]} when enemies are down.`,
+    '-1': `Do not fight with fewer players. When enemies are down, take ${GOALS[stage]}.` }[side.split(',')[1]];
   const num = (n) => Math.round(n).toLocaleString('en-US');
 
   function makeCoach(DATA, clock = () => Date.now()) {
     let c;
     const reset = (now) => {
       c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null,
-        damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
+        damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, stage: 0, moment: 0, momentAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
 
     /** The line for when nothing is urgent. null while the match is too young, or the souls cannot be read. */
     function status(out) {
       const p = out.pace;
-      if (!p || !out.teamLead || p.average < FROM) return c.side && STATUS[c.side];
+      if (!p || !out.teamLead || p.average < FROM) return c.side && advice(c.side, c.stage);
       const was = c.side ? c.side.split(',').map(Number) : [0, 0];
       const level = (v, now) => (v >= AHEAD - (now > 0 ? KEEP : -KEEP) ? 1 : v <= BEHIND + (now < 0 ? KEEP : -KEEP) ? -1 : 0);
       const side = [level(p.mine / p.average, was[0]), level(out.teamLead, was[1])].join();
       c.sideCount = side === c.sideNext ? c.sideCount + 1 : 1;
       c.sideNext = side;
       if (c.sideCount >= STAYS) c.side = side;
-      return c.side && STATUS[c.side];
+      return c.side && advice(c.side, c.stage);
     }
 
-    /** Gives the line to show (or how the match goes, when nothing is urgent), and with every ring a short sentence to say out loud.
+    /** More players down on one side: take something, or stay away. { text, say, kind, fresh } or null. */
+    function moment(out, now) { // before minute 12 without a sound: a guardian gives little
+      const p = out.pace, more = out.dead || !p || p.average < FROM ? 0 : (out.away || 0) - (out.lost || 0);
+      const side = more >= EDGE ? 1 : more <= -EDGE && c.stage === 2 ? -1 : 0, fresh = side !== 0 && c.stage > 0 && side !== c.moment && now - c.momentAt >= QUIET;
+      c.moment = side;
+      if (fresh) c.momentAt = now;
+      if (side > 0) return { kind: 'power', fresh, text: `${out.away} enemies are down${out.lost ? `, and ${out.lost} of your team` : ''}. Take ${GOALS[c.stage]} now.`, say: `${out.away} enemies down. Take ${GOALS[c.stage]}.` };
+      if (side < 0) return { kind: 'danger', fresh, text: `${out.lost} teammates are down. Do not fight until they are back.`, say: `${out.lost} teammates down. Do not fight yet.` };
+      return null;
+    }
+
+    /** Gives the line to show (or how the match goes, when nothing is urgent), and with a ring sometimes a short sentence to say out loud.
      *  r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on } or null. sell = the item that has to go first,
      *  on = the ability the item goes on. */
     function step(r, out, next) {
@@ -110,7 +121,10 @@
       const short = next && purse !== null ? next.pay - purse : 0;
       c.near = short > 0 && short <= NEAR && next.pay >= WORTH && out.souls < LATE ? c.near + 1 : 0;
       if (c.near >= 2 && !out.dead && !r.shop) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
-      if (!out.dead && out.away >= 3) all.unshift({ kind: 'power', text: `${out.away} enemies look dead. Take a guardian, walker or the mid boss now.` });
+      if (out.pace) c.stage = Math.max(c.stage, STAGES.filter((v) => out.pace.average >= v).length);
+      const at = moment(out, now);
+      if (at) all.unshift({ kind: at.kind, text: at.text });
+      if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, say, status: status(out), report: report() };
