@@ -60,13 +60,14 @@ test('while laning a strong lane opponent is countered first, later on or outsid
   assert.equal(next(lane(), know({ [VEST]: 0.2, [CORE[1]]: 1 })).itemId, CORE[1]); // the build item does better, so that one first
 });
 test('while laning, what an item does against a strong lane opponent counts double', () => {
-  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.5 }, { 13: { [METAL]: 0.1 } });
+  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.85 }, { 13: { [METAL]: 0.1 } });
   assert.equal(next(s, k).itemId, VEST); s.enemies[0].lane = true; assert.equal(next(s, k).itemId, METAL);
 });
-test('the enemy team changes which counter comes first, more than how good an item is in general', () => {
+test('the enemy team changes which counter comes first, as much as how good an item is in general', () => {
   const s = state([VEST, METAL], 2), own = { [VEST]: 1, [METAL]: 1.5 };
   assert.equal(next(s, know(own)).itemId, METAL);
-  assert.equal(next(s, know(own, { 1: { [VEST]: 0.3 } })).itemId, VEST);
+  assert.equal(next(s, know(own, { 1: { [VEST]: 0.3 } })).itemId, METAL);
+  assert.equal(next(s, know(own, { 1: { [VEST]: 0.6 } })).itemId, VEST);
 });
 test('an item that is good whoever you play against is no reason to leave the build', () => {
   assert.equal(next(state([VEST], 0), know({ [VEST]: 5 })).itemId, CORE[1]);

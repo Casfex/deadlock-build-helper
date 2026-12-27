@@ -169,6 +169,8 @@ are skipped in a fresh copy: those pictures are not shared.
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
    Buying against the enemy who killed you in two of your last three deaths wins no more than another item of the same price when he is not rich (spirit 0.0 +- 0.4 points, gun -1.0 +- 0.7), so "Kills you" is only shown.
+   Counting the enemy team 2, 3 or 4 times when choosing a counter (`FOE` in `js/engine.js`) does no better than once: learned on one half of the days and replayed on the other (105,000 matches, two groups of 1,659 and 1,986 players),
+   4 scored 0.007 to 0.009 +- 0.005 points per item lower than 2, and 1 scored 0.004 to 0.006 +- 0.004 higher. Playing without counters scored 0.080 lower, so the counters themselves do help.
    Used: a first big spirit defence while most of the damage you take is spirit (+0.7 +- 0.3), and a counter against a spirit hero with 1.25 times your souls (+1.3 +- 0.9).
    Tried and taken out: builds made by the computer, for wins and for kills (commit c12a622 has the last ones). Those for wins were mostly not proven better than the best public builds. Those for kills looked good on paper, for players who bought a part of them, but were not good to play:
    some were half defence, and the advice during a match changed their order. So the app starts from public builds that win in many matches.
