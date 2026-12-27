@@ -152,6 +152,13 @@ test('what kills you is marked by itself, once per death, and changes with your 
   s = run(t, s, look()).s; s = run(t, s, dead(0, 300)).s; assert.deepEqual(s.problems, { spirit: true });
   s = run(t, s, look()).s; s = run(t, s, dead(150, 150)).s; assert.deepEqual(s.problems, { spirit: true });
 });
+test('what killed you stops counting after a long time without dying, and what you marked yourself does not', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); s = run(t, s, dead(0, 300)).s; assert.deepEqual(s.problems, { spirit: true });
+  s = run(t, s, look(), 90).s; assert.deepEqual(s.problems, { spirit: true });
+  const o = run(t, s, look(), 30); assert.deepEqual(o.s.problems, {}); assert.equal(o.says.filter((x) => x.startsWith('You have not died for a while')).length, 1);
+  s = run(t, { ...o.s, problems: { gun: true } }, look(), 150).s; assert.deepEqual(s.problems, { gun: true });
+  s = run(t, { ...s, problems: {} }, dead(0, 300)).s; assert.deepEqual(s.problems, { spirit: true }, 'dying to it again marks it again');
+});
 test('an even mix marks nothing, and your own choice about damage stays', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
   s = run(t, s, dead(100, 100)).s; assert.deepEqual(s.problems, {});

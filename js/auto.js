@@ -8,6 +8,7 @@
   const STRONG = [1.15, 0.5], VERY = [1.35, 1.5]; // times the average souls, and thousands above it
   const RICHER = 1.25, ABOVE = 1.05; // also strong: this many times your souls and 1,000 more, and above the average of the enemy team
   const HIT = 0.4, DEATHS = 3; // an enemy who did this much of the damage in two of your last deaths is the one who kills you
+  const CALM = 107; // looks alive without dying, about 8 minutes, after which what killed you before no longer counts
   const SLACK = 0.04; // keeps a hero from flipping between two levels
 
   const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened
@@ -32,7 +33,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], hurt: {}, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -390,6 +391,13 @@
       if (visible) m.down = mySlot && !mySlot.hero ? m.down + 1 : 0;
       const dead = !!(visible && mySlot && !mySlot.hero && (r.damage || (!blind && m.down >= 3)));
       const by = (r.by || []).filter((x) => foes().some((e) => e.hero === x[0]));
+      m.calm = dead ? 0 : m.calm + (alive ? 1 : 0);
+      if (m.calm === CALM && m.deaths.length) {
+        const problems = { ...state.problems }, off = ['gun', 'spirit'].filter((key) => m.hurt[key] === true && problems[key] === true);
+        for (const key of off) { delete problems[key]; m.hurt[key] = false; }
+        m.deaths = [];
+        if (off.length) { state = { ...state, problems }; says.push('You have not died for a while, so ' + off.join(' and ') + ' damage is no longer marked as hurting you'); }
+      }
       if (alive) m.up++;
       else if (dead && r.damage && m.up >= SURE) {
         m.up = 0;
