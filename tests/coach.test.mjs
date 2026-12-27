@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable, known } = r('../js/tabs.js'), S = r('../js/skills.js');
-const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, goal, pickVoice } = r('../js/coach.js'), { rank, usable, known } = r('../js/tabs.js'), S = r('../js/skills.js');
+const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200, against: 'gun damage' };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
 
@@ -18,8 +18,8 @@ test('late in the match one calm alert is enough, and with many souls it comes b
 test('walking around with enough souls gets urgent, until you buy something', () => {
   const go = setup(), a = go(12, { purse: 3300 }); assert.equal(a.message.kind, 'shop'); assert.equal(a.rings.length, 1);
   const b = go(45, { purse: 3300 }); assert.equal(b.message.kind, 'urgent'); assert.match(b.message.text, /^Shop now: buy Metal Skin\. 3,300 souls unspent for 4 min\.$/);
-  assert.ok(b.rings.length >= 3 && b.rings[1] - b.rings[0] === 18, 'every 90 seconds');
-  assert.equal(a.rings.length + b.rings.length + go(200, { purse: 3300 }).rings.length, 6, 'it stops after six');
+  assert.ok(b.rings.length === 2 && b.rings[1] - b.rings[0] === 18, 'after 90 seconds');
+  assert.equal(a.rings.length + b.rings.length + go(200, { purse: 3300 }).rings.length, 3, 'it stops after three');
   assert.equal(go(12, { purse: 3300, owned: [334300056] }).message.kind, 'shop', 'after a purchase it starts again');
   assert.equal(setup()(3, { purse: 5000 }).message.kind, 'urgent', 'far more than you need: at once');
   const other = setup(); other(10, { purse: 3300 }); assert.equal(other(4, { purse: 3300 }, {}, { ...NEXT, id: 5, name: 'Other' }).message.kind, 'urgent', 'other advice does not start it again');
@@ -42,7 +42,33 @@ test('one death that flickers counts once', () => {
   assert.equal(go(80).report.deaths.length, 1);
 });
 test('several dead enemies give a moment for an objective', () => {
-  assert.match(setup()(1, { away: 3 }).message.text, /^3 enemies look dead/);
+  const at = (average, o) => ({ teamLead: 1, pace: { mine: average, average }, ...o }), one = (average, o) => setup()(1, at(average, o));
+  const a = one(6000, { away: 2 }); assert.equal(a.message.text, '2 enemies are down. Take a guardian now.'); assert.equal(a.rings.length, 0, 'early it is only a line');
+  assert.match(one(12000, { away: 3, lost: 1 }).message.text, /^3 enemies are down, and 1 of your team\. Take a walker now/);
+  const b = one(12000, { away: 2 }); assert.equal(b.say, '2 enemies down. Take a walker.'); assert.equal(b.rings.length, 1); assert.equal(b.urgent, false);
+  assert.match(one(20000, { away: 4 }).message.text, /mid boss now/);
+  assert.equal(one(12000, { away: 2, lost: 1 }).message, null); assert.equal(one(1500, { away: 3 }).message, null, 'respawns are short in the first minutes');
+  assert.equal(one(12000, { away: 3, dead: true }).message, null);
+  const go = setup(); assert.equal(go(4, at(12000, { away: 2 })).rings.length, 1, 'one sound per moment');
+  go(1, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 0, 'and not two shortly after each other'); go(20, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 1);
+});
+test('short-handed late in the match: stay away', () => {
+  const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
+  const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
+  assert.equal(setup()(1, at(12000)).message, null, 'before minute 20 it makes no clear difference');
+});
+test('one goal from your last matches, and how you did', () => {
+  const m = (o) => ({ deaths: ['gun', null, null, null, null], few: 1, minutes: 30, waited: 10, most: 4000, ...o });
+  assert.equal(goal([m(), m({ few: 5 })]), null, 'two matches say little'); assert.equal(goal([m(), m(), m()]), null, 'nothing stands out');
+  assert.equal(goal([m({ few: undefined }), m({ few: 5 }), m({ few: 5 })]), null, 'reports of an older version do not count');
+  const bad = Array(4).fill(m({ few: 4 })); assert.equal(goal(bad).text, 'Your goal: do not fight with fewer players. In your last 4 matches 80% of your deaths came while more teammates than enemies were down.');
+  assert.equal(goal(Array(3).fill(m({ waited: 60 }))).key, 'shop'); assert.equal(goal(Array(3).fill(m({ deaths: Array(12).fill(null) }))).key, 'deaths');
+  assert.deepEqual(lines(m({ few: 1 }), bad)[2], ['Your goal', 'Goal: do not fight with fewer players. This match 20% of your deaths came while more teammates than enemies were down. Better than before.']);
+  assert.match(lines(m({ few: 5 }), bad)[2][1], /Worse than before\.$/); assert.equal(lines(m(), [])[2][0], 'Next time');
+});
+test('only a counter or a sale gets a sound at once', () => {
+  const say = (n, next) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, { purse: 3300 }, {}, { ...NEXT, ...next }); if (x.ring) all.push(x.say); } return all; };
+  assert.deepEqual(say(20, { against: null }), ['Shop now.'], 'no sound at all before it is urgent'); assert.match(setup()(3, { purse: 3300 }, {}, { ...NEXT, against: null }).message.text, /^Go shop now/, 'the line is there');
 });
 test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
 test('a report says what to do better', () => {
@@ -70,6 +96,7 @@ test('when nothing is urgent, one line says how the match goes', () => {
     [.8, 1, /^You are behind/], [1, .8, /^Your team is behind/], [.8, .8, /^You and your team are behind/]]) {
     const x = setup()(3, at(mine, team)); assert.match(x.status, says); assert.equal(x.message, null); assert.equal(x.rings.length, 0);
   }
+  assert.match(setup()(3, at(1, 1.3, 20000)).status, /mid boss/); assert.doesNotMatch(setup()(3, at(.8, .8)).status, /[Ff]arm/);
   assert.equal(setup()(5, at(1.3, 1.3, 1500)).status, null, 'too early to say');
   assert.equal(setup()(5, { pace: null }).status, null, 'souls not readable');
   const go = setup(); go(3, at(1, 1)); assert.match(go(2, at(1.3, 1)).status, /^Even/, 'a short peak changes nothing');
@@ -97,10 +124,10 @@ test('damaged saved results are fetched again', () => {
 });
 test('every sound comes with a short sentence to say, and only then', () => {
   const said = (n, o, next = NEXT) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, o, {}, next); assert.equal(!!x.say, x.ring); if (x.say) all.push(x.say); } return all; };
-  assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin.', 'Shop now. Buy Metal Skin.']);
-  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
+  assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin, against gun damage.', 'Shop now. Buy Metal Skin, against gun damage.']);
+  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, against: null, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
   assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, against: 'Silver' }), ['Buy Metal Skin, against Silver.']);
-  assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin.']);
+  assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin, against gun damage.']);
   assert.deepEqual(said(3, { broker: 2 }), ['Free tier 2 item at the Broker.']);
   assert.deepEqual(said(9, { purse: 900 }), []);
 });

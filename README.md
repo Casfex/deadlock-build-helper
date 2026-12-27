@@ -98,10 +98,12 @@ It also:
 - says under "What is hurting you" what to watch out for and why: which strong enemies bring it, or that it killed you. You only tap there when the app misses something.
 - keeps a match log in `matches` next to the app: `log.jsonl` with what it saw and advised at each look, and a picture of the
   damage report area when you die. When a portrait stays unrecognised, also `top.png`: the top bar with the portraits. The logs of the newest 100 matches and the pictures of the newest 10 stay, all on this computer. "Match log: on" turns it off.
-- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and comes back every 90 seconds when you keep walking around with enough souls), what keeps
-  killing you, or a good moment for an objective. When nothing is urgent, the same line says how the match goes for you and your team, and what fits that: farm, fight or defend. "Enemies look dead" is a guess from grey portraits.
-- says out loud what to buy after that sound ("Shop now. Buy Metal Skin."), with an English voice of Windows itself. Nothing is sent away for it. "Voice: on" turns it off.
+- shows one line with what matters most right now (`js/coach.js`): time to shop (with a sound you can turn off; it turns red and sounds twice more when you keep walking around with enough souls), what keeps
+  killing you, when to take an objective (two or more enemies down than teammates), and from minute 20 when not to fight (two or more teammates down than enemies). When nothing is urgent, the same line says how the match goes for you
+  and your team, and what to go for. Who is down is a guess from grey portraits. The rules come from 7,360 public matches: `sim/moments.md`.
+- says out loud what to do after that sound, when it matters: a counter, something to sell first, souls you keep carrying around, or a moment to take or avoid a fight ("Buy Metal Skin, against gun damage.", "3 enemies down. Take a walker."), with an English voice of Windows itself. Nothing is sent away for it. "Voice: on" turns it off.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
+  From three matches on it picks one habit to work on, when something stands out: dying while your team has fewer players, dying often, or walking around with enough souls. You see it at the start of the next match, and afterwards how it went.
 - stops pushing an item you keep passing by: after three other buys it moves to "Or one of these", until the next phase of the match.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.

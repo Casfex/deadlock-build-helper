@@ -130,7 +130,10 @@
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
-  g.DBH_TABS = { open, keep, page: () => page, known: () => known(load(KEY_KNOWN), reports()),
+  /** The habit to work on in this match, or ''. */
+  const goal = () => (COACH.goal(reports()) || { text: '' }).text;
+
+  g.DBH_TABS = { open, keep, goal, page: () => page, known: () => known(load(KEY_KNOWN), reports()),
     know(heroId, yes) { const all = known(load(KEY_KNOWN), reports()); if (yes) all[heroId] = 'said'; else delete all[heroId]; save(KEY_KNOWN, all); } };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);
