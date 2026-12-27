@@ -572,7 +572,8 @@ test('a counter of 6400 waits until 12000 is spent, a cheaper one does not', () 
   const at = (owned, more = {}) => E.recommend(freeze({ ...E.newState(b), problems: { gun: true }, owned, ...more }), data, know).next;
   assert.equal(at([20, 21]).itemId, 30); // 6400 spent: the cheaper answer
   assert.equal(at([20, 21], { skipped: [30] }).kind, 'core'); // none left: on with the build
-  assert.equal(at([20, 21, 31, 22]).itemId, 50); // 12800 spent
+  assert.equal(at([20, 21, 31, 22], { phase: 'mid' }).itemId, 50); // 12800 spent
+  assert.notEqual(at([20, 21, 31, 22]).itemId, 50); // the same, but the early part is not done yet
 });
 
 test('the item after the advised one is what the advice becomes once you have it', () => {

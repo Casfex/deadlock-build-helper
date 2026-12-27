@@ -118,6 +118,7 @@ The tab "Compare builds" asks deadlock-api.com for real results per build since 
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 Without a build of your own the app starts from the public build with the best score: win rate and number of matches, counted since the game last changed that hero (`data/patches.js`, made by `node tools/build-patches.mjs` from the patch notes on Steam; run it after a game update).
+The core of the early part is finished first (up to 19,200 souls), without the items that do badly on your hero; until then only a counter you really need goes in between, never one of 6,400. Replayed in 3,559 real matches, finishing all early items did worse (0.1 points of win chance per item), leaving out the weak ones made no difference.
 A counter without results on your hero never goes before the build. What killed you stops counting after about 8 minutes without dying.
 Items for defence go in between only while enough of your items are gun or spirit, compared with the players of your hero who do the most damage (`data/pace.js`). How much damage an item goes with counts too (`data/damage.js`).
 "Match reports" compares your match, part by part, with those players: souls, deaths and damage items, and what that costs. After three matches the app picks your weakest spot, warns you a minute before it starts, and shows whether that helps. From minute 25 it says once that a death costs more.

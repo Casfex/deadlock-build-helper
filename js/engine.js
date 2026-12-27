@@ -57,6 +57,9 @@
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
   const BETTER = 1; // points one from outside has to be better than the best answer in the build
   const MAX_OUTSIDE = 2; // it stays your build
+  // The phase follows the souls you spent, but most early builds cost about twice as much as where the middle part starts. So the early core is finished first, up to this many souls.
+  const FINISH = 19200;
+  const FAIR = 0.25; // points of win chance an early leftover needs for that. Finishing all of them did 0.1 points per item worse in 3,559 real matches, with this it makes no difference
   const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
   const EARLIER = ['spirit']; // damage you die to that is worth an answer from the late part of the build in the mid game
   const PATIENCE = 3; // this many other buys, together at least as dear, and the player clearly does not want the advised item now
@@ -398,12 +401,17 @@
     const inBuild = new Set(sections.flatMap((sec) => sec.items).flatMap((id) => [...treeOf(data, id)]));
     const outsiders = gone.filter((id) => !inBuild.has(id)).length;
 
+    // While the early core is not done, only a counter you really need goes in between, and never one that costs a whole part of the build.
+    const fair = (id) => !proven || worth(id) >= FAIR;
+    const earlyLeft = sections.filter((sec) => sec.role === 'core' && sec.phase === 'early' && hasRoom(sec)).some((sec) => sec.items.some((id) => open(id) && fair(id)));
+    const finishing = s.phase === 'auto' && phase !== 'early' && spentNow < FINISH && earlyLeft;
+
     // Core items, best first: this phase, then later ones, then what was left behind.
     const now = PHASES.indexOf(phase);
     const order = [...PHASES.slice(now), ...PHASES.slice(0, now).reverse()];
     // The phase follows the souls you spent, counters included. So late can start while big mid items
     // are still missing: those go first. Cheap leftovers do not, and neither does a phase the player picked by hand.
-    const missed = (c) => s.phase === 'auto' && phase === 'late' && c.section.phase === 'mid' && costOf(data, c.id) >= LATE_COST;
+    const missed = (c) => (finishing && c.section.phase === 'early' && fair(c.id)) || s.phase === 'auto' && phase === 'late' && c.section.phase === 'mid' && costOf(data, c.id) >= LATE_COST;
     const core = order
       .flatMap((p) => sections.filter((sec) => sec.role === 'core' && sec.phase === p && hasRoom(sec)))
       .flatMap((section) => {
@@ -427,7 +435,7 @@
     const cover = Object.fromEntries(THREATS.map((k) => [k, covering(k, s.owned)]));
 
     // Items of this build against a threat, best first: this phase, then earlier ones. Never from a later phase.
-    const tooDear = (id) => phase !== 'late' && spentNow < DEAR_FROM && core.length > 0 && payFor(data, id, s.owned) > EARLY_COUNTER;
+    const tooDear = (id) => phase !== 'late' && (spentNow < DEAR_FROM || finishing) && core.length > 0 && payFor(data, id, s.owned) > EARLY_COUNTER;
     const countersFor = (key, minTier) => {
       const good = listFor(key);
       const t = threats[key];
@@ -594,9 +602,10 @@
     [...uncovered, ...seconds].forEach((a) => { const k = a.picks.findIndex((p) => !soft(p, a.threat.problem) && (!proven || Number.isFinite(own[p.itemId]))); if (k > 0) a.picks.unshift(a.picks.splice(k, 1)[0]); });
     // Without results on your hero nobody knows whether it is worth leaving the build for.
     const known = (p) => Number.isFinite(own[p.itemId]);
-    const wins = (a) => !proven || !ahead || (known(a.picks[0]) && !soft(a.picks[0], a.threat.problem) && (a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE)));
+    const worthIt = (a) => !finishing || a.threat.problem || a.threat.laned || a.threat.strong.some((e) => e.fed === 2);
+    const wins = (a) => !proven || !ahead || (known(a.picks[0]) && worthIt(a) && !soft(a.picks[0], a.threat.problem) && (a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE)));
     const tierOf = (p) => itemOf(data, p.itemId).tier;
-    const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
+    const early = !proven || !ahead || finishing || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
       .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id) && Number.isFinite(own[id])).map((id) => pick(id, 'counter', null, sec, '')))
       .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY && !soft(p) && versus(p.itemId) >= SUITS)

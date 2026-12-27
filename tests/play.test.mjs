@@ -17,9 +17,11 @@ test('counters that push you into the late stage do not skip the big mid items',
   assert.ok([id('Mystic Reverb'), id('Transcendent Cooldown')].includes(done.itemId));
   assert.ok(!mid.includes(E.recommend({ ...s, phase: 'late' }, DATA, KNOW).next.itemId));
 });
-test('a big early leftover does not push the mid items back', () => {
+test('the early part is finished before the mid items, unless what is left does badly on your hero', () => {
   const b = { ...talon, sections: [sec('Early', 'early', 'Stamina Mastery'), ...talon.sections.slice(1)] };
-  assert.equal(E.recommend({ ...E.newState(b), owned: ['Spirit Resilience', "Enchanter's Emblem", 'Dispel Magic'].map(id) }, DATA, KNOW).next.itemId, id('Tankbuster'));
+  const go = (k, more) => E.recommend({ ...E.newState(b), owned: ['Spirit Resilience', "Enchanter's Emblem", 'Dispel Magic'].map(id), ...more }, DATA, k).next.itemId, own = (n) => ({ ...KNOW, own: { [talon.heroId]: { [id('Stamina Mastery')]: n } }, foe: {}, when: [] });
+  assert.equal(go(KNOW), id('Stamina Mastery')); assert.equal(go(own(1)), id('Stamina Mastery'));
+  assert.equal(go(own(0)), id('Tankbuster')); assert.equal(go(KNOW, { phase: 'mid' }), id('Tankbuster'), 'you chose the mid part yourself');
 });
 test('every hero gets a style and three stages, and the hero text only fits its own kind of build', () => {
   for (const h of Object.keys(DATA.heroes)) { const t = P.guide({ heroId: Number(h), sections: [] }, DATA, KNOW); for (const k of ['style', 'early', 'mid', 'late']) assert.ok(t[k]); }
