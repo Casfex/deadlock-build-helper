@@ -1,4 +1,4 @@
-/* The tabs at the top: your match, a comparison of builds on real results, the strongest builds and the most kills (js/strongest.js), and the reports of your last matches. */
+/* The tabs at the top: your match, a comparison of builds on real results, the builds with the most kills (js/kills.js), and the reports of your last matches. */
 (function (g) {
   'use strict';
   const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
@@ -6,7 +6,7 @@
   // Every build starts with this many average matches, so a high number from few matches counts for less. Of the weights tried on
   // 44 heroes (rank on two weeks, check on the next two), 800 did about as well as any and gives builds with many matches the most say.
   const WEIGHT = 800;
-  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1', KEY_KNOWN = 'dbh.heroes.v1';
+  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1';
 
   /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
   function rank(rows, least = LEAST) {
@@ -22,19 +22,12 @@
   }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
-  /** Heroes you know: { id: 'seen' } the app saw you play it, 'said' you told the app. The reports only go back 20 matches, this does not. */
-  function known(kept, reports) {
-    const out = Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([id, v]) => Number(id) > 0 && ['seen', 'said'].includes(v)));
-    for (const r of reports) out[r.heroId] = 'seen';
-    return out;
-  }
-  if (typeof module !== 'undefined') module.exports = { rank, usable, known };
+  if (typeof module !== 'undefined') module.exports = { rank, usable };
   const app = g.DBH_APP, COACH = g.DBH_COACH;
   if (typeof document === 'undefined' || !app) return;
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
-  // The short name is for where four long ones do not fit.
-  const best = g.DBH_STRONGEST_PAGE, deadly = g.DBH_KILLS_PAGE, PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Compare'], best && ['strongest', 'Strongest builds', 'Strongest'], deadly && ['kills', 'Most kills', 'Kills'], ['reports', 'Match reports', 'Reports']].filter(Boolean);
+  const deadly = g.DBH_KILLS_PAGE, PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Compare'], deadly && ['kills', 'Most kills', 'Kills'], ['reports', 'Match reports', 'Reports']].filter(Boolean); // the short name is for where four long ones do not fit
   let page = 'match', chosen = null, ctrl = null;
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
@@ -48,9 +41,7 @@
     const coach = $('coach');
     if (page === 'match') $('page-match').querySelector('.col-pick').prepend(coach); else $('page-match').before(coach);
     if (page === 'builds') showBuilds(app.state().build.heroId);
-    const used = () => { open('match'); g.scrollTo(0, 0); $('tabs').querySelector('.tab').focus({ preventScroll: true }); }; // the button you pressed is gone
-    if (page === 'strongest') best.show(used);
-    if (page === 'kills') deadly.show(used);
+    if (page === 'kills') deadly.show(() => { open('match'); g.scrollTo(0, 0); $('tabs').querySelector('.tab').focus({ preventScroll: true }); }); // the button you pressed is gone
     if (page === 'reports') showReports();
   }
 
@@ -119,7 +110,6 @@
     const text = JSON.stringify(r);
     if (text === last) return;
     last = text;
-    save(KEY_KNOWN, known(load(KEY_KNOWN), [r].concat(reports())));
     save(KEY, [r].concat(reports().filter((x) => x.id !== r.id)).sort((a, b) => b.id - a.id).slice(0, KEEP));
     if (page === 'reports') showReports();
   }
@@ -135,7 +125,6 @@
   /** The habit to work on in this match, or ''. */
   const goal = () => (COACH.goal(reports()) || { text: '' }).text;
 
-  g.DBH_TABS = { open, keep, goal, page: () => page, known: () => known(load(KEY_KNOWN), reports()),
-    know(heroId, yes) { const all = known(load(KEY_KNOWN), reports()); if (yes) all[heroId] = 'said'; else delete all[heroId]; save(KEY_KNOWN, all); } };
+  g.DBH_TABS = { open, keep, goal, page: () => page };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);

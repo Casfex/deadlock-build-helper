@@ -41,7 +41,7 @@ There is no ready-made download: you build the app once from this code. You need
 
 ## Use it on Mac or Linux
 Watching the game only works on Windows, also when you play Deadlock on Linux through Proton. On Mac and Linux you use the helper in your browser.
-You get the same advice, counters, "Compare builds" and "Strongest builds", but you click the enemies and the items you buy yourself. The shop alerts, the Broker reminder,
+You get the same advice, counters, "Compare builds" and "Most kills", but you click the enemies and the items you buy yourself. The shop alerts, the Broker reminder,
 match reports and the F8 and F9 keys need the Windows app. There is nothing to build.
 
 1. Get the code. In a terminal:
@@ -117,12 +117,8 @@ It also:
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
-The tab "Strongest builds" ranks the hero and build combinations that win most in this patch (`data/strongest.js`), with the win chance, how far that can be off and on how many
-matches it rests. Heroes with too few matches stand apart. "Our own build" was found by the computer: it tried thousands of builds per hero with items and combinations that real players buy, and kept what wins most. Nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Every entry says what the build is built around: the gun, melee hits, one ability, the ultimate or all abilities, counted from its items. Open an entry to see how to play the hero,
-which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "Copy for the game", also on the page "Your match" for the build you use now, copies one of our own builds as text for Deadlock (Build Browser, "Create new Build", then the small button "Paste Build" at the top); for a public build you get its name and number to look it up there. "Not played here yet" marks heroes the app has not seen you play; with "I know this hero" in an open entry you take that off. The app remembers this on this computer only.
-Without `data/strongest.js` the tab is not there.
-The tab "Most kills" has for every hero the build that gets the most kills (`data/kills.js`), next to our strongest build: how many more kills and deaths, and how far that can be off. More kills is not the same as more wins, and the tab says so.
-Builds without proven extra kills, or that win less, stand apart under "Think twice".
+The tab "Most kills" has for every hero the build that gets the most kills (`data/kills.js`), with how many more kills, damage, souls and deaths than what most players of that hero buy, and how far that can be off. Cheap items come first; a dear item waits until real players of that hero buy it.
+Few players buy a whole build, so the numbers are an estimate. Builds without proven extra kills stand apart under "Think twice". "Use this" loads the build for your match. "Copy for the game", also on "Your match" for the build you use now, copies it as text for Deadlock (Build Browser, "Create new Build", then the small button "Paste Build" at the top); of a public build you copy the number. Without `data/kills.js` the tab is not there.
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
@@ -170,13 +166,10 @@ are skipped in a fresh copy: those pictures are not shared.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
    Buying against the enemy who killed you in two of your last three deaths wins no more than another item of the same price when he is not rich (spirit 0.0 +- 0.4 points, gun -1.0 +- 0.7), so "Kills you" is only shown.
    Used: a first big spirit defence while most of the damage you take is spirit (+0.7 +- 0.3), and a counter against a spirit hero with 1.25 times your souls (+1.3 +- 0.9).
-   The tab "Strongest builds" (`data/strongest.js`) has its own steps, with one data folder: `matches.mjs`, `pack.mjs`, `learn.mjs` (learns what an item is worth together with the
-   items you have, the ability you max first and playing with gun, spirit or both; needs 6 GB of memory) and `strongest.mjs`, which evolves a build for each of the 292 ways heroes are played and lets the best compete with public builds. A new build only comes in when players who bought like it won more on later days. `--final`, run after that, does the last test, on days
-   nothing was chosen with, and writes the file when the new builds are better. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.
-   A build for every way of playing did not beat them on the same days: one of 44 heroes got a new candidate, and in the last test it won 0.5 points more (+- 0.8), so nothing was replaced.
    "Most kills" (`data/kills.js`) comes from `sim/most`: `get.mjs`, `learn.mjs`, `find.mjs`, `test.mjs` with check, `choose.mjs`, `test.mjs` with last, and `make.mjs`, all with one data folder. It learns from the kills, deaths and wins in
-   162,000 matches what every item adds on every hero, and picks one build per hero on 35,000 later ones. On 70,000 matches it had not seen, items that promised 1% more kills gave 0.99% (+- 0.01). 38 of the 45 builds surely kill more than our
-   strongest build; the mean win chance does not differ (0.6 points more, +- 0.8). The two builds for Grey Talon come from `sim/kills`, which also calculates the damage of Charged Shot.
+   162,000 matches what every item adds on every hero, and picks one build per hero on 35,000 later ones. On 70,000 matches it had not seen, items that promised 1% more kills gave 0.99% (+- 0.01). Next to what most players buy, of the 45 builds 42 surely get more kills, 44 more damage,
+   35 more souls and 18 more wins; none fewer kills, damage or wins, and 5 fewer souls. The test says which items to own, not when: `order.mjs` sets the order by when real players buy. The two builds for Grey Talon come from `sim/kills`, which also calculates the damage of Charged Shot.
+   Taken out: the tab "Strongest builds", from `sim/strongest.mjs`. Most of its own builds were not proven better than the best public ones. Its data file is in commit 0d88df3; `sim/strongest.mjs` and the two `find.mjs` still compare with it.
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.

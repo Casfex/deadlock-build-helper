@@ -4,10 +4,10 @@ use std::{fs, path::Path};
 
 const FILES: [&str; 19] = [
     "index.html", "css/style.css", "data/game-data.js", "data/knowledge.js", "data/evidence.js", "data/broker.js", "data/playstyle.js",
-    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/strongest.js", "js/gamecode.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
+    "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/kills.js", "js/gamecode.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
 ];
-// Made by sim/strongest.mjs and sim/most/make.mjs. Without them the app only misses the tab "Strongest builds" or "Most kills".
-const OPTIONAL: [&str; 2] = ["data/strongest.js", "data/kills.js"];
+// Made by sim/most/make.mjs. Without it the app only misses the tab "Most kills".
+const OPTIONAL: [&str; 1] = ["data/kills.js"];
 
 fn main() {
     let dist = Path::new("dist");

@@ -149,11 +149,11 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
-  /** Our own builds (js/strongest.js) have an id below zero: the hero's number, or for the ones with the most kills -1000 times that and a bit. They are made again for every patch, so a saved one takes over the newest version. */
+  /** Our own builds (js/kills.js) have an id below zero. They are made again for every patch, so a saved one takes over the newest version. One that is no longer made is dropped. */
   const isOwn = (build) => build.id < 0;
   function renew(saved, ...files) {
     const list = files.flatMap((f) => (f && Array.isArray(f.list) && f.list) || []);
-    return saved.map((b) => (isOwn(b) && (list.find((x) => x && x.build && x.build.id === b.id) || {}).build) || b);
+    return saved.map((b) => (isOwn(b) ? (list.find((x) => x && x.build && x.build.id === b.id) || {}).build : b)).filter(Boolean);
   }
 
   /** Your last pick for this hero, when that is a build of our own. The game does not know it, so what is active in the game may not replace it. */
@@ -322,10 +322,11 @@
       if (state) lastText = undoStack.length ? undoStack[undoStack.length - 1].text : '';
       if (saved.bad) notice = 'Your saved match could not be read, so this is a fresh one.';
     }
+    if (state) { const [now] = renew([state.build], g.DBH_KILLS).map(cleanBuild); state = now ? { ...state, build: now } : null; undoStack = undoStack.filter((u) => renew([u.state.build], g.DBH_KILLS).length); if (!state) { undoStack = []; lastText = ''; } }
     if (!state) state = ENGINE.newState(DATA.defaultBuild);
     try {
       const list = JSON.parse(read(KEY_BUILDS));
-      if (Array.isArray(list)) savedBuilds = renew(list.map(cleanBuild).filter(Boolean), g.DBH_STRONGEST, g.DBH_KILLS).map(cleanBuild).filter(Boolean).slice(0, 8);
+      if (Array.isArray(list)) savedBuilds = renew(list.map(cleanBuild).filter(Boolean), g.DBH_KILLS).map(cleanBuild).filter(Boolean).slice(0, 8);
     } catch (e) { /* the list of imported builds is only a convenience */ }
     render();
   }
@@ -696,7 +697,7 @@
   /** What you paste in the shop of the game: the number of a public build, or the whole build as text ("Paste Build"). null when there is no such text. */
   function gameText(build) {
     if (build.source === 'online' && build.id > 0) return String(build.id);
-    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S), from = g.DBH_STRONGEST || {};
+    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S), from = isOwn(build) && g.DBH_KILLS || {};
     try {
       return g.DBH_GAMECODE.code(build, { name: build.name, about: 'Made by Deadlock Build Helper from real matches.' + (from.patch ? ' Patch of ' + from.patch + '.' : ''), order: pick ? pick.steps.map((s) => s.id) : [],
         target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(build, id)) || {}).ability, now: from.made || Math.floor(Date.now() / 1000) });

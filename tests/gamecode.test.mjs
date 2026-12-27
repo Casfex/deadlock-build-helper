@@ -1,6 +1,6 @@
 // The text for "Paste Build" in the game, checked against one the game made itself.
 import test from 'node:test'; import assert from 'node:assert/strict'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), { code } = r('../js/gamecode.js'), S = r('../data/strongest.js'), SKILLS = r('../data/skills.js'), { choose } = r('../js/skills.js'), IMBUE = r('../data/imbue.js');
+const r = createRequire(import.meta.url), { code } = r('../js/gamecode.js'), S = r('../data/kills.js'), SKILLS = r('../data/skills.js'), { choose } = r('../js/skills.js'), IMBUE = r('../data/imbue.js');
 // "Copy to Clipboard" on the standard build of Seven, December 2026.
 const REAL = 'KLUv/WA0Ar0NAEQUCOoHEAIYACDC4uLMBiodQ29weSBvZiBbRGVmYXVsdCBTZXZlbiBCdWlsZF0yKCNDaXRhZGVsX0hlcm9zX0Rlc2M4AEAASABSxQUKdwoKCMm0y+EDEgAgYgoICIS1o8UKIGMKBgiZjdDNA5DV4fsIzb7+iA4KDAiH6eHnAiib4PD7k77m1Azmmv2hAxIdRWFybHlHYW1lGgAlMzM7RC0AACtDCoABCgUIpZzEqruo4Aftj7j/CijN142BAgoKCILP09kJYKfn844Jnv/5lQfw5a73AoObxegEBgjUnZGTDBIbTWlkNLNRdOGK75wDChAI+IeUowwAl+epuQSDpvCPCvaHqLQDwY24sQmG8K2ZC7+1rusBEhxMYXRlAIAS0AIKEwgQAhj/AQEQAgHDsruABNDBhNcH/vv++1i+2LMRWFiRoLYWNCigSIbKDoGREkhSIgkqEIk6jAEukiJwKYAXVoN5gSqwv2OYV5a6gSoNAgRtKJcx+rvbEMMzCigEzQs/wDlCcJpp6Kl3utKusnB+25jlDOwQQ65X89ybfOWiRoOX+ERCJsTOaGGBvW6nFa/m2xaTswc=';
 const unpack = zlib.zstdDecompressSync, skip = !unpack && 'this Node cannot read zstd';
@@ -28,7 +28,7 @@ test('the same build gives the same content as the text of the game', { skip }, 
   assert.deepEqual(mine, real);
 });
 test('every build of our own becomes a whole text', { skip }, () => {
-  for (const x of S.list.filter((y) => y.kind === 'own')) {
+  for (const x of S.list) {
     const b = build(code(x.build, { name: x.build.name, about: 'Test', order: choose(x.build, SKILLS).steps.map((s) => s.id), target: (id) => (IMBUE.choose(x.build, id) || {}).ability }));
     assert.equal(b.heroId, x.heroId); assert.deepEqual(b.parts.map((p) => p.items.map((i) => i[0])), x.build.sections.map((s) => s.items)); assert.deepEqual(b.parts.map((p) => p.optional), x.build.sections.map((s) => s.role !== 'core'));
     assert.equal(b.order.length, 16); assert.equal(b.order.filter((o) => o[1] === 2 && o[2] === -1).length, 4);

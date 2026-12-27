@@ -464,8 +464,7 @@ dialog .chip.owned { background: #eeeee8; }
 .copy-build span { flex: 1 1 260px; font-size: 14px; line-height: 1.35; color: var(--dim); }
 .copy-build span:empty { display: none; }
 
-/* strongest builds */
-.best-filter { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin-top: 12px; padding: 3px; background: var(--tile); border-radius: 11px; }
+/* most kills */
 .best { display: grid; gap: 7px; margin-top: 12px; }
 .best > li { min-width: 0; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
 .best > li.on { border: 2px solid var(--lime); }
@@ -486,7 +485,6 @@ dialog .chip.owned { background: #eeeee8; }
 .best-tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .best-tags > span { padding: 3px 6px; font-size: 12px; line-height: 1; border-radius: 5px; background: var(--tile-2); }
 .best-tags > .warn { color: var(--weapon); }
-.best-tags > .easy { color: var(--vitality); }
 .best-unsure { margin-top: 24px; }
 .best-more { padding: 4px 12px 14px; line-height: 1.4; }
 .best-more h4 { margin: 16px 0 6px; font: 400 19px/1.2 var(--poster); }
