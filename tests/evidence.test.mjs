@@ -25,7 +25,7 @@ test('a problem you marked yourself always gets an answer', () => {
   assert.equal(next(state([VEST], 0, { problems: { gun: true } }), know({ [VEST]: -3 })).itemId, VEST);
 });
 test('a clearly better optional item goes early, without a strong enemy, and says why', () => {
-  const p = next(state([VEST], 0), know({ [VEST]: 1 }, { 13: { [VEST]: 0.4 } }));
+  const p = next(state([VEST], 0), know({ [VEST]: 1 }, { 13: { [VEST]: 0.6 } }));
   assert.equal(p.itemId, VEST); assert.match(p.reason, /also against Haze/); assert.ok(p.reason.length <= 110);
   assert.equal(next(state([VEST], 0), know({ [VEST]: 0.8 })).itemId, CORE[1]);
   assert.equal(next({ ...state([VEST], 0), enemies: [] }, know({ [VEST]: 2 })).itemId, CORE[1]); // team not known yet
@@ -47,16 +47,6 @@ test('dying to spirit damage brings the late answer of the build forward to the 
 });
 test('without evidence the advice works as before', () => { delete K0.own; delete K0.foe; assert.equal(next(state([VEST], 2), K0).itemId, VEST); });
 
-test('a later item of the same part goes first only when it is clearly better at this stage', () => {
-  const [A, B, C] = [VEST, SHIELDING, 380806748].filter((i) => D.items[i]), three = { id: 1, name: 'x', heroId: 17, source: 'online', sections: [{ name: 'Core', note: 'L-R', phase: 'mid', role: 'core', max: null, min: 0, ordered: true, items: [A, B, METAL] }] };
-  const s = { ...E.newState(three), enemies: [], owned: [] };
-  assert.equal(next(s, know({})).itemId, A);
-  assert.equal(next(s, know({ [B]: 0.5 })).itemId, A);
-  const p = next(s, know({ [B]: 1 })); assert.equal(p.itemId, B); assert.match(p.reason, new RegExp('^Before ' + D.items[A].name)); assert.ok(p.reason.length <= 110);
-  assert.equal(next(s, { ...know({}), when: [{ 17: { [B]: 1 } }, {}, {}] }).itemId, B); // better early
-  assert.equal(next(s, { ...know({}), when: [{}, {}, { 17: { [B]: 1 } }] }).itemId, A); // only better late
-  assert.equal(next(s, know({ [METAL]: 3 })).itemId, A); // another price: that is not a swap
-});
 test('with full slots the item goes that real players can best miss', () => {
   const cheap = Object.values(D.items).filter((i) => i.tier === 2 && !(i.components || []).length).slice(0, 12).map((i) => i.id), big = Object.values(D.items).find((i) => i.tier === 4 && !(i.components || []).length).id;
   const s = { ...E.newState({ id: 1, name: 'x', heroId: 17, source: 'online', sections: [{ name: 'Late', note: '', phase: 'late', role: 'core', max: null, min: 0, ordered: true, items: [big] }] }), owned: cheap, slots: 12 };
@@ -70,7 +60,7 @@ test('while laning a strong lane opponent is countered first, later on or outsid
   assert.equal(next(lane(), know({ [VEST]: 0.2, [CORE[1]]: 1 })).itemId, CORE[1]); // the build item does better, so that one first
 });
 test('while laning, what an item does against a strong lane opponent counts double', () => {
-  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.7 }, { 13: { [METAL]: 0.1 } });
+  const s = state([VEST, METAL], 1, { phase: 'early' }), k = know({ [VEST]: 1, [METAL]: 0.5 }, { 13: { [METAL]: 0.1 } });
   assert.equal(next(s, k).itemId, VEST); s.enemies[0].lane = true; assert.equal(next(s, k).itemId, METAL);
 });
 test('the enemy team changes which counter comes first, more than how good an item is in general', () => {
@@ -78,8 +68,11 @@ test('the enemy team changes which counter comes first, more than how good an it
   assert.equal(next(s, know(own)).itemId, METAL);
   assert.equal(next(s, know(own, { 1: { [VEST]: 0.3 } })).itemId, VEST);
 });
-test('an item that is good whoever you play against is not called a counter', () => {
-  const p = next(state([VEST], 0), know({ [VEST]: 2 }));
-  assert.equal(p.strong, true); assert.match(p.reason, /whoever you play against/); assert.ok(p.reason.length <= 110);
-  assert.equal(next(state([VEST], 0), know({ [VEST]: 1 }, { 13: { [VEST]: 0.4 } })).strong, false);
+test('an item that is good whoever you play against is no reason to leave the build', () => {
+  assert.equal(next(state([VEST], 0), know({ [VEST]: 5 })).itemId, CORE[1]);
+});
+test('a counter from outside the build goes before one of the build only when it is clearly better', () => {
+  const k = { ...r('../data/knowledge.js') }, go = (metal) => E.recommend(state([VEST], 2), D, { ...k, own: { 17: { [VEST]: 1.5, [METAL]: metal } }, foe: {}, when: [] }).next;
+  assert.equal(go(2).itemId, VEST);
+  const p = go(3); assert.equal(p.itemId, METAL); assert.match(p.reason, /^Not in your build/);
 });

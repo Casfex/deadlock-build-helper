@@ -624,12 +624,7 @@ test('advice you keep passing by steps back, until the next phase', () => {
   assert.equal(rec(st({ phase: 'early', later: [{ id, phase: 'late' }] })).next.itemId, id, 'only in the phase you passed it by');
 });
 
-test('from 12,000 souls spent a big item that does clearly better goes first, wherever it stands in the build', () => {
-  const build = { id: 7, name: 'T', heroId: 1, sections: [sec('Mid', 'mid', 'core', [20, 21, 22], { ordered: true }), sec('Late', 'late', 'core', [42, 41], { ordered: true })] };
-  const next = (own, owned) => E.recommend({ ...E.newState(build), owned }, data, { threats: {}, heroes: {}, own: { 1: own } }).next;
-  const rich = [5, 40], poor = [40]; // 12,800 and 6,400 souls
-  assert.equal(next({ 41: 1.2 }, rich).itemId, 41);
-  assert.match(next({ 41: 1.2 }, rich).reason, /^Before Long Duration/);
-  assert.equal(next({ 41: 0.8 }, rich).itemId, 20, 'a small difference: left to right');
-  assert.equal(next({ 41: 1.2 }, poor).itemId, 20, 'too early to save for it');
+test('the order of the build stays, also when a later item does better on this hero', () => {
+  const build = { id: 7, name: 'T', heroId: 1, sections: [sec('Mid', 'mid', 'core', [20, 21, 22], { ordered: false }), sec('Late', 'late', 'core', [42, 41], { ordered: true })] };
+  for (const own of [{}, { 41: 5 }, { 22: 5 }]) assert.equal(E.recommend({ ...E.newState(build), owned: [5, 40] }, data, { threats: {}, heroes: {}, own: { 1: own } }).next.itemId, 20);
 });

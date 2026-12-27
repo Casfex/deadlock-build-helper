@@ -42,20 +42,16 @@
   const LANE_WEIGHT = 2; // and what an item does against that opponent counts this many times
   const PROBLEM_POINTS = 10;
   const TRIGGER = 1.5;
-  const GATE = 0.5; // points a counter has to be better than the next item of the build, to go first
-  const EARLY = 1; // the same for an optional item when no enemy is strong yet
-  const ORDER = 0.75; // the same for a later item of the same part of the build
-  const LEFT = 0.5; // the same for an item you passed by in an earlier part of the build
+  const GATE = 1; // points a counter has to be better than the next item of the build, to go first
+  const EARLY = 1.5; // the same for an optional item when no enemy is strong yet
+  const LEFT = 0.5; // points better than the next item before an item goes first that you passed by in an earlier part of the build
   const LEFT_COST = 1600; // cheaper ones are not worth going back for
-  const LOOK = 8; // how many items ahead
-  // The same for a big item from any part of the build, once DEAR_FROM is spent. In 630,000 purchases on days the scores were not learned from,
-  // every point more went with 0.7 to 1 point more win chance at equal souls.
-  const STRONG = 1;
   const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
-  const FOE = 2; // how many times the enemy team counts when choosing a counter. 3 adapts more, but does worse in sim/judge.mjs
-  const SUITS = 0.2; // points better than usual against this enemy team before an optional item is called a counter
+  const FOE = 4; // how many times the enemy team counts when choosing a counter: with less, the items that always do well on your hero come up every match
+  const SUITS = 0.5; // points better than usual against this enemy team before an optional item is called a counter
   const HELPS = 0; // points of win chance (data/evidence.js) a counter from the build needs
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
+  const BETTER = 1; // points one from outside has to be better than the best answer in the build
   const MAX_OUTSIDE = 2; // it stays your build
   const DEFEND = ['gun', 'spirit', 'healing', 'cc', 'burst']; // only to stay alive, not to change how you do damage
   const EARLIER = ['spirit']; // damage you die to that is worth an answer from the late part of the build in the mid game
@@ -387,11 +383,11 @@
     const worth = (id) => ((own || {})[id] || 0) + (when[id] || 0) + versus(id);
     // For counters the enemy team weighs more: otherwise the items that always do well on your hero come up every match.
     const answer = (id) => worth(id) + (FOE - 1) * versus(id);
-    // Why an optional item goes first: the enemy it does best against, or your own hero.
+    // An optional item goes first only for the enemies in this match. The one it does best against says why.
     const earlyReason = (id) => {
       const best = enemiesOf(s).map((e) => [((knowledge.foe || {})[e.heroId] || {})[id] || 0, e.heroId]).sort((a, b) => b[0] - a[0])[0];
-      const name = versus(id) >= SUITS && best && best[0] >= 0.2 && has(data.heroes, best[1]) ? short(data.heroes[best[1]].name, 24) : null;
-      return name ? fit(`Does better in real matches than your next build item, also against ${name}.`) : fit('Does better on your hero in real matches than your next build item, whoever you play against.');
+      const name = best && best[0] > 0 && has(data.heroes, best[1]) ? short(data.heroes[best[1]].name, 24) : null;
+      return fit(`Does better in real matches than your next build item, ${name ? `also against ${name}` : 'against this enemy team'}.`);
     };
     const NOT_IN_BUILD = { name: 'Not in your build' };
     const inBuild = new Set(sections.flatMap((sec) => sec.items).flatMap((id) => [...treeOf(data, id)]));
@@ -440,10 +436,12 @@
         // You keep dying to spirit damage and the build has its answer only in the late part: do not wait for that part. Real players who
         // did this won a little more than with another item of the same price; against gun damage they did not (91,000 matches).
         if (!found.length && t.problem && EARLIER.includes(key) && now === 1) found = from((p) => p === 2);
-        // The build has no good answer to a very fed enemy: then one from outside the build.
-        if (found.length || !t.strong.some((e) => e.fed === 2) || !DEFEND.includes(key) || outsiders >= MAX_OUTSIDE) return found;
-        return good.filter((id) => usable(itemOf(data, id)) && suits(id) && itemOf(data, id).tier <= now + 2 && worth(id) >= HELPS_OUTSIDE)
-          .map((id) => ({ id, section: NOT_IN_BUILD })).sort(best);
+        // One from outside the build: against a very fed enemy when the build has no good answer, or when it is clearly the better answer to these enemies.
+        if (!DEFEND.includes(key) || outsiders >= MAX_OUTSIDE) return found;
+        const fed = t.strong.some((e) => e.fed === 2), least = found.length ? answer(found[0].id) + BETTER : fed ? -Infinity : null;
+        if (least === null) return found;
+        return good.filter((id) => !inBuild.has(id) && usable(itemOf(data, id)) && suits(id) && itemOf(data, id).tier <= now + 2 && worth(id) >= HELPS_OUTSIDE && answer(id) >= least)
+          .map((id) => ({ id, section: NOT_IN_BUILD })).sort(best).concat(found);
       }
       return PHASES.slice(0, now + 1).reverse().flatMap((p) => sections
         .filter((sec) => sec.phase === p && hasRoom(sec))
@@ -522,17 +520,6 @@
     const urgent = streak >= MAX_COUNTERS_IN_A_ROW ? [] : uncovered.filter(({ threat }) => threat.problem || threat.strong.some((e) => e.fed === 2 && unanswered(e)));
 
     const corePicks = core.filter((c) => fits(c.id)).map((c) => pick(c.id, 'core', null, c.section, coreReason(c, ctx)));
-    // Within the same part of the build: an item a little further on goes first when it does clearly better at this stage.
-    if (proven && corePicks.length > 1 && !(core[0] && core[0].missed)) {
-      const first = corePicks[0], tier = itemOf(data, first.itemId).tier;
-      const best = corePicks.slice(1, LOOK).filter((p) => p.section === first.section && itemOf(data, p.itemId).tier === tier && p.pay <= first.pay && !treeOf(data, p.itemId).has(first.itemId))
-        .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
-      if (best && worth(best.itemId) - worth(first.itemId) >= ORDER) {
-        corePicks.splice(corePicks.indexOf(best), 1);
-        corePicks.unshift({ ...best, reason: fit(`Before ${itemOf(data, first.itemId).name}: at this point it does better on your hero in real matches.`, 'At this point it does better on your hero in real matches than the next one in line.') });
-      }
-    }
-
     // Something from an earlier part of the build that you passed by goes first when it does better than the next item.
     if (proven && corePicks.length > 1 && !(core[0] && core[0].missed)) {
       const first = corePicks[0], at = (p) => PHASES.indexOf(core.find((c) => c.id === p.itemId).section.phase);
@@ -541,17 +528,6 @@
       if (best && worth(best.itemId) - worth(first.itemId) >= LEFT) {
         corePicks.splice(corePicks.indexOf(best), 1);
         corePicks.unshift({ ...best, reason: fit(`You passed this by in ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'You passed this by earlier, and it does better on your hero in real matches than the next one in line.') });
-      }
-    }
-
-    // From here on a big item that does much better goes first, wherever it stands in the build.
-    if (proven && corePicks.length > 1 && spentNow >= DEAR_FROM) {
-      const first = corePicks[0];
-      const best = corePicks.slice(1).filter((p) => costOf(data, p.itemId) >= LATE_COST && !treeOf(data, p.itemId).has(first.itemId))
-        .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
-      if (best && worth(best.itemId) - worth(first.itemId) >= STRONG) {
-        corePicks.splice(corePicks.indexOf(best), 1);
-        corePicks.unshift({ ...best, reason: fit(`Before ${itemOf(data, first.itemId).name}: now it does clearly better on your hero in real matches.`, 'Now it does clearly better on your hero in real matches than the next one in line.') });
       }
     }
 
@@ -602,16 +578,16 @@
 
     // "Left to right" or something else first? Only what real matches call better goes before the next item of the build.
     const ahead = corePicks[0];
-    const gain = (p) => (ahead ? answer(p.itemId) - worth(ahead.itemId) : 0);
+    const gain = (p) => (ahead ? worth(p.itemId) + versus(p.itemId) - worth(ahead.itemId) : 0);
     const wins = (a) => !proven || !ahead || a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE);
     const tierOf = (p) => itemOf(data, p.itemId).tier;
     const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
       .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
-      .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY)
+      .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY && versus(p.itemId) >= SUITS)
       .sort((a, b) => answer(b.itemId) - answer(a.itemId))
       .slice(0, 1)
-      .map((p) => ({ ...p, reason: earlyReason(p.itemId), strong: versus(p.itemId) < SUITS })); // strong: good on your hero whoever you play against
+      .map((p) => ({ ...p, reason: earlyReason(p.itemId) }));
 
     const counters = [...uncovered, ...seconds];
     const firsts = (group) => group.map((a) => a.picks[0]);

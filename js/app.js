@@ -135,7 +135,7 @@
 
   /** Who or what a counter is for: the strongest enemy behind it, or the damage you marked or died to. '' when it is no counter to anyone. */
   function against(p, threats, nameOf, labelOf) {
-    if (!p || p.kind !== 'counter' || !p.threat || p.strong) return '';
+    if (!p || p.kind !== 'counter' || !p.threat) return '';
     const t = (threats || []).find((x) => x.key === p.threat);
     return t && !t.problem && t.from && t.from.length ? nameOf(t.from[0]) : labelOf(p.threat);
   }
@@ -491,7 +491,7 @@
     fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
-        h('span', { class: 'kind' }, counter && !p.strong && icon('counter'), p.strong ? 'Strong on ' + hero(state.build.heroId).name : counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
+        h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
       h('div', { class: 'card-top', title: hover(it) },
         itemPic(it, 'xl'),
         h('div', { class: 'title' },
@@ -537,7 +537,7 @@
         return h('li', { class: 'alt ' + p.kind + (on ? ' on' : ''), 'data-pay': p.pay },
           h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: hover(it), on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
             itemPic(it),
-            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && !p.strong && icon('counter'), p.strong ? 'Strong' : p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
+            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
             h('strong', {}, it.name), targetOf(it) && h('span', { class: 'alt-target' }, 'On ' + targetOf(it).name), p.room && h('span', { class: 'alt-sell' }, p.sell && itemPic(item(p.sell)), sellOf(p))),
           h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
       })),
