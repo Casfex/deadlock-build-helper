@@ -1,0 +1,6 @@
+// What you own at every amount of souls when you buy a list from left to right.
+import { createRequire } from 'node:module'; const D = createRequire(import.meta.url)('../../data/game-data.js');
+export const AT = [5000, 9500, 14000, 20000, 28000, 40000]; const cost = (i) => D.items[i].cost, comp = (i, o = new Set()) => { for (const c of D.items[i].components || []) { o.add(c); comp(c, o); } return o; }, C = Object.fromEntries(Object.keys(D.items).map((i) => [i, comp(i)]));
+/** Buys left to right; what you own at every amount of souls, with slots and at most 4 actives. */
+export function own(list) { let have = [], spent = 0, k = 0; const out = []; for (const i of list) { if (have.some((y) => C[y].has(i) || y === i)) return null; const eat = have.filter((y) => C[i].has(y)); let pay = cost(i) - eat.reduce((a, y) => a + cost(y), 0), next = have.filter((y) => !C[i].has(y)); if (next.length >= Math.min(12, 9 + Math.floor(spent / 9000))) { const low = next.reduce((a, y) => (cost(y) < cost(a) ? y : a)); if (cost(low) >= cost(i)) return null; pay -= cost(low) / 2; next = next.filter((y) => y !== low); }
+    while (k < AT.length && spent + pay > AT[k] * 0.95) { out.push(have); k++; } next = [...next, i]; if (next.filter((y) => D.items[y].active).length > 4) return null; have = next; spent += pay; } while (k++ < AT.length) out.push(have); return out; }
