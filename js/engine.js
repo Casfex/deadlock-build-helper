@@ -10,6 +10,7 @@
 (function (g) {
   'use strict';
 
+  const WORDS = g.DBH_WORDS || (typeof require === 'function' ? require('./words.js') : null);
   const PHASES = ['early', 'mid', 'late'];
   const MID_AT = 6400;
   const LATE_AT = 19200;
@@ -744,18 +745,23 @@
     const mods = list(cat.mods).map((m) => Number(m && typeof m === 'object' ? m.ability_id : m));
     const items = [...new Set(mods)].filter((id) => usable(itemOf(data, id)));
     if (!items.length) return null;
-    const name = readableName(cat.name, 60);
-    const note = cleanText(cat.description, 300);
-    const text = `${name} | ${note}`;
+    // Texts in another language: shown in English where they are known, and their rules are understood (js/words.js).
+    const said = WORDS.read(readableName(cat.name, 200), items.length, true), told = WORDS.read(cleanText(cat.description, 600), items.length, false);
+    if (said.never || told.never || /^(?:please )?do not buy (?:this|these)\b/i.test(told.parse)) return null;
+    const name = short(said.text, 60), note = short(told.text, 300);
+    const text = `${said.original ? said.parse : name} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
     const phase = phaseFromName(name) || phaseFromCost(items, data);
-    const role = roleOf(cat.optional, name, note);
+    const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);
     const limits = limitsOf(text);
     // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section.
     if (role === 'core' && (ordered || note.length > 80)) limits.max = null;
     const label = { core: 'core', counter: 'counter', situational: 'optional' }[role];
     const fallback = `${phase[0].toUpperCase()}${phase.slice(1)} ${label} items`;
-    return { name: name || fallback, note, phase, role, max: limits.max, min: Math.min(limits.min, items.length), ordered, items };
+    const original = [said.original, told.original].filter(Boolean).join(' | ');
+    // Some authors write their whole explanation in the title: that goes under a plain title, so all of it can be read.
+    const wordy = said.original && said.text.length > 60;
+    return { name: wordy ? fallback : name || fallback, note: wordy ? short([said.text, note].filter(Boolean).join(' '), 500) : note, phase, role, max: limits.max, min: Math.min(limits.min, items.length), ordered, items, ...(original && { original }) };
   }
 
   // A build needs something to follow. If the author marked everything optional, promote the most general sections.
@@ -786,11 +792,13 @@
     const number = (v) => (v != null && Number.isInteger(Number(v)) ? Number(v) : null);
     // Ability ids in the order the author upgrades them; an entry per unlock and per upgrade.
     const steps = list(details.ability_order && details.ability_order.currency_changes).filter((c) => c && Number(c.delta) < 0).map((c) => Number(c.ability_id));
+    const called = WORDS.buildName(readableName(raw.name, 200));
     const times = {};
     const skills = steps.filter((id) => Number.isInteger(id) && (times[id] = (times[id] || 0) + 1) <= 4);
     return {
       id: number(raw.hero_build_id),
-      name: readableName(raw.name, 80) || 'Unnamed build',
+      name: short(called.text, 80) || 'Unnamed build',
+      ...(called.original && { original: called.original }),
       heroId: number(raw.hero_id),
       source: 'online',
       skills,

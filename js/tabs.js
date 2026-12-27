@@ -113,7 +113,7 @@
       fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
         h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
           h('div', { class: 'build-win' }, h('strong', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, r.score.toFixed(1)), h('span', {}, 'score')),
-          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches` + (r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average')), b && b.updated && h('span', {}, `Build updated ${dayOf(b.updated)}`)),
+          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches` + (r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average')), b && b.build.original && h('span', {}, b.build.original), b && b.updated && h('span', {}, `Build updated ${dayOf(b.updated)}`)),
           r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))),
         missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {

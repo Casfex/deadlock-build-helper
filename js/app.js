@@ -18,7 +18,7 @@
         phase: PHASES.includes(s.phase) ? s.phase : 'mid',
         role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
         max: Number.isFinite(s.max) ? s.max : null, min: Number.isFinite(s.min) ? s.min : 0,
-        ordered: !!s.ordered, items: ids(s.items)
+        ordered: !!s.ordered, items: ids(s.items), ...(typeof s.original === 'string' && s.original && { original: s.original })
       })).filter((s) => s.items.length);
       if (!sections.length) return null;
       if (b.skills !== undefined && !(Array.isArray(b.skills) && b.skills.length <= 16 && b.skills.every(Number.isInteger))) b = { ...b, skills: [] };
@@ -420,7 +420,7 @@
     };
     $('top').className = 'top' + (phaseOpen ? ' show-phase' : '') + (askNew ? ' asking' : '');
     fill($('top'),
-      h('button', { type: 'button', class: 'who', 'data-k': 'change', title: state.build.name, 'aria-label': 'Change build. Now: ' + state.build.name + ', ' + hr.name, on: { click: openBuilds } },
+      h('button', { type: 'button', class: 'who', 'data-k': 'change', title: state.build.original || state.build.name, 'aria-label': 'Change build. Now: ' + state.build.name + ', ' + hr.name, on: { click: openBuilds } },
         heroPic(hr),
         h('span', { class: 'who-text' },
           h('strong', {}, state.build.name),
@@ -758,6 +758,7 @@
           h('span', { class: 'have' }, have + ' of ' + s.items.length)),
         rule && h('p', { class: 'rule' }, rule),
         s.note && h('p', { class: 'note' }, s.note),
+        s.original && h('details', { class: 'original' }, h('summary', {}, 'Original text'), h('p', { class: 'note' }, s.original)),
         h('ul', { class: 'chips' }, s.items.map(chip)));
     };
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
@@ -918,7 +919,7 @@
     const sort = h('select', { id: 'b-sort' }, h('option', { value: 'weekly_favorites' }, 'Popular this week'), h('option', { value: 'updated_at' }, 'Newest first'), h('option', { value: 'favorites' }, 'Most liked ever'));
     const results = h('div', { class: 'results' });
     const row = (b, info, fn) => h('li', {}, h('button', { type: 'button', class: 'result', on: { click: pickTap(fn) } }, heroPic(hero(b.heroId)),
-      h('span', { class: 'result-text' }, h('strong', {}, b.name), h('span', {}, info)),
+      h('span', { class: 'result-text' }, h('strong', {}, b.name), h('span', {}, info), b.original && h('span', {}, b.original)),
       b.id === state.build.id && !waiting ? h('em', {}, 'In use') : null));
     const count = (b) => new Set(b.sections.flatMap((s) => s.items)).size;
 
