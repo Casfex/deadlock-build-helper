@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
 const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
-const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200 };
+const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200, against: 'Gun damage' };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
 
@@ -18,8 +18,8 @@ test('late in the match one calm alert is enough, and with many souls it comes b
 test('walking around with enough souls gets urgent, until you buy something', () => {
   const go = setup(), a = go(12, { purse: 3300 }); assert.equal(a.message.kind, 'shop'); assert.equal(a.rings.length, 1);
   const b = go(45, { purse: 3300 }); assert.equal(b.message.kind, 'urgent'); assert.match(b.message.text, /^Shop now: buy Metal Skin\. 3,300 souls unspent for 4 min\.$/);
-  assert.ok(b.rings.length >= 3 && b.rings[1] - b.rings[0] === 18, 'every 90 seconds');
-  assert.equal(a.rings.length + b.rings.length + go(200, { purse: 3300 }).rings.length, 6, 'it stops after six');
+  assert.ok(b.rings.length === 2 && b.rings[1] - b.rings[0] === 18, 'after 90 seconds');
+  assert.equal(a.rings.length + b.rings.length + go(200, { purse: 3300 }).rings.length, 3, 'it stops after three');
   assert.equal(go(12, { purse: 3300, owned: [334300056] }).message.kind, 'shop', 'after a purchase it starts again');
   assert.equal(setup()(3, { purse: 5000 }).message.kind, 'urgent', 'far more than you need: at once');
   const other = setup(); other(10, { purse: 3300 }); assert.equal(other(4, { purse: 3300 }, {}, { ...NEXT, id: 5, name: 'Other' }).message.kind, 'urgent', 'other advice does not start it again');
@@ -56,6 +56,16 @@ test('short-handed late in the match: stay away', () => {
   const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
   const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
   assert.equal(setup()(1, at(12000)).message, null, 'before minute 20 it makes no clear difference');
+});
+test('only a counter or a sale gets a sound at once', () => {
+  const say = (n, next) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, { purse: 3300 }, {}, { ...NEXT, ...next }); if (x.ring) all.push(x.say); } return all; };
+  assert.deepEqual(say(20, { against: null }), ['Shop now.'], 'no sound at all before it is urgent'); assert.match(setup()(3, { purse: 3300 }, {}, { ...NEXT, against: null }).message.text, /^Go shop now/, 'the line is there');
+});
+test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
+test('a report says what to do better', () => {
+  const a = { deaths: ['spirit', 'spirit', null], minutes: 30, waited: 50, most: 8000 }, t = lines(a, [{ waited: 30 }]);
+  assert.match(t[0][1], /3 deaths.*2 of the 2/); assert.match(t[1][1], /50%.*8,000.*Worse than your usual 30%/); assert.match(t[2][1], /shop/);
+  assert.match(lines({ ...a, waited: 10 }, [])[2][1], /spirit resist/);
 });
 test('builds with few matches do not win the comparison', () => {
   const x = rank([{ hero_build_id: 1, wins: 5500, matches: 10000 }, { hero_build_id: 2, wins: 118, matches: 210 }, { hero_build_id: 3, wins: 9, matches: 9 }, { hero_build_id: 4, wins: 4500, matches: 10000 }]);
@@ -105,9 +115,9 @@ test('damaged saved results are fetched again', () => {
 });
 test('every sound comes with a short sentence to say, and only then', () => {
   const said = (n, o, next = NEXT) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, o, {}, next); assert.equal(!!x.say, x.ring); if (x.say) all.push(x.say); } return all; };
-  assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin.', 'Shop now. Buy Metal Skin.']);
-  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
-  assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin.']);
+  assert.deepEqual(said(20, { purse: 3300 }), ['Buy Metal Skin, against gun damage.', 'Shop now. Buy Metal Skin, against gun damage.']);
+  assert.deepEqual(said(3, { purse: 3300 }, { ...NEXT, against: null, sell: 'Healing Rite', on: 'Some ability' }), ['Sell Healing Rite, then buy Metal Skin.']);
+  assert.deepEqual(said(6, { purse: 3300, dead: true }), ['Open the shop. Buy Metal Skin, against gun damage.']);
   assert.deepEqual(said(3, { broker: 2 }), ['Free tier 2 item at the Broker.']);
   assert.deepEqual(said(9, { purse: 900 }), []);
 });
