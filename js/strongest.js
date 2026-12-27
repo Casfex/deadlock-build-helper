@@ -76,7 +76,7 @@
   const app = g.DBH_APP, DATA = g.DBH_DATA, KNOW = g.DBH_KNOWLEDGE;
   if (typeof document === 'undefined' || !app || !g.DBH_STRONGEST) return;
 
-  const { h, fill, num, hero, heroPic, itemPic, picture, price, icon, cleanBuild } = app.ui, PHASE = { early: 'Early game', mid: 'Mid game', late: 'Late game' };
+  const { h, fill, num, hero, heroPic, itemPic, picture, price, icon, cleanBuild, gameText, toClipboard } = app.ui, PHASE = { early: 'Early game', mid: 'Mid game', late: 'Late game' };
   const all = entries(g.DBH_STRONGEST, cleanBuild, DATA.heroes), { ranked, unsure } = split(all), opened = new Set();
   if (!all.length) return;
   const deadly = killers(g.DBH_KILLS, cleanBuild, DATA.heroes);
@@ -111,16 +111,9 @@
   const part = (s) => h('div', { class: 'best-part' }, !plainPart(s) && h('p', { class: 'hint' }, s.name || 'Items', s.role !== 'core' && ' (only if you need it)', s.max && ', at most ' + s.max),
     h('ul', { class: 'chips' }, s.items.map((id) => { const it = DATA.items[id]; return h('li', { class: 'chip', title: it.desc }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name), price(it.cost))); })));
 
-  /** The text for "Paste Build" in the game: the items in order, the ability an item goes on, and the skill order. */
-  function gameCode(x) {
-    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(x.build, S);
-    return g.DBH_GAMECODE.code(x.build, { name: x.build.name, about: 'Made by Deadlock Build Helper from real matches. Patch of ' + g.DBH_STRONGEST.patch + '.', order: pick ? pick.steps.map((s) => s.id) : [],
-      target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(x.build, id)) || {}).ability, now: g.DBH_STRONGEST.made });
-  }
   let copied = null; // the build whose text was copied last
   async function copy(id, text) {
-    let ok = false;
-    try { await navigator.clipboard.writeText(text); ok = true; } catch { /* no access to the clipboard */ }
+    const ok = !!text && await toClipboard(text);
     copied = { id, ok }; redraw();
   }
   /** How to get this build in the shop of the game. */
@@ -130,7 +123,7 @@
     return [h('h4', {}, 'Use it in the shop of the game'),
       h('p', {}, own ? 'Copy it, then open Builds (B) in the game as ' + hero(x.heroId).name + ', go to Build Browser and choose Create new Build. At the top, click the first small button after the i: Paste Build. Then choose Save Changes. Only you see it until you publish it.'
         : ['In the game, open Builds (B) as ' + hero(x.heroId).name + ', go to Build Browser, Public, type ', h('strong', {}, String(x.build.id)), ' in the search box and press Enter. Its name is ', h('strong', {}, x.build.name), '.']),
-      h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.build.id, on: { click: () => copy(x.build.id, own ? gameCode(x) : String(x.build.id)) } }, own ? 'Copy for the game' : 'Copy the number'),
+      h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.build.id, on: { click: () => copy(x.build.id, gameText(x.build)) } }, own ? 'Copy for the game' : 'Copy the number'),
         h('span', { role: 'status' }, done && (copied.ok ? 'Copied.' : 'Could not copy. Try again.')))];
   }
 

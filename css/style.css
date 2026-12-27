@@ -459,6 +459,11 @@ dialog .chip.owned { background: #eeeee8; }
 .build-win .down { color: var(--red); }
 .build-text { flex: 1 1 0; min-width: 0; display: grid; }
 .build-text strong { font: 400 17px/1.2 var(--poster); overflow-wrap: anywhere; }
+/* copy the build you use */
+.copy-build { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.copy-build span { flex: 1 1 260px; font-size: 14px; line-height: 1.35; color: var(--dim); }
+.copy-build span:empty { display: none; }
+
 /* strongest builds */
 .best-filter { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin-top: 12px; padding: 3px; background: var(--tile); border-radius: 11px; }
 .best { display: grid; gap: 7px; margin-top: 12px; }

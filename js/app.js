@@ -693,6 +693,26 @@
     return out;
   }
 
+  /** What you paste in the shop of the game: the number of a public build, or the whole build as text ("Paste Build"). null when there is no such text. */
+  function gameText(build) {
+    if (build.source === 'online' && build.id > 0) return String(build.id);
+    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S), from = g.DBH_STRONGEST || {};
+    try {
+      return g.DBH_GAMECODE.code(build, { name: build.name, about: 'Made by Deadlock Build Helper from real matches.' + (from.patch ? ' Patch of ' + from.patch + '.' : ''), order: pick ? pick.steps.map((s) => s.id) : [],
+        target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(build, id)) || {}).ability, now: from.made || Math.floor(Date.now() / 1000) });
+    } catch { return null; }
+  }
+  async function toClipboard(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
+  let copied = null; // { id, ok } of the build that was copied last on this page
+  /** The button that copies the build you use now, and what to do with it in the game. */
+  function copyBuild() {
+    const b = state.build, open = b.source === 'online' && b.id > 0, done = copied && copied.id === b.id;
+    const how = open ? 'In the game: Builds (B), Build Browser, Public. Paste the number in the search box and press Enter.' : 'In the game: Builds (B), Build Browser, Create new Build, then the first small button after the i: Paste Build, and Save Changes.';
+    return h('div', { class: 'copy-build' },
+      h('button', { type: 'button', class: 'btn', 'data-k': 'copy-build', on: { click: async () => { const text = gameText(b); copied = { id: b.id, ok: !!text && await toClipboard(text) }; renderOverview(); } } }, open ? 'Copy the build number' : 'Copy for the game'),
+      h('span', { role: 'status' }, done && (copied.ok ? 'Copied. ' + how : 'Could not copy. Try again.')));
+  }
+
   function renderOverview() {
     const used = usedUp(), nextId = result && result.next && result.next.itemId;
     const chip = (id) => {
@@ -725,7 +745,7 @@
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
     const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
     const phaseNow = result ? result.phase : null, all = [...inBuild].filter(item);
-    fill($('overview'), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
+    fill($('overview'), copyBuild(), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
       h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
       outside.length ? h('section', { class: 'part outside' },
         h('h3', {}, 'Not in this build'),
@@ -1032,6 +1052,6 @@
     lobby(build, byHand) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => (k === 'mobile' ? 'enemies who are hard to catch' : threatLabel(k).toLowerCase())) } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
-    ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon }
+    ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon, gameText, toClipboard }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
