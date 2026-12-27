@@ -81,3 +81,7 @@ test('every counter item is in a list, with a reason', () => {
   for (const [key, names] of Object.entries({ gun: ['Heroic Aura'], spirit: ['Silencer', 'Silence Wave', 'Cursed Relic', 'Fury Trance'], burst: ["Diviner's Kevlar", 'Majestic Leap'], tank: ['Crushing Fists', 'Alchemical Fire'] })) for (const name of names) assert.ok(has(key, name), name);
   for (const t of Object.values(T)) for (const id of t.items) assert.ok(D.items[id] && t.why[id].length <= 60, id);
 });
+test('a counter without results on your hero never goes before the build', () => {
+  const s = state([VEST], 2), k = know({}, { 1: { [VEST]: 5 }, 2: { [VEST]: 5 } });
+  assert.equal(next(s, k).itemId, CORE[1]); assert.equal(next(s, know({ [VEST]: 0 }, { 1: { [VEST]: 5 }, 2: { [VEST]: 5 } })).itemId, VEST);
+});

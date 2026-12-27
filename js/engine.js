@@ -591,12 +591,14 @@
       return all >= AIM_FROM && all < AIM_TO && kept.reduce((n, id) => n + (itemOf(data, id).slot === 'vitality' ? 0 : costOf(data, id)), 0) / all * 100 < aim - (hard ? UNDER_HARD : UNDER);
     };
     // Another answer to the same enemy that does not cost damage goes first.
-    [...uncovered, ...seconds].forEach((a) => { const k = a.picks.findIndex((p) => !soft(p, a.threat.problem)); if (k > 0) a.picks.unshift(a.picks.splice(k, 1)[0]); });
-    const wins = (a) => !proven || !ahead || (!soft(a.picks[0], a.threat.problem) && (a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE)));
+    [...uncovered, ...seconds].forEach((a) => { const k = a.picks.findIndex((p) => !soft(p, a.threat.problem) && (!proven || Number.isFinite(own[p.itemId]))); if (k > 0) a.picks.unshift(a.picks.splice(k, 1)[0]); });
+    // Without results on your hero nobody knows whether it is worth leaving the build for.
+    const known = (p) => Number.isFinite(own[p.itemId]);
+    const wins = (a) => !proven || !ahead || (known(a.picks[0]) && !soft(a.picks[0], a.threat.problem) && (a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE)));
     const tierOf = (p) => itemOf(data, p.itemId).tier;
     const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
-      .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
+      .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id) && Number.isFinite(own[id])).map((id) => pick(id, 'counter', null, sec, '')))
       .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY && !soft(p) && versus(p.itemId) >= SUITS)
       .sort((a, b) => answer(b.itemId) - answer(a.itemId))
       .slice(0, 1)
