@@ -81,7 +81,7 @@
     if (picks.has(heroId)) return picks.get(heroId);
     const work = (async () => {
       const signal = AbortSignal.timeout(15000), top = rank(await results(heroId, signal)).list.slice(0, 6);
-      const found = (await Promise.all(top.map(async (r) => ({ r, build: ((await build(heroId, r.id, signal)) || {}).build })))).filter((x) => x.build && app.readable(x.build));
+      const found = (await Promise.all(top.map(async (r) => ({ r, build: ((await build(heroId, r.id, signal)) || {}).build })))).filter((x) => x.build);
       return found.length ? { ...found[0], since: dayOf(since(heroId)) } : null;
     })();
     picks.set(heroId, work);
