@@ -29,6 +29,11 @@ In minute 12 to 20 teams took nothing in two out of three of these moments.
 
 Fighting on costs 3.5 points on average from minute 20, and 0.5 before that. So the app only warns from minute 20.
 
+## Does the app see who is down?
+
+Checked with the real death times of 5 recorded matches: a teammate it saw as down was down 89% of the time, an enemy 85%.
+Of 22 sounds to take something, 15 were right and 4 were one player off. Of 19 sounds to stay away: 14 and 4.
+
 ## Left out, because it made no clear difference
 
 - Farming or fighting more than your teammates in the next minutes, whether you or your team are ahead or behind: at most about 1 point.

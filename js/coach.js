@@ -149,7 +149,7 @@
     short: { bad: .5, of: (l) => { const n = sum(l, (r) => r.deaths.length); return n >= 8 ? sum(l, (r) => r.few) / n : 0; }, goal: 'do not fight with fewer players',
       now: (v) => `${Math.round(v * 100)}% of your deaths came while more teammates than enemies were down` },
     deaths: { bad: 2.4, of: (l) => sum(l, (r) => r.deaths.length) / sum(l, (r) => r.minutes) * 10, goal: 'die less', now: (v) => `you died ${v.toFixed(1)} times per 10 minutes, and most players 1.8 times` },
-    shop: { bad: 50, of: (l) => { const k = l.filter((r) => r.waited !== null); return k.length ? sum(k, (r) => r.waited) / k.length : 0; }, goal: 'shop at the first sound',
+    shop: { bad: 50, of: (l) => { const k = l.filter((r) => r.waited !== null); return k.length ? sum(k, (r) => r.waited) / k.length : 0; }, goal: 'go to the shop as soon as the line at the top says so',
       now: (v) => `you could already buy the next item ${Math.round(v)}% of the time` },
   };
   const sum = (l, f) => l.reduce((a, r) => a + f(r), 0);
@@ -178,7 +178,7 @@
       : main ? `${count(main)} of the ${known.length} it could read were mostly ${main} damage.` : `No clear pattern in the ${known.length} it could read.`);
     const souls = r.waited === null ? 'Your souls could not be read.' : `You could already buy the next item ${r.waited}% of the time. Most souls unspent: ${num(r.most)}.`
       + (usual === null || Math.abs(r.waited - usual) < 5 ? '' : r.waited < usual ? ` Better than your usual ${Math.round(usual)}%.` : ` Worse than your usual ${Math.round(usual)}%.`);
-    const next = r.waited !== null && r.waited >= 35 ? 'Go to the shop at the first alert, before the next fight.'
+    const next = r.waited !== null && r.waited >= 35 ? 'Go to the shop as soon as the line at the top says so, before the next fight.'
       : main ? `Buy ${main === 'gun' ? 'bullet' : 'spirit'} resist earlier.`
         : r.deaths.length / Math.max(1, r.minutes) > 0.25 ? 'You died often. Stay closer to your team and leave fights earlier.' : 'Keep doing this. Nothing stood out.';
     const mine = result(r, earlier);
