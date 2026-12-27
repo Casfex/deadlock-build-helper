@@ -117,7 +117,9 @@ It also:
 The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
-"Copy" on "Your match" copies the build you use now: of a public build the number, to look it up in the Build Browser of the game.
+Without a build of your own the app starts from the public build with the best score: win rate and number of matches, counted since the game last changed that hero (`data/patches.js`, made by `node tools/build-patches.mjs` from the patch notes on Steam; run it after a game update).
+"How to play this build" adds what fits you: up to three items, how to behave in each part of the match, what costs you the most in your last matches, and what every item with a key does and when to press it.
+During the match it follows the order of that build. Only a counter goes in between, and only when it does clearly better against this enemy team. The best counter wins: one from the build itself, or at most two from outside it when those are clearly better. "Copy" on "Your match" copies the build you use now: of a public build the number, to look it up in the Build Browser of the game.
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.

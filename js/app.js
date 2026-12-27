@@ -487,7 +487,7 @@
     const part = startWith(p.itemId, state, DATA), extra = [];
     if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
     if (it.active && !whenOf(it)) extra.push('You have to press a key to use it.');
-    const more = [!repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' ')), whenLine(it)].filter(Boolean);
+    const more = [!whenOf(it) && !repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' '))].filter(Boolean);
     fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
@@ -506,6 +506,7 @@
         h('button', { type: 'button', class: 'btn', 'data-k': 'sellfirst', on: { click: pickTap(() => sell(sellId)) } }, 'Sold it')),
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, allFull(sl.max) + ' Sell something before you buy this.'),
       targetLine(it),
+      whenOf(it) && h('div', { class: 'press' }, h('p', {}, h('strong', {}, 'Press a key: '), it.desc), whenLine(it)),
       part && h('p', { class: 'before' }, 'You can start with', itemPic(item(part)), h('strong', {}, item(part).name), price(item(part).cost)),
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
@@ -601,14 +602,22 @@
     if (!g.DBH_PLAY) return;
     const phase = (result && result.phase) || 'early', guide = g.DBH_PLAY.guide(state.build, DATA, KNOW);
     const tips = g.DBH_PLAY.rightNow({ state, next: result && result.next, purse, tips: coach && coach.tips }, DATA, KNOW);
-    const now = JSON.stringify([guide, phase, tips]);
+    const you = g.DBH_YOU ? g.DBH_YOU.advise(state.build, g.DBH_TABS ? g.DBH_TABS.reports() : [], DATA, KNOW, g.DBH_PLAY) : { items: [], play: {}, hurts: [] };
+    const active = [...new Set(state.build.sections.filter((s) => s.role === 'core').flatMap((s) => s.items).concat(you.items.map((x) => x.id), state.owned))].map(item).filter((it) => it && whenOf(it));
+    const now = JSON.stringify([guide, phase, tips, you, active.map((it) => it.id)]);
     if (now === playFor) return;
     playFor = now;
     fill($('play'), fold('play', 'play', foldHead('book', 'play-h', 'How to play this build', tips.length ? tips.length + (tips.length === 1 ? ' tip' : ' tips') + ' for right now' : PHASE_NAME[phase] + ' game'),
       h('p', { class: 'play-style' }, guide.style),
       tips.length > 0 && h('div', { class: 'play-now' }, h('h3', {}, 'Right now'), h('ul', {}, tips.map((t) => h('li', {}, t)))),
       h('dl', { class: 'play' }, PHASES.map((p) => h('div', { class: p === phase ? 'on' : '' },
-        h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p]))))));
+        h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p], you.play[p] && h('strong', { class: 'play-you' }, you.play[p]))))),
+      you.items.length > 0 && [h('h3', { class: 'play-head' }, 'Worth adding for you'), h('p', { class: 'hint' }, 'The core of the build comes first. Add these when you have souls to spare.'),
+        h('ul', { class: 'play-items' }, you.items.map((x) => h('li', {}, itemPic(item(x.id)), h('p', {}, h('strong', {}, item(x.id).name), ' ', price(item(x.id).cost), ', ' + x.when + '. ' + x.why))))],
+      h('h3', { class: 'play-head' }, 'What hurts you'),
+      you.hurts.length ? h('ul', { class: 'play-hurts' }, you.hurts.map((x) => h('li', {}, x))) : h('p', { class: 'hint' }, you.habits ? 'Nothing stands out in your last matches.' : 'After three matches with the app watching, this says what costs you the most.'),
+      active.length > 0 && [h('h3', { class: 'play-head' }, 'Items you have to press'),
+        h('ul', { class: 'play-items' }, active.map((it) => h('li', {}, itemPic(it), h('div', {}, h('p', {}, h('strong', {}, it.name), ': ' + it.desc), whenLine(it)))))]));
   }
 
   /** One line at the top: the most important thing right now, or else how the match goes. From js/coach.js. */
