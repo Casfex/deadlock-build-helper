@@ -89,11 +89,11 @@
     build.sections.forEach((s) => s.items.forEach(walk));
     return items.filter((id) => all.has(id)).length;
   }
+  /** Written in letters you can read. */
+  const readable = (b) => !/[^\u0000-\u024f\u2000-\u2bff\ufe0f\u{1f000}-\u{1faff}]/u.test(b.name + b.sections.map((s) => s.name).join(''));
   /** Picks from builds sorted by popularity: readable ones first, then what fits the items you already have. */
   function pickBuild(builds, items, data) {
-    const foreign = (b) => /[^\u0000-\u024f\u2000-\u2bff\ufe0f\u{1f000}-\u{1faff}]/u.test(b.name + b.sections.map((s) => s.name).join(''));
-    const readable = builds.filter((b) => !foreign(b));
-    const list = readable.length ? readable : builds;
+    const clear = builds.filter(readable), list = clear.length ? clear : builds;
     const score = (b, i) => fitOf(b, items, data) - i * 0.05;
     return list.map((b, i) => [score(b, i), b]).sort((a, b) => b[0] - a[0]).map((x) => x[1])[0] || null;
   }
@@ -707,6 +707,21 @@
       h('span', { role: 'status' }, done && (copied.ok ? 'Copied. ' + how : 'Could not copy. Try again.')));
   }
 
+  /** Why this build, or which one does better. Looked up once per hero. */
+  let advised = { heroId: null, pick: null };
+  function bestLine() {
+    const heroId = state.build.heroId;
+    if (advised.heroId !== heroId && !waiting && g.DBH_TABS) {
+      advised = { heroId, pick: null };
+      g.DBH_TABS.best(heroId).then((pick) => { if (advised.heroId === heroId) { advised.pick = pick; renderOverview(); } }, () => {});
+    }
+    const { pick } = advised;
+    if (!pick || advised.heroId !== heroId) return null;
+    const mine = pick.build.id === state.build.id, wins = `wins ${pick.r.win.toFixed(1)}% of ${num(pick.r.matches)} matches since ${hero(heroId).name} last changed (${pick.since}).`;
+    return h('div', { class: 'best-line' }, h('p', {}, mine ? `You use the best build for ${hero(heroId).name}: it ` : [`Best build for ${hero(heroId).name}: `, h('strong', {}, pick.build.name), '. It '], wins),
+      !mine && h('button', { type: 'button', class: 'btn', 'data-k': 'use-best', on: { click: () => useBuild(pick.build) } }, 'Use this'));
+  }
+
   function renderOverview() {
     const used = usedUp(), nextId = result && result.next && result.next.itemId;
     const chip = (id) => {
@@ -739,7 +754,7 @@
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
     const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
     const phaseNow = result ? result.phase : null, all = [...inBuild].filter(item);
-    fill($('overview'), copyBuild(), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
+    fill($('overview'), bestLine(), copyBuild(), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
       h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
       outside.length ? h('section', { class: 'part outside' },
         h('h3', {}, 'Not in this build'),
@@ -996,9 +1011,10 @@
   });
 
   /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
+  const STANDARD = 1000;
   async function buildFor(heroId, items, fresh, gameBuild) {
-    // The build you last used in the game itself comes first.
-    if (gameBuild) {
+    // The build you last used in the game itself comes first, unless it is a standard one of the game (those have a low number).
+    if (gameBuild >= STANDARD) {
       const have = savedBuilds.concat(DATA.defaultBuild).find((b) => b.id === gameBuild && b.heroId === heroId);
       if (have) return have;
       try {
@@ -1007,6 +1023,11 @@
         if (b) return b.build;
       } catch (e) { /* offline: fall through */ }
       if (fresh) throw new Error('not online');
+    }
+    // Then the public build with the best score: win rate and number of matches since the hero last changed (js/tabs.js). During a match only when it fits the items you have.
+    if (!fresh && g.DBH_TABS) {
+      const top = await g.DBH_TABS.best(heroId).catch(() => null);
+      if (top && fitOf(top.build, items, DATA) >= items.length / 2) return top.build;
     }
     const known = !fresh && savedBuilds.concat(DATA.defaultBuild).find((b) => b.heroId === heroId);
     if (known) return known;
@@ -1019,10 +1040,12 @@
   }
   // For js/auto.js (desktop app): reads the match and changes it the same way a tap does.
   g.DBH_APP = {
-    gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), useBuild, buildFor, fit: (items) => fitOf(state.build, items, DATA),
+    gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), useBuild, buildFor, readable, fit: (items) => fitOf(state.build, items, DATA),
     quiet(next) { undoStack = keepLevels(undoStack, state, next); state = next; save(); render(); },
     /** A change the app saw by itself, as one undo step. */
     seen(text, next) { const calm = weaker(state, next); undoStack = keepLevels(undoStack, state, calm); state = calm; act(text, next); },
+    /** Draws again: js/tabs.js, which knows your matches and the best builds, loads after this file. */
+    redraw: render,
     tell(text) { news = text; render(); }, // stays until the app closes
 
     setKillers(list) { if (list.join() !== killers.join()) { killers = list; renderEnemies(); } },

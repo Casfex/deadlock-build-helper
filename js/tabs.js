@@ -2,11 +2,11 @@
 (function (g) {
   'use strict';
   const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
-  const DAYS = 14, DAY = 86400, LEAST = 200; // matches a build needs
+  const DAYS = 14 /* for a hero without a known patch */, DAY = 86400, LEAST = 200; // matches a build needs
   // Every build starts with this many average matches, so a high number from few matches counts for less. Of the weights tried on
   // 44 heroes (rank on two weeks, check on the next two), 800 did about as well as any and gives builds with many matches the most say.
   const WEIGHT = 800;
-  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v1';
+  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v2';
 
   /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
   function rank(rows, least = LEAST) {
@@ -20,9 +20,15 @@
     }).sort((a, b) => b.score - a.score || b.matches - a.matches);
     return { average: average * 100, list };
   }
+  /** From when results of a hero count: the last time the game changed that hero (data/patches.js), or a big update newer than that file. */
+  function sinceFor(heroId, patches, updates, now) {
+    const own = ((patches || { heroes: {} }).heroes[heroId] || [now - DAYS * DAY])[0];
+    const big = Math.max(0, ...(updates || []).map((d) => Date.parse(d) / 1000).filter((x) => x <= now && x > ((patches || {}).made || now)));
+    return Math.floor(Math.max(own, big));
+  }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
-  if (typeof module !== 'undefined') module.exports = { rank, usable };
+  if (typeof module !== 'undefined') module.exports = { rank, usable, sinceFor };
   const app = g.DBH_APP, COACH = g.DBH_COACH;
   if (typeof document === 'undefined' || !app) return;
 
@@ -49,14 +55,15 @@
     if (!r.ok) throw new Error(r.status === 429 ? 'busy' : 'HTTP ' + r.status);
     return r.json();
   }
-  /** Results per hero, kept for a day. */
+  const since = (heroId) => sinceFor(heroId, g.DBH_PATCHES, (load('dbh.fresh.v1') || {}).updates, Date.now() / 1000);
+  const dayOf = (time) => new Date(time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  /** Results per hero since the game last changed that hero, kept for a day. */
   async function results(heroId, signal) {
-    const kept = usable(load(KEY_STATS)), now = Date.now() / 1000;
-    if (kept[heroId] && now - kept[heroId].at < DAY) return kept[heroId].rows;
-    const from = Math.floor(now / DAY - DAYS) * DAY;
+    const kept = usable(load(KEY_STATS)), now = Date.now() / 1000, from = since(heroId);
+    if (kept[heroId] && now - kept[heroId].at < DAY && kept[heroId].from === from) return kept[heroId].rows;
     const rows = (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30`, signal)).filter((r) => r.hero_id === heroId)
       .map(({ hero_build_id, wins, matches }) => ({ hero_build_id, wins, matches }));
-    kept[heroId] = { at: now, rows };
+    kept[heroId] = { at: now, from, rows };
     save(KEY_STATS, Object.fromEntries(Object.entries(kept).filter(([, v]) => now - v.at < DAY)));
     return rows;
   }
@@ -67,6 +74,20 @@
     return list.map(readOnline).find((x) => x && x.build.id === id && x.build.heroId === heroId) || null;
   }
 
+  const picks = new Map(); // hero -> the promise of the best build, for as long as the app is open
+  /** { build, r, since }: the public build with the best score, or null when the website has none. */
+  function best(heroId) {
+    if (picks.has(heroId)) return picks.get(heroId);
+    const work = (async () => {
+      const signal = AbortSignal.timeout(15000), top = rank(await results(heroId, signal)).list.slice(0, 6);
+      const found = (await Promise.all(top.map(async (r) => ({ r, build: ((await build(heroId, r.id, signal)) || {}).build })))).filter((x) => x.build && app.readable(x.build));
+      return found.length ? { ...found[0], since: dayOf(since(heroId)) } : null;
+    })();
+    picks.set(heroId, work);
+    work.then((x) => { if (!x) picks.delete(heroId); }, () => picks.delete(heroId)); // try again next time
+    return work;
+  }
+
   const again = (heroId) => h('button', { type: 'button', class: 'btn', 'data-k': 'c-again', on: { click: () => showBuilds(heroId) } }, 'Try again');
   async function showBuilds(heroId) {
     chosen = heroId;
@@ -75,7 +96,7 @@
     const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
     const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
     fill($('page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, 'wins'), ' most?'),
-      h('p', { class: 'hint' }, `Real matches of the last ${DAYS} days. A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
+      h('p', { class: 'hint' }, `Real matches since the game last changed ${hero(heroId).name} (${dayOf(since(heroId))}). A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
       h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
     try {
       const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
@@ -123,6 +144,7 @@
   /** The habit to work on in this match, or ''. */
   const goal = () => (COACH.goal(reports()) || { text: '' }).text;
 
-  g.DBH_TABS = { open, keep, goal, page: () => page };
+  g.DBH_TABS = { open, keep, goal, best, reports, page: () => page };
   open('match');
+  app.redraw();
 })(typeof window !== 'undefined' ? window : globalThis);

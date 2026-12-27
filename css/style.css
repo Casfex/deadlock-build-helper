@@ -458,7 +458,9 @@ dialog .chip.owned { background: #eeeee8; }
 .build-win .down { color: var(--red); }
 .build-text { flex: 1 1 0; min-width: 0; display: grid; }
 .build-text strong { font: 400 17px/1.2 var(--poster); overflow-wrap: anywhere; }
-/* copy the build you use */
+/* the best build for you, and copy the one you use */
+.best-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; padding: 10px 12px; font-size: 15px; line-height: 1.35; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
+.best-line p { flex: 1 1 260px; min-width: 0; }
 .copy-build { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
 .copy-build span { flex: 1 1 260px; font-size: 14px; line-height: 1.35; color: var(--dim); }
 .copy-build span:empty { display: none; }
