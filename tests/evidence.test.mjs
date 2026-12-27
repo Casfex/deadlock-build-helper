@@ -76,3 +76,8 @@ test('a counter from outside the build goes before one of the build only when it
   assert.equal(go(2).itemId, VEST);
   const p = go(3); assert.equal(p.itemId, METAL); assert.match(p.reason, /^Not in your build/);
 });
+test('every counter item is in a list, with a reason', () => {
+  const T = r('../data/knowledge.js').threats, has = (key, name) => { const i = Object.values(D.items).find((x) => x.name === name); return T[key].items.includes(i.id) && !!T[key].why[i.id]; };
+  for (const [key, names] of Object.entries({ gun: ['Heroic Aura'], spirit: ['Silencer', 'Silence Wave', 'Cursed Relic', 'Fury Trance'], burst: ["Diviner's Kevlar", 'Majestic Leap'], tank: ['Crushing Fists', 'Alchemical Fire'] })) for (const name of names) assert.ok(has(key, name), name);
+  for (const t of Object.values(T)) for (const id of t.items) assert.ok(D.items[id] && t.why[id].length <= 60, id);
+});

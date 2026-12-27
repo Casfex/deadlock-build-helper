@@ -74,6 +74,7 @@
       [2463960640, 'Hitting heroes with bullets gives you bullet resist'],      // T3 Escalating Resilience
       [3361075077, 'Shoots back at anyone who damages you'],                    // T2 Return Fire
       [2922054143, 'Cheap way to slow one enemy\'s fire rate'],                 // T1 Rusted Barrel
+      [2108215830, 'Bullet resist for you and your team when you press it'], // Heroic Aura
     ]),
     spirit: threat('Spirit damage', [
       [1955841979, 'Spirit resist, and cuts one big spirit hit'],               // T4 Spellbreaker
@@ -88,6 +89,10 @@
       [3970837787, 'Spirit resist, plus spirit power while healthy'],           // T2 Enchanter's Emblem
       [1219329868, 'Lowers one enemy\'s spirit power'],                         // T2 Spirit Sap
       [2059712766, 'Stores enemy ability casts, then heals you'],               // T2 Restorative Locket
+      [1113837674, 'Your bullets build up to a silence'], // Silencer
+      [619484391, 'Silences several enemies at once'], // Silence Wave
+      [2617435668, 'Stops one enemy from using abilities, gun and items'], // Cursed Relic
+      [1409190604, 'Spirit resist while you keep shooting'], // Fury Trance
     ]),
     healing: threat('Healing', [
       [343572757, 'Burns enemies and strongly cuts their healing'],             // T4 Spirit Burn
@@ -118,6 +123,8 @@
       [857669956, 'Gives you or a friend a shield when you press it'],          // T2 Guardian Ward
       [3633614685, 'Cheap extra health, so you die less quickly'],              // T1 Extra Health
       [1672893796, 'Cheap short shield when you press it'],                     // T1 Grit
+      [2820116164, 'Gives a big shield when you use your ultimate'], // Diviner's Kevlar
+      [600033864, 'Gets you out of a fight, with a shield'], // Majestic Leap
     ]),
     mobile: threat('Hard to catch', [
       [1813726886, 'Slows one enemy and blocks their movement abilities'],      // T2 Slowing Hex
@@ -147,6 +154,8 @@
       [2081037738, 'Your spirit damage lowers their spirit resist'],            // T2 Mystic Vulnerability
       [1770441818, 'Your headshots lower their bullet resist'],                 // T2 Weakening Headshot
       [465043967, 'Your melee hits lower their spirit resist'],                 // T1 Spirit Strike
+      [800008313, 'Your melee hits lower their bullet resist'], // Crushing Fists
+      [1932939246, 'Burns an area and lowers their bullet resist'], // Alchemical Fire
     ]),
   };
 
