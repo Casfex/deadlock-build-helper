@@ -988,7 +988,7 @@
       const listed = new Set(((hb.details && hb.details.mod_categories) || []).flatMap((c) => (c.mods || []).map((m) => m.ability_id)));
       const gone = [...listed].filter((i) => !item(i)).length;
       const bits = [];
-      if (hb.last_updated_timestamp) bits.push('Updated ' + new Date(hb.last_updated_timestamp * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }));
+      if (hb.last_updated_timestamp) bits.push('Updated ' + new Date(hb.last_updated_timestamp * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
       const likes = raw.num_weekly_favorites || raw.num_favorites;
       if (likes) bits.push(num(likes) + ' likes' + (raw.num_weekly_favorites ? ' this week' : ''));
       bits.push(new Set(build.sections.flatMap((s) => s.items)).size + ' items');

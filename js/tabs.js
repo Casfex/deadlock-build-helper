@@ -56,7 +56,7 @@
     return r.json();
   }
   const since = (heroId) => sinceFor(heroId, g.DBH_PATCHES, (load('dbh.fresh.v1') || {}).updates, Date.now() / 1000);
-  const dayOf = (time) => new Date(time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  const dayOf = (time) => new Date(time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   /** Results per hero since the game last changed that hero, kept for a day. */
   async function results(heroId, signal) {
     const kept = usable(load(KEY_STATS)), now = Date.now() / 1000, from = since(heroId);
@@ -71,7 +71,8 @@
   async function build(heroId, id, signal) {
     let list;
     try { list = await get(`${BUILDS}?build_id=${id}&only_latest=true`, signal); } catch (failed) { return { failed }; }
-    return list.map(readOnline).find((x) => x && x.build.id === id && x.build.heroId === heroId) || null;
+    const found = list.map(readOnline).find((x) => x && x.build.id === id && x.build.heroId === heroId), raw = list.map((x) => x.hero_build).find((x) => x && x.hero_build_id === id);
+    return found ? { ...found, updated: (raw && raw.last_updated_timestamp) || null } : null;
   }
 
   const picks = new Map(); // hero -> the promise of the best build, for as long as the app is open
@@ -96,7 +97,8 @@
     const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
     const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
     fill($('page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, 'wins'), ' most?'),
-      h('p', { class: 'hint' }, `Real matches since the game last changed ${hero(heroId).name} (${dayOf(since(heroId))}). A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
+      h('p', { class: 'changed' }, `${hero(heroId).name} last changed: `, h('strong', {}, dayOf(since(heroId)))),
+      h('p', { class: 'hint' }, `Real matches since that day. A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
       h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
     try {
       const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
@@ -111,7 +113,7 @@
       fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
         h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
           h('div', { class: 'build-win' }, h('strong', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, r.score.toFixed(1)), h('span', {}, 'score')),
-          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches` + (r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average'))),
+          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches` + (r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average')), b && b.updated && h('span', {}, `Build updated ${dayOf(b.updated)}`)),
           r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))),
         missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {

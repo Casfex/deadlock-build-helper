@@ -453,6 +453,8 @@ dialog .chip.owned { background: #eeeee8; }
 .page { width: min(860px, 100% - 24px); margin: 0 auto; padding: 22px 0 32px; }
 .page-head { font-size: 38px; line-height: 1; letter-spacing: -.01em; margin-bottom: 10px; text-wrap: balance; }
 .page-head em { color: var(--lime); }
+.changed { font-size: 17px; margin-bottom: 4px; }
+.changed strong { color: var(--lime); font-weight: 400; }
 .compare { margin-top: 14px; display: grid; gap: 10px; justify-items: start; }
 .builds { width: 100%; display: grid; gap: 7px; }
 .builds li { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }

@@ -114,7 +114,7 @@ It also:
 - says on which ability an item goes (Surge of Power, Mystic Reverb and others): what your build says, otherwise what popular builds do
   (`data/imbue.js`, made by `node sim/make-imbue.mjs`).
 
-The tab "Compare builds" asks deadlock-api.com for real results of the last 14 days per build. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
+The tab "Compare builds" asks deadlock-api.com for real results per build since the game last changed that hero. It shows that day, and when each build was last updated. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Skill order" uses the order of your
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 Without a build of your own the app starts from the public build with the best score: win rate and number of matches, counted since the game last changed that hero (`data/patches.js`, made by `node tools/build-patches.mjs` from the patch notes on Steam; run it after a game update).
