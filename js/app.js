@@ -590,7 +590,7 @@
   /** One line at the top: the most important thing right now, or else how the match goes. From js/coach.js. */
   let coachText = null;
   function renderCoach() {
-    const el = $('coach'), msg = coach && coach.message, calm = (coach && coach.status) || 'Nothing urgent. Follow the build below.', text = msg ? msg.kind + msg.text : calm;
+    const el = $('coach'), msg = coach && coach.message, calm = (coach && coach.status) || (g.DBH_TABS && g.DBH_TABS.goal()) || 'Nothing urgent. Follow the build below.', text = msg ? msg.kind + msg.text : calm;
     el.hidden = !coach;
     if (coach && coach.ring) { el.classList.remove('ring'); void el.offsetWidth; el.classList.add('ring'); }
     else if (!msg) el.classList.remove('ring');

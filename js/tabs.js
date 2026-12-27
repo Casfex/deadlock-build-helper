@@ -120,6 +120,9 @@
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
-  g.DBH_TABS = { open, keep, page: () => page };
+  /** The habit to work on in this match, or ''. */
+  const goal = () => (COACH.goal(reports()) || { text: '' }).text;
+
+  g.DBH_TABS = { open, keep, goal, page: () => page };
   open('match');
 })(typeof window !== 'undefined' ? window : globalThis);

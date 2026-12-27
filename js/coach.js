@@ -74,7 +74,7 @@
 
       // Deaths. The dead look can flicker, so a new one counts only after some time alive.
       if (out.dead) {
-        if (c.up >= 5) { c.dying = { kind: null }; c.deaths.push(c.dying); }
+        if (c.up >= 5) { c.dying = { kind: null, few: (out.lost || 0) > (out.away || 0) }; c.deaths.push(c.dying); }
         c.up = 0;
         const damage = r.damage ? r.damage.gun + '/' + r.damage.spirit : '';
         // The same report again: still the death before this one.
@@ -136,10 +136,37 @@
     /** Null until the app followed the match for five minutes. */
     function report() {
       if (c.last - c.start < 300 || !c.heroId) return null;
-      return { id: Math.round(c.start), minutes: Math.round((c.last - c.start) / 60), heroId: c.heroId, build: c.build, deaths: c.deaths.map((d) => d.kind),
+      return { id: Math.round(c.start), minutes: Math.round((c.last - c.start) / 60), heroId: c.heroId, build: c.build, deaths: c.deaths.map((d) => d.kind), few: c.deaths.filter((d) => d.few).length,
         waited: c.watched ? Math.round(c.waited / c.watched * 100) : null, most: c.most, buys: c.buys, lead: c.lead };
     }
     return { step };
+  }
+
+  /** The one habit to work on, from the last matches: { key, text } or null when nothing stands out or there are too few matches.
+   *  The normal values are those of 7,360 public matches. */
+  const LAST = 10, ENOUGH = 3, LONG = 12; // matches to look at, how many are needed, and how many minutes one has to last
+  const HABITS = {
+    short: { bad: .5, of: (l) => { const n = sum(l, (r) => r.deaths.length); return n >= 8 ? sum(l, (r) => r.few) / n : 0; }, goal: 'do not fight with fewer players',
+      now: (v) => `${Math.round(v * 100)}% of your deaths came while more teammates than enemies were down` },
+    deaths: { bad: 2.4, of: (l) => sum(l, (r) => r.deaths.length) / sum(l, (r) => r.minutes) * 10, goal: 'die less', now: (v) => `you died ${v.toFixed(1)} times per 10 minutes, and most players 1.8 times` },
+    shop: { bad: 50, of: (l) => { const k = l.filter((r) => r.waited !== null); return k.length ? sum(k, (r) => r.waited) / k.length : 0; }, goal: 'shop at the first sound',
+      now: (v) => `you could already buy the next item ${Math.round(v)}% of the time` },
+  };
+  const sum = (l, f) => l.reduce((a, r) => a + f(r), 0);
+  function goal(reports) {
+    const l = reports.filter((r) => Number.isFinite(r.few) && r.minutes >= LONG).slice(0, LAST);
+    if (l.length < ENOUGH) return null;
+    const [worst] = Object.entries(HABITS).map(([key, x]) => ({ key, value: x.of(l), x })).sort((a, b) => b.value / b.x.bad - a.value / a.x.bad);
+    return worst.value < worst.x.bad ? null : { key: worst.key, value: worst.value, text: `Your goal: ${worst.x.goal}. In your last ${l.length} matches ${worst.x.now(worst.value)}.` };
+  }
+
+  /** How this match went for the goal you had. */
+  function result(r, earlier) {
+    const was = goal(earlier);
+    if (!was || !Number.isFinite(r.few) || r.minutes < LONG) return null;
+    const x = HABITS[was.key], v = was.key === 'short' ? (r.deaths.length ? r.few / r.deaths.length : 0) : x.of([r]);
+    const [line] = x.now(v).split(', and most');
+    return `Goal: ${x.goal}. This match ${line}. ` + (v < was.value * .85 ? 'Better than before.' : v > was.value * 1.15 ? 'Worse than before.' : 'About the same as before.');
   }
 
   /** The three lines of a report. earlier = older reports, to compare with. */
@@ -154,7 +181,8 @@
     const next = r.waited !== null && r.waited >= 35 ? 'Go to the shop at the first alert, before the next fight.'
       : main ? `Buy ${main === 'gun' ? 'bullet' : 'spirit'} resist earlier.`
         : r.deaths.length / Math.max(1, r.minutes) > 0.25 ? 'You died often. Stay closer to your team and leave fights earlier.' : 'Keep doing this. Nothing stood out.';
-    return [['What killed you', killed], ['Your souls', souls], ['Next time', next]];
+    const mine = result(r, earlier);
+    return [['What killed you', killed], ['Your souls', souls], mine ? ['Your goal', mine] : ['Next time', next]];
   }
 
   /** The voice to speak with: English and on this computer. Online voices send the text away, so without a local one the app stays silent. */
@@ -163,7 +191,7 @@
     return own.find((v) => v.default) || own.find((v) => /^en[-_]US/i.test(v.lang)) || own[0] || null;
   }
 
-  const X = { makeCoach, lines, pickVoice };
+  const X = { makeCoach, lines, goal, pickVoice };
   g.DBH_COACH = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);

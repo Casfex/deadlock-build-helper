@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, pickVoice } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, goal, pickVoice } = r('../js/coach.js'), { rank, usable } = r('../js/tabs.js'), S = r('../js/skills.js');
 const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200, against: 'Gun damage' };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
@@ -56,6 +56,15 @@ test('short-handed late in the match: stay away', () => {
   const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
   const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
   assert.equal(setup()(1, at(12000)).message, null, 'before minute 20 it makes no clear difference');
+});
+test('one goal from your last matches, and how you did', () => {
+  const m = (o) => ({ deaths: ['gun', null, null, null, null], few: 1, minutes: 30, waited: 10, most: 4000, ...o });
+  assert.equal(goal([m(), m({ few: 5 })]), null, 'two matches say little'); assert.equal(goal([m(), m(), m()]), null, 'nothing stands out');
+  assert.equal(goal([m({ few: undefined }), m({ few: 5 }), m({ few: 5 })]), null, 'reports of an older version do not count');
+  const bad = Array(4).fill(m({ few: 4 })); assert.equal(goal(bad).text, 'Your goal: do not fight with fewer players. In your last 4 matches 80% of your deaths came while more teammates than enemies were down.');
+  assert.equal(goal(Array(3).fill(m({ waited: 60 }))).key, 'shop'); assert.equal(goal(Array(3).fill(m({ deaths: Array(12).fill(null) }))).key, 'deaths');
+  assert.deepEqual(lines(m({ few: 1 }), bad)[2], ['Your goal', 'Goal: do not fight with fewer players. This match 20% of your deaths came while more teammates than enemies were down. Better than before.']);
+  assert.match(lines(m({ few: 5 }), bad)[2][1], /Worse than before\.$/); assert.equal(lines(m(), [])[2][0], 'Next time');
 });
 test('only a counter or a sale gets a sound at once', () => {
   const say = (n, next) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, { purse: 3300 }, {}, { ...NEXT, ...next }); if (x.ring) all.push(x.say); } return all; };

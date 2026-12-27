@@ -103,6 +103,7 @@ It also:
   and your team, and what to go for. Who is down is a guess from grey portraits. The rules come from 7,360 public matches: `sim/moments.md`.
 - says out loud what to do after that sound, when it matters: a counter, something to sell first, souls you keep carrying around, or a moment to take or avoid a fight ("Buy Metal Skin, against gun damage.", "3 enemies down. Take a walker."), with an English voice of Windows itself. Nothing is sent away for it. "Voice: on" turns it off.
 - writes a three-line report per match, in the tab "Match reports". The last 20 stay on this computer.
+  From three matches on it picks one habit to work on, when something stands out: dying while your team has fewer players, dying often, or walking around with enough souls. You see it at the start of the next match, and afterwards how it went.
 - stops pushing an item you keep passing by: after three other buys it moves to "Or one of these", until the next phase of the match.
 - shows under the advised item which one probably comes after it, so you can get ready for it. In our own recorded matches that was the next purchase 42 out of 58 times.
 - checks your souls twice a second between two looks. When they drop, it looks at your items at once, so a purchase shows up in about a second.
