@@ -1,6 +1,0 @@
-// Picks one build per hero from what test.mjs said on check/: the most kills, without losing more, and only a way of playing that at least a quarter of the players use. Usage: node sim/most/choose.mjs <data dir>. Then test.mjs ... last gives the numbers for the app.
-import fs from 'node:fs'; import { D } from './calc.mjs';
-const DIR = process.argv[2], list = JSON.parse(fs.readFileSync(DIR + '/checked.json')).filter((x) => x.test), /** A number with a wide margin counts for less. */ sure = ([v, m], usual) => v * usual ** 2 / (usual ** 2 + (m / 1.96) ** 2);
-for (const x of list) { x.kills = sure(x.test.app.kills, 0.3); x.points = sure(x.test.app.win, 4); x.score = Math.log(x.mean[0] * (1 + Math.max(-0.9, (x.kills + sure(x.test.all.kills, 0.3)) / 2))) + 0.04 * Math.min(0, x.points + 0.5) + 0.01 * x.points; }
-const best = (l) => l.sort((a, b) => b.score - a.score)[0], out = []; for (const h of new Set(list.map((x) => x.hero))) { const l = list.filter((x) => x.hero === h && (h === 17 || x.share >= 0.25)); if (h === 17) out.push(...[0, 1].map((m) => best(l.filter((x) => x.m === m)))); else out.push(best(l)); }
-fs.writeFileSync(DIR + '/chosen.json', JSON.stringify(out)); console.log(out.length, 'builds;', out.map((x) => `${D.heroes[x.hero].name} ${x.m ? 'gun' : 'spirit'} ${x.win}`).join(', '));

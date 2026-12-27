@@ -149,17 +149,7 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
-  /** Our own builds (js/kills.js) have an id below zero. They are made again for every patch, so a saved one takes over the newest version. One that is no longer made is dropped. */
-  const isOwn = (build) => build.id < 0;
-  function renew(saved, ...files) {
-    const list = files.flatMap((f) => (f && Array.isArray(f.list) && f.list) || []);
-    return saved.map((b) => (isOwn(b) ? (list.find((x) => x && x.build && x.build.id === b.id) || {}).build : b)).filter(Boolean);
-  }
-
-  /** Your last pick for this hero, when that is a build of our own. The game does not know it, so what is active in the game may not replace it. */
-  function ownPick(saved, heroId) { const b = saved.find((x) => x.heroId === heroId); return b && isOwn(b) ? b : null; }
-
-  if (typeof module !== 'undefined') module.exports = { isOwn, renew, ownPick, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  if (typeof module !== 'undefined') module.exports = { against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -322,11 +312,14 @@
       if (state) lastText = undoStack.length ? undoStack[undoStack.length - 1].text : '';
       if (saved.bad) notice = 'Your saved match could not be read, so this is a fresh one.';
     }
-    if (state) { const [now] = renew([state.build], g.DBH_KILLS).map(cleanBuild); state = now ? { ...state, build: now } : null; undoStack = undoStack.filter((u) => renew([u.state.build], g.DBH_KILLS).length); if (!state) { undoStack = []; lastText = ''; } }
+    // Older versions had builds of their own, with a number below zero. They are gone, also from what was saved.
+    const gone = (b) => b.id < 0;
+    undoStack = undoStack.filter((u) => !gone(u.state.build));
+    if (state && gone(state.build)) { state = null; undoStack = []; lastText = ''; }
     if (!state) state = ENGINE.newState(DATA.defaultBuild);
     try {
       const list = JSON.parse(read(KEY_BUILDS));
-      if (Array.isArray(list)) savedBuilds = renew(list.map(cleanBuild).filter(Boolean), g.DBH_KILLS).map(cleanBuild).filter(Boolean).slice(0, 8);
+      if (Array.isArray(list)) savedBuilds = list.map(cleanBuild).filter((b) => b && !gone(b)).slice(0, 8);
     } catch (e) { /* the list of imported builds is only a convenience */ }
     render();
   }
@@ -697,10 +690,10 @@
   /** What you paste in the shop of the game: the number of a public build, or the whole build as text ("Paste Build"). null when there is no such text. */
   function gameText(build) {
     if (build.source === 'online' && build.id > 0) return String(build.id);
-    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S), from = isOwn(build) && g.DBH_KILLS || {};
+    const S = g.DBH_SKILL_DATA, pick = S && g.DBH_SKILLS && g.DBH_SKILLS.choose(build, S);
     try {
-      return g.DBH_GAMECODE.code(build, { name: build.name, about: 'Made by Deadlock Build Helper from real matches.' + (from.patch ? ' Patch of ' + from.patch + '.' : ''), order: pick ? pick.steps.map((s) => s.id) : [],
-        target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(build, id)) || {}).ability, now: from.made || Math.floor(Date.now() / 1000) });
+      return g.DBH_GAMECODE.code(build, { name: build.name, about: 'Copied from Deadlock Build Helper.', order: pick ? pick.steps.map((s) => s.id) : [],
+        target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(build, id)) || {}).ability, now: Math.floor(Date.now() / 1000) });
     } catch { return null; }
   }
   async function toClipboard(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
@@ -876,9 +869,6 @@
     else search.focus();
   }
 
-  /** You picked the build of the game again, so the game decides from now on. */
-  function forgetOwn(heroId) { savedBuilds = savedBuilds.filter((b) => !(b.heroId === heroId && isOwn(b))); store(KEY_BUILDS, JSON.stringify(savedBuilds)); }
-
   function wait(on) { if (waiting !== on) { waiting = on; render(); } }
 
   function useBuild(build, auto) {
@@ -887,7 +877,7 @@
     waiting = false;
     const same = build.heroId === state.build.heroId;
     const next = same ? { ...state, build, skipped: [], later: [], advice: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
-    if ((build.source === 'online' || isOwn(build)) && auto !== true) { // builds the app picked by itself are not remembered as your choice
+    if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
     }
@@ -910,7 +900,7 @@
 
     const local = [DATA.defaultBuild].concat(savedBuilds);
     const localList = h('ul', { class: 'result-list' }, local.map((b) =>
-      row(b, hero(b.heroId).name + ', ' + count(b) + ' items' + (isOwn(b) ? ', our own build, saved here' : b.source === 'online' ? ', saved here' : ', always available'), () => useBuild(b))));
+      row(b, hero(b.heroId).name + ', ' + count(b) + ' items' + (b.source === 'online' ? ', saved here' : ', always available'), () => useBuild(b))));
 
     const message = (title, text, retry) => results.replaceChildren(h('div', { class: 'msg', role: 'status' }, h('strong', {}, title), h('p', {}, text),
       retry ? h('button', { type: 'button', class: 'btn', on: { click: search } }, 'Try again') : ''));
@@ -934,7 +924,7 @@
         }
         // First the build you last used in the game for this hero, so you do not end up with someone's copy of it.
         const heroId = Number(heroSel.value), used = !q.value.trim() && g.DBH_APP.gameBuilds[hero(heroId).code];
-        const own = used ? await buildFor(heroId, [], true, used, true).catch(() => null) : null;
+        const own = used ? await buildFor(heroId, [], true, used).catch(() => null) : null;
         if (mine !== ctrl) return;
         if (own) {
           const listed = found.findIndex((f) => f.build.id === own.id);
@@ -942,7 +932,7 @@
           found.unshift({ build: own, info: 'The build you last used in the game', game: true });
         }
         if (!found.length) message('No builds found', q.value.trim() ? 'Try a shorter name or another hero.' : 'Try another hero.');
-        else results.replaceChildren(h('ul', { class: 'result-list' }, found.map((f) => row(f.build, f.info, () => { if (f.game) forgetOwn(f.build.heroId); useBuild(f.build, f.game); })))); // the game's build keeps following the game
+        else results.replaceChildren(h('ul', { class: 'result-list' }, found.map((f) => row(f.build, f.info, () => useBuild(f.build, f.game))))); // the game's build keeps following the game
       } catch (e) {
         if (mine !== ctrl) return;
         message('Could not reach the build list', 'Check your internet. The builds above still work.', true);
@@ -1006,10 +996,7 @@
   });
 
   /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
-  /** exact = really the build of the game, also when you picked one of our own. */
-  async function buildFor(heroId, items, fresh, gameBuild, exact) {
-    const mine = !exact && ownPick(savedBuilds, heroId);
-    if (mine) return mine;
+  async function buildFor(heroId, items, fresh, gameBuild) {
     // The build you last used in the game itself comes first.
     if (gameBuild) {
       const have = savedBuilds.concat(DATA.defaultBuild).find((b) => b.id === gameBuild && b.heroId === heroId);
