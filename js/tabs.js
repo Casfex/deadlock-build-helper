@@ -1,4 +1,4 @@
-/* The tabs at the top: your match, a comparison of builds on real results, the strongest builds (js/strongest.js), and the reports of your last matches. */
+/* The tabs at the top: your match, a comparison of builds on real results, the strongest builds and the most kills (js/strongest.js), and the reports of your last matches. */
 (function (g) {
   'use strict';
   const STATS = 'https://api.deadlock-api.com/v1/analytics/hero-build-stats', BUILDS = 'https://api.deadlock-api.com/v1/builds';
@@ -34,7 +34,7 @@
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
   // The short name is for where four long ones do not fit.
-  const best = g.DBH_STRONGEST_PAGE, PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Compare'], best && ['strongest', 'Strongest builds', 'Strongest'], ['reports', 'Match reports', 'Reports']].filter(Boolean);
+  const best = g.DBH_STRONGEST_PAGE, deadly = g.DBH_KILLS_PAGE, PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Compare'], best && ['strongest', 'Strongest builds', 'Strongest'], deadly && ['kills', 'Most kills', 'Kills'], ['reports', 'Match reports', 'Reports']].filter(Boolean);
   let page = 'match', chosen = null, ctrl = null;
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
@@ -48,7 +48,9 @@
     const coach = $('coach');
     if (page === 'match') $('page-match').querySelector('.col-pick').prepend(coach); else $('page-match').before(coach);
     if (page === 'builds') showBuilds(app.state().build.heroId);
-    if (page === 'strongest') best.show(() => { open('match'); g.scrollTo(0, 0); $('tabs').querySelector('.tab').focus({ preventScroll: true }); }); // the button you pressed is gone
+    const used = () => { open('match'); g.scrollTo(0, 0); $('tabs').querySelector('.tab').focus({ preventScroll: true }); }; // the button you pressed is gone
+    if (page === 'strongest') best.show(used);
+    if (page === 'kills') deadly.show(used);
     if (page === 'reports') showReports();
   }
 

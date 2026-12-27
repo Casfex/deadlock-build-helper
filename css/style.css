@@ -480,6 +480,7 @@ dialog .chip.owned { background: #eeeee8; }
 .best-title { font-weight: 700; }
 .best-tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .best-tags > span { padding: 3px 6px; font-size: 12px; line-height: 1; border-radius: 5px; background: var(--tile-2); }
+.best-tags > .warn { color: var(--weapon); }
 .best-tags > .easy { color: var(--vitality); }
 .best-unsure { margin-top: 24px; }
 .best-more { padding: 4px 12px 14px; line-height: 1.4; }

@@ -149,7 +149,7 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
-  /** Our own builds (js/strongest.js) have an id below zero: the hero's number, or -1000 times that and a bit for the ones with the most kills. They are made again for every patch, so a saved one takes over the newest version. */
+  /** Our own builds (js/strongest.js) have an id below zero: the hero's number, or for the ones with the most kills -1000 times that and a bit. They are made again for every patch, so a saved one takes over the newest version. */
   const isOwn = (build) => build.id < 0;
   function renew(saved, ...files) {
     const list = files.flatMap((f) => (f && Array.isArray(f.list) && f.list) || []);

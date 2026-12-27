@@ -121,7 +121,8 @@ The tab "Strongest builds" ranks the hero and build combinations that win most i
 matches it rests. Heroes with too few matches stand apart. "Our own build" was found by the computer: it tried thousands of builds per hero with items and combinations that real players buy, and kept what wins most. Nobody has played it as a whole, so its win chance is an estimate. "Public build" was made by a player. Every entry says what the build is built around: the gun, melee hits, one ability, the ultimate or all abilities, counted from its items. Open an entry to see how to play the hero,
 which skills go first, the items in order and what makes it strong; "Use this" loads the build for your match. "Copy for the game" copies one of our own builds as text for Deadlock (Build Browser, "Create new Build", then the small button "Paste Build" at the top); for a public build you get its name and number to look it up there. "Not played here yet" marks heroes the app has not seen you play; with "I know this hero" in an open entry you take that off. The app remembers this on this computer only.
 Without `data/strongest.js` the tab is not there.
-"Most kills" in that tab holds builds that get more kills, for now two for Grey Talon: Charged Shot and gun (`data/kills.js`). They are not proven to win more, and the tab says so.
+The tab "Most kills" has for every hero the build that gets the most kills (`data/kills.js`), next to our strongest build: how many more kills and deaths, and how far that can be off. More kills is not the same as more wins, and the tab says so.
+Builds without proven extra kills, or that win less, stand apart under "Think twice".
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
@@ -173,8 +174,9 @@ are skipped in a fresh copy: those pictures are not shared.
    items you have, the ability you max first and playing with gun, spirit or both; needs 6 GB of memory) and `strongest.mjs`, which evolves a build for each of the 292 ways heroes are played and lets the best compete with public builds. A new build only comes in when players who bought like it won more on later days. `--final`, run after that, does the last test, on days
    nothing was chosen with, and writes the file when the new builds are better. December 2026, 880,000 matches: the 11 builds that came in win 1.7 points more (+- 0.6) than the ones they replaced, at equal souls.
    A build for every way of playing did not beat them on the same days: one of 44 heroes got a new candidate, and in the last test it won 0.5 points more (+- 0.8), so nothing was replaced.
-   "Most kills" (`data/kills.js`) comes from `sim/kills`: `get.mjs`, `learn.mjs`, `find.mjs`, `test.mjs` and `make.mjs`, for Grey Talon only. It learns from the damage and kills in real matches what every item adds. On 34,498 matches
-   it had not seen, items that promised 1% more kills gave 0.97% (+- 0.07) with Charged Shot and 0.92% (+- 0.11) with the gun. A win chance that differs from the strongest build was not found.
+   "Most kills" (`data/kills.js`) comes from `sim/most`: `get.mjs`, `learn.mjs`, `find.mjs`, `test.mjs` with check, `choose.mjs`, `test.mjs` with last, and `make.mjs`, all with one data folder. It learns from the kills, deaths and wins in
+   162,000 matches what every item adds on every hero, and picks one build per hero on 35,000 later ones. On 70,000 matches it had not seen, items that promised 1% more kills gave 0.99% (+- 0.01). 38 of the 45 builds surely kill more than our
+   strongest build; the mean win chance does not differ (0.6 points more, +- 0.8). The two builds for Grey Talon come from `sim/kills`, which also calculates the damage of Charged Shot.
 
 4. Moved interface? In `src-tauri`: `cargo test` checks the recognition against real match pictures in `tests/pictures`.
    Positions are at the top of `src/see.rs`.

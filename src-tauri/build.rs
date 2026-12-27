@@ -6,7 +6,7 @@ const FILES: [&str; 19] = [
     "index.html", "css/style.css", "data/game-data.js", "data/knowledge.js", "data/evidence.js", "data/broker.js", "data/playstyle.js",
     "data/skills.js", "data/imbue.js", "js/skills.js", "js/coach.js", "js/tabs.js", "js/strongest.js", "js/gamecode.js", "js/fresh.js", "js/engine.js", "js/app.js", "fonts/Grenze.woff2", "fonts/OFL.txt",
 ];
-// Made by sim/strongest.mjs and sim/kills/make.mjs. Without them the app only misses the tab "Strongest builds", or "Most kills" in it.
+// Made by sim/strongest.mjs and sim/most/make.mjs. Without them the app only misses the tab "Strongest builds" or "Most kills".
 const OPTIONAL: [&str; 2] = ["data/strongest.js", "data/kills.js"];
 
 fn main() {
