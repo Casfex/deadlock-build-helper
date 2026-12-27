@@ -492,6 +492,7 @@ dialog .chip.owned { background: #eeeee8; }
 .best-part .chips { grid-template-columns: repeat(auto-fill, minmax(min(180px, 46%), 1fr)); margin: 4px 0 0; }
 .best-part .chip:hover { border-color: transparent; }
 .best-why { display: grid; gap: 6px; }
+.best-why + .hint { margin-top: 8px; }
 .best-why li { display: flex; align-items: center; gap: 10px; padding: 7px 9px; background: var(--tile-2); border-radius: 9px; }
 .best-why-text { min-width: 0; display: grid; }
 .best-why-text strong { font: 400 16px/1.2 var(--poster); }

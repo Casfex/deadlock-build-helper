@@ -1,5 +1,5 @@
 /* The tab "Strongest builds": which hero with which build wins most in this patch (data/strongest.js), and how to play it when you do
-   not know that hero yet. Without that data file there is no tab. js/tabs.js puts it on the page. */
+   not know that hero yet. "Most kills" shows the builds of data/kills.js, which kill more but are not proven to win more. Without the first data file there is no tab. js/tabs.js puts it on the page. */
 (function (g) {
   'use strict';
   const EASY = 1; // points that new players of a hero have to do better before it counts as easy to start with
@@ -15,6 +15,17 @@
       return [{ ...x, build, why: Array.isArray(x.why) ? x.why : [] }];
     });
   }
+  /** The builds for the most kills that can be loaded; one hero can have more than one. */
+  function killers(data, clean, heroes) {
+    const list = data && Array.isArray(data.list) ? data.list : [];
+    return list.flatMap((x) => {
+      const build = x && Object.hasOwn(heroes, x.heroId) && Array.isArray(x.tested) && x.tested.length > 0 && clean(x.build);
+      return build && build.heroId === x.heroId ? [{ ...x, kind: 'own', build }] : [];
+    });
+  }
+  /** The hardest rival a build was tested against: the one it gains the fewest kills on. */
+  const hardest = (x) => x.tested.reduce((a, b) => (b.kills < a.kills ? b : a));
+  const more = (n) => Math.abs(n) + '% ' + (n < 0 ? 'fewer' : 'more');
   /** The ranking, best first and numbered, and apart from it the ones nobody can be sure about. */
   function split(list) {
     const best = list.slice().sort((a, b) => b.win - a.win);
@@ -60,13 +71,14 @@
       + '. "Strongest" means a few points more chance to win, and a strong hero is not always an easy one.';
   }
 
-  if (typeof module !== 'undefined') module.exports = { entries, split, tags, filters, byPhase, about, focus };
+  if (typeof module !== 'undefined') module.exports = { entries, killers, hardest, more, split, tags, filters, byPhase, about, focus };
   const app = g.DBH_APP, DATA = g.DBH_DATA, KNOW = g.DBH_KNOWLEDGE;
   if (typeof document === 'undefined' || !app || !g.DBH_STRONGEST) return;
 
   const { h, fill, num, hero, heroPic, itemPic, picture, price, icon, cleanBuild } = app.ui, PHASE = { early: 'Early game', mid: 'Mid game', late: 'Late game' };
   const all = entries(g.DBH_STRONGEST, cleanBuild, DATA.heroes), { ranked, unsure } = split(all), opened = new Set();
   if (!all.length) return;
+  const deadly = killers(g.DBH_KILLS, cleanBuild, DATA.heroes);
   let filter = 'all', go = () => {};
 
   const points = (n) => n.toFixed(1) + (n.toFixed(1) === '1.0' ? ' point' : ' points');
@@ -104,20 +116,20 @@
     return g.DBH_GAMECODE.code(x.build, { name: x.build.name, about: 'Made by Deadlock Build Helper from real matches. Patch of ' + g.DBH_STRONGEST.patch + '.', order: pick ? pick.steps.map((s) => s.id) : [],
       target: (id) => ((g.DBH_IMBUE && g.DBH_IMBUE.choose(x.build, id)) || {}).ability, now: g.DBH_STRONGEST.made });
   }
-  let copied = null; // the hero whose text was copied last
-  async function copy(heroId, text) {
+  let copied = null; // the build whose text was copied last
+  async function copy(id, text) {
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch { /* no access to the clipboard */ }
-    copied = { heroId, ok }; draw();
+    copied = { id, ok }; draw();
   }
   /** How to get this build in the shop of the game. */
   function inGame(x) {
-    const own = x.kind === 'own', done = copied && copied.heroId === x.heroId;
+    const own = x.kind === 'own', done = copied && copied.id === x.build.id;
     if (own && !g.DBH_GAMECODE) return null;
     return [h('h4', {}, 'Use it in the shop of the game'),
       h('p', {}, own ? 'Copy it, then open Builds (B) in the game as ' + hero(x.heroId).name + ', go to Build Browser and choose Create new Build. At the top, click the first small button after the i: Paste Build. Then choose Save Changes. Only you see it until you publish it.'
         : ['In the game, open Builds (B) as ' + hero(x.heroId).name + ', go to Build Browser, Public, type ', h('strong', {}, String(x.build.id)), ' in the search box and press Enter. Its name is ', h('strong', {}, x.build.name), '.']),
-      h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.heroId, on: { click: () => copy(x.heroId, own ? gameCode(x) : String(x.build.id)) } }, own ? 'Copy for the game' : 'Copy the number'),
+      h('p', { class: 'best-know' }, h('button', { type: 'button', class: 'seg', 'data-k': 'best-copy-' + x.build.id, on: { click: () => copy(x.build.id, own ? gameCode(x) : String(x.build.id)) } }, own ? 'Copy for the game' : 'Copy the number'),
         h('span', { role: 'status' }, done && (copied.ok ? 'Copied.' : 'Could not copy. Try again.')))];
   }
 
@@ -162,14 +174,41 @@
       on && details(x));
   }
 
+  /** What a build for the most kills did in the last test, next to every build it was compared with. */
+  function killDetails(x) {
+    const K = g.DBH_KILLS, tail = (x.tail || []).map((id) => DATA.items[id] && DATA.items[id].name).filter(Boolean), [by, sure] = x.win || [];
+    return h('div', { class: 'best-more', id: 'best-' + x.build.id },
+      h('p', { class: 'hint' }, 'Our own build for kills, not for wins. ', Number.isFinite(by) && Number.isFinite(sure) && ['More wins are ', h('strong', {}, 'not proven'), `: next to our strongest build ${points(Math.abs(by))} ${by < 0 ? 'less' : 'more'} chance to win, give or take ${sure}.`]),
+      h('h4', {}, 'What the test said'), h('ul', { class: 'best-why' }, x.tested.map((t) => h('li', {}, h('span', { class: 'best-why-text' },
+        h('strong', {}, 'Instead of ' + t.name + (t.id ? ' (number ' + t.id + ')' : '')), h('span', {}, `${more(t.kills)} kills, give or take ${t.killsSure}. ${more(t.deaths)} deaths, give or take ${t.deathsSure}.`))))),
+      h('p', { class: 'hint' }, `Measured on ${num(K.matches)} matches the computer had not seen, at equal souls. Few players buy the whole build, so this is an estimate from players who bought a part of it.`,
+        tail.length > 0 && ` For long matches, not in the test: ${tail.join(', ')}.`),
+      skills(x.build), inGame(x),
+      h('h4', {}, 'Items, in the order you buy them'), byPhase(x.build).map((p) => h('section', {}, h('h5', {}, PHASE[p.phase]), p.parts.map(part))));
+  }
+  function killRow(x) {
+    const id = x.build.id, on = opened.has(id), top = hardest(x), used = !app.waiting() && app.state().build.id === id;
+    return h('li', { class: used ? 'on' : '' },
+      h('div', { class: 'best-row' },
+        h('button', { type: 'button', class: 'best-open', 'data-k': 'best-' + id, 'aria-expanded': on, 'aria-controls': on ? 'best-' + id : null, on: { click: () => { if (on) opened.delete(id); else opened.add(id); draw(); } } },
+          h('span', { class: 'best-rank' }), heroPic(hero(x.heroId)), h('strong', { class: 'best-name' }, hero(x.heroId).name, icon('down')),
+          h('span', { class: 'best-win' }, h('b', {}, (top.kills > 0 ? '+' : '') + top.kills + '%'), ' ± ' + top.killsSure),
+          h('span', { class: 'best-meta' }, h('span', {}, 'Our own build'), ' ', h('span', {}, 'Estimate')),
+          h('span', { class: 'best-core' }, h('span', { class: 'best-title' }, x.style), h('span', {}, 'Kills compared with the build of ' + top.name))),
+        used ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'best-use-' + id, 'aria-label': `Use the ${x.style} build for ${hero(x.heroId).name}`, on: { click: () => { app.useBuild(x.build); go(); } } }, 'Use this')),
+      on && killDetails(x));
+  }
+
   function draw() {
     const played = new Set(Object.keys(g.DBH_TABS.known()).map(Number)), choices = filters(all, played);
+    if (deadly.length) choices.push(...(choices.length ? [] : [FILTERS[0]]), ['kills', 'Most kills']);
     if (!choices.some(([key]) => key === filter)) filter = 'all';
     const keep = (list) => list.filter((x) => filter === 'all' || tags(x, played)[filter]), sure = keep(ranked), rest = keep(unsure);
     fill(document.getElementById('page-strongest'), h('h2', { class: 'head page-head' }, 'The ', h('em', {}, 'strongest'), ' builds'),
-      h('p', { class: 'hint' }, about(g.DBH_STRONGEST)),
+      h('p', { class: 'hint' }, filter === 'kills' ? 'These builds get you more kills. That is not the same as more wins, so they stand apart.' : about(g.DBH_STRONGEST)),
       choices.length > 0 && h('div', { class: 'best-filter', role: 'group', 'aria-label': 'Show' }, choices.map(([key, text]) =>
         h('button', { type: 'button', class: 'seg', 'aria-pressed': key === filter, 'data-k': 'best-show-' + key, on: { click: () => { filter = key; draw(); } } }, text))),
+      filter === 'kills' && h('ul', { class: 'best' }, deadly.map(killRow)),
       sure.length > 0 && h('ol', { class: 'best' }, sure.map((x) => row(x, played))),
       rest.length > 0 && [h('h3', { class: 'head best-unsure' }, 'Not sure yet'), h('p', { class: 'hint' }, 'Too few matches to give these a place in the list.'),
         h('ul', { class: 'best' }, rest.map((x) => row(x, played)))]);
