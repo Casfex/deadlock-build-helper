@@ -447,6 +447,9 @@
 
   const versus = (p, label = threatLabel) => against(p, result && result.threats, (id) => hero(id).name, label);
 
+  /** Why the advice went past early items of the build. '' when it did not. */
+  const passedLine = (ids) => (ids.length ? 'Left out for now: ' + ids.map((id) => item(id).name).join(', ') + '. No clear gain on ' + hero(state.build.heroId).name + ' in real matches.' : '');
+
   function renderNext() {
     const box = $('next');
     if (waiting) {
@@ -512,7 +515,8 @@
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
         : h('p', { class: 'why reason' }, p.reason),
       coming && h('p', { class: 'before then' }, 'Then probably', itemPic(item(coming.itemId)), h('strong', {}, item(coming.itemId).name), price(coming.pay)),
-      ahead && !(coming && coming.itemId === ahead.id) && h('p', { class: 'before' }, 'Goes before', itemPic(ahead), h('strong', {}, ahead.name))
+      ahead && !(coming && coming.itemId === ahead.id) && h('p', { class: 'before' }, 'Goes before', itemPic(ahead), h('strong', {}, ahead.name)),
+      result.phase === 'mid' && passedLine(result.passedOver) && h('p', { class: 'note' }, passedLine(result.passedOver))
     ));
   }
 
@@ -757,6 +761,7 @@
           h('span', { class: 'role' }, s.role === 'core' ? 'Core' : s.role === 'counter' ? 'Counter' : 'If needed'),
           h('span', { class: 'have' }, have + ' of ' + s.items.length)),
         rule && h('p', { class: 'rule' }, rule),
+        s.role === 'core' && s.phase === 'early' && result && passedLine(s.items.filter((i) => result.passedOver.includes(i))) && h('p', { class: 'rule' }, passedLine(s.items.filter((i) => result.passedOver.includes(i)))),
         s.note && h('p', { class: 'note' }, s.note),
         s.original && h('details', { class: 'original' }, h('summary', {}, 'Original text'), h('p', { class: 'note' }, s.original)),
         h('ul', { class: 'chips' }, s.items.map(chip)));

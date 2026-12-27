@@ -648,11 +648,16 @@
     });
 
     const labels = (knowledge && knowledge.threats) || {};
+    // Early core items the advice went past because they bring no clear gain on this hero, so the page can say so.
+    const passedOver = s.phase !== 'auto' || phase === 'early' ? [] : sections
+      .filter((sec) => sec.role === 'core' && sec.phase === 'early' && hasRoom(sec))
+      .flatMap((sec) => sec.items).filter((id, i, all) => all.indexOf(id) === i && open(id) && !fair(id) && !(next && next.itemId === id));
     return {
       phase,
       next,
       alternatives,
       slots,
+      passedOver,
       threats: sorted.filter((t) => t.score > 0).map((t) => ({
         key: t.key,
         label: (labels[t.key] && labels[t.key].label) || t.key,

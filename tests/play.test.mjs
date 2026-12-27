@@ -22,6 +22,12 @@ test('the early part is finished before the mid items, unless what is left does 
   const go = (k, more) => E.recommend({ ...E.newState(b), owned: ['Spirit Resilience', "Enchanter's Emblem", 'Dispel Magic'].map(id), ...more }, DATA, k).next.itemId, own = (n) => ({ ...KNOW, own: { [talon.heroId]: { [id('Stamina Mastery')]: n } }, foe: {}, when: [] });
   assert.equal(go(KNOW), id('Stamina Mastery')); assert.equal(go(own(1)), id('Stamina Mastery'));
   assert.equal(go(own(0)), id('Tankbuster')); assert.equal(go(KNOW, { phase: 'mid' }), id('Tankbuster'), 'you chose the mid part yourself');
+  // What it goes past is named, so the page can say why. Not when you chose the part yourself, own it, skipped it, or have enough of a "choose" part.
+  const S = id('Stamina Mastery'), past = (k, more, build = b) => E.recommend({ ...E.newState(build), owned: ['Spirit Resilience', "Enchanter's Emblem", 'Dispel Magic'].map(id), ...more }, DATA, k).passedOver;
+  assert.deepEqual(past(own(0)), [S]); assert.deepEqual(past(own(1)), []); assert.deepEqual(past(own(0), { phase: 'mid' }), []); assert.deepEqual(past(own(0), { skipped: [S] }), []);
+  assert.deepEqual(past(own(0), { owned: [] }), [], 'still early');
+  const choose = { ...b, sections: [{ ...sec('Choose 1', 'early', 'Extra Charge', 'Stamina Mastery'), max: 1 }, ...b.sections.slice(1)] };
+  assert.deepEqual(past(own(0), { owned: ['Extra Charge', 'Spirit Resilience', "Enchanter's Emblem", 'Dispel Magic'].map(id) }, choose), []);
 });
 test('every hero gets a style and three stages, and the hero text only fits its own kind of build', () => {
   for (const h of Object.keys(DATA.heroes)) { const t = P.guide({ heroId: Number(h), sections: [] }, DATA, KNOW); for (const k of ['style', 'early', 'mid', 'late']) assert.ok(t[k]); }
