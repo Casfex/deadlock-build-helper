@@ -29,7 +29,7 @@
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
   if (typeof module !== 'undefined') module.exports = { rank, usable, sinceFor };
-  const app = g.DBH_APP, COACH = g.DBH_COACH;
+  const app = g.DBH_APP, COACH = g.DBH_COACH, MATCH = g.DBH_MATCH;
   if (typeof document === 'undefined' || !app) return;
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
@@ -133,18 +133,22 @@
     if (page === 'reports') showReports();
   }
   function showReports() {
-    const list = reports();
+    const list = reports(), learned = MATCH.progress(list, g.DBH_PACE);
     fill($('page-reports'), h('h2', { class: 'head page-head' }, 'Your last ', h('em', {}, 'matches')),
+      learned && h('p', { class: 'hint' }, learned.text),
       list.length ? list.map((r, i) => h('article', { class: 'report' },
         h('header', {}, heroPic(hero(r.heroId)), h('div', {}, h('h3', {}, hero(r.heroId).name), h('p', {}, new Date(r.id * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ', ' + r.minutes + ' minutes watched, ' + r.buys + ' items bought'))),
-        h('dl', {}, COACH.lines(r, list.slice(i + 1)).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))))
+        h('dl', {}, MATCH.join(r, g.DBH_PACE, hero(r.heroId).name, COACH.lines(r, list.slice(i + 1))).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))))
         : h('p', { class: 'hint' }, 'After your next match a short report appears here. It needs the desktop app with watching turned on.'));
   }
 
   /** The habit to work on in this match, or ''. */
   const goal = () => (COACH.goal(reports()) || { text: '' }).text;
 
-  g.DBH_TABS = { open, keep, goal, best, reports, page: () => page };
+  /** The tip for this match, from the matches before it. */
+  const plan = (start) => MATCH.plan(reports().filter((r) => !start || r.id < start), g.DBH_PACE);
+
+  g.DBH_TABS = { open, keep, goal, plan, best, reports, page: () => page };
   open('match');
   app.redraw();
 })(typeof window !== 'undefined' ? window : globalThis);

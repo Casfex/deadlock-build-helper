@@ -547,6 +547,7 @@
 
   // Alerts and the match report (js/coach.js)
   const coach = g.DBH_COACH.makeCoach(DATA);
+  let plan;
   let sound = true, voice = true, audio = null, later = 0;
   try { sound = localStorage.getItem('dbh-sound') !== 'no'; } catch { /* storage blocked */ }
   const soundButton = document.createElement('button');
@@ -615,7 +616,9 @@
     if (app.waiting() && started(out)) app.wait(false);
     if (out.killers) app.setKillers(out.killers);
     app.setPurse(out.purse);
-    out.broker = app.broker(minutesSince(clock), clock);
+    out.minute = minutesSince(clock); out.broker = app.broker(out.minute, clock);
+    if (out.says.includes('New match') || plan === undefined) plan = g.DBH_TABS ? g.DBH_TABS.plan(Date.now() / 1000 - 120) : null; // the same tip for the whole match
+    out.plan = plan;
     const heard = coach.step(e.payload, out, app.next());
     app.setCoach(heard, out.souls || 0);
     if (heard.ring) { beep(heard.urgent); speak(heard.say, heard.urgent); }

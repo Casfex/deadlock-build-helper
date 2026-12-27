@@ -1,0 +1,13 @@
+// What a death costs per part of the match: win ~ team lead before + own souls before + deaths in this part. Train/test by day half.
+// Usage: node sim/pace/cost.mjs <data dir>/deep
+import fs from 'node:fs';import zlib from 'node:zlib';import {Worker,isMainThread,workerData,parentPort} from 'node:worker_threads';import {fileURLToPath} from 'node:url';
+const DIR=process.argv[2]||workerData?.dir,B=[0,360,540,720,900,1200,1500,1800,2100,2400,2700,3000];
+const at=(s,t,k)=>{let a=[0,0,0,0,0,0,0,0];for(const x of s){if(x[0]>=t){const f=x[0]===a[0]?0:(t-a[0])/(x[0]-a[0]);return a[k]+(x[k]-a[k])*f}a=x}return a[k]};
+const N=6;
+if(!isMainThread){const M=B.slice(1).map(()=>({n:0,A:Array.from({length:N},()=>new Float64Array(N)),b:new Float64Array(N),dead:[0,0],players:0,lost:0,deaths:0}));
+ for(const f of workerData.files)for(const m of JSON.parse(zlib.gunzipSync(fs.readFileSync(DIR+'/'+f))))for(let k=1;k<B.length-0;k++){const t0=B[k-1],t1=B[k];if(!t1||m.len<t1+60)break;const w0=m.p.map(p=>at(p.s,t0,1)),d=m.p.map(p=>p.d.filter(x=>x[0]>=t0&&x[0]<t1).length),sum=(v,t)=>m.p.reduce((a,p,i)=>a+(p.t===t?v[i]:0),0),T=[...new Set(m.p.map(p=>p.t))],sw=Object.fromEntries(T.map(t=>[t,sum(w0,t)])),sd=Object.fromEntries(T.map(t=>[t,sum(d,t)])),tot=sw[T[0]]+sw[T[1]]+1;
+  m.p.forEach((p,i)=>{const o=T.find(t=>t!==p.t),y=String(m.win)===p.t||('Team'+m.win)===p.t?1:0,x=[1,(sw[p.t]-sw[o])/tot,w0[i]/(tot/12+1)-1,d[i],sd[p.t]-d[i],sd[o]],q=M[k-1];for(let a=0;a<N;a++){q.b[a]+=x[a]*y;for(let c=0;c<N;c++)q.A[a][c]+=x[a]*x[c]}q.n++;for(const z of p.d)if(z[0]>=t0&&z[0]<t1){q.deaths++;q.lost+=z[1]||0}})}
+ parentPort.postMessage(M)}
+else{const files=fs.readdirSync(DIR),W=8;const R=await Promise.all(Array.from({length:W},(_,w)=>new Promise((ok,no)=>new Worker(fileURLToPath(import.meta.url),{workerData:{dir:DIR,files:files.filter((_,i)=>i%W===w)}}).on('message',ok).on('error',no))));
+ const solve=(A,b)=>{A=A.map((r,i)=>[...r,b[i]]);for(let i=0;i<N;i++){let p=i;for(let j=i;j<N;j++)if(Math.abs(A[j][i])>Math.abs(A[p][i]))p=j;[A[i],A[p]]=[A[p],A[i]];for(let j=0;j<N;j++)if(j!==i){const f=A[j][i]/A[i][i];for(let k=i;k<=N;k++)A[j][k]-=f*A[i][k]}}return A.map((r,i)=>r[N]/r[i])};
+ for(let k=0;k<B.length-1;k++){const A=Array.from({length:N},()=>new Float64Array(N)),b=new Float64Array(N);let n=0,de=0,lo=0;for(const r of R){const q=r[k];n+=q.n;de+=q.deaths;lo+=q.lost;for(let a=0;a<N;a++){b[a]+=q.b[a];for(let c=0;c<N;c++)A[a][c]+=q.A[a][c]}}const w=solve(A,b);console.log(`${B[k]/60}-${B[k+1]/60} min`.padEnd(12),'players',n,'deaths/player',(de/n).toFixed(2),'| own death',(w[3]*100).toFixed(1),'mate death',(w[4]*100).toFixed(1),'enemy death',(w[5]*100).toFixed(1),'| lead 10%',(w[1]*10).toFixed(1),'own souls +10%',(w[2]*10).toFixed(1),'| seconds dead',(lo/de).toFixed(0))}}

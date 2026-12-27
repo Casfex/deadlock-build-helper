@@ -118,6 +118,9 @@ The tab "Compare builds" asks deadlock-api.com for real results of the last 14 d
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
 
 Without a build of your own the app starts from the public build with the best score: win rate and number of matches, counted since the game last changed that hero (`data/patches.js`, made by `node tools/build-patches.mjs` from the patch notes on Steam; run it after a game update).
+Items for defence go in between only while enough of your items are gun or spirit, compared with the players of your hero who do the most damage (`data/pace.js`). How much damage an item goes with counts too (`data/damage.js`).
+"Match reports" compares your match, part by part, with those players: souls, deaths and damage items, and what that costs. After three matches the app picks your weakest spot, warns you a minute before it starts, and shows whether that helps. From minute 25 it says once that a death costs more.
+All of this comes from 84,000 public matches; make it again with the scripts in `sim/pace/`.
 "How to play this build" adds what fits you: up to three items, how to behave in each part of the match, what costs you the most in your last matches, and what every item with a key does and when to press it.
 During the match it follows the order of that build. Only a counter goes in between, and only when it does clearly better against this enemy team. The best counter wins: one from the build itself, or at most two from outside it when those are clearly better. "Copy" on "Your match" copies the build you use now: of a public build the number, to look it up in the Build Browser of the game.
 

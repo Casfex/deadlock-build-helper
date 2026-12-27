@@ -12,6 +12,8 @@
   const EDGE = 2, QUIET = 90;         // so many more down on one side than on the other is a moment; seconds between two sounds for it
   const NEAR = 500;                   // this many souls short: about one wave, so plan the shop visit now
   const BROKER = 60;                  // seconds the line about a free Broker item stays
+  // From minute 25 a death keeps you out for over a minute and costs 4 points of win chance, against 13 seconds and 2.7 points at minute 6 to 9 (84,000 matches, sim/pace/cost.mjs).
+  const DEAR = 25, TELL = 60;         // the minute to say so, and the seconds that line and your own tip stay
   const HEAVY = 0.6;                  // share of the damage that makes a death a gun or spirit death
   /* What to do is measured in 7,360 public matches (sim/moments.md), against teams in the same situation:
    *  - two or more enemies down than teammates, and then a walker, their base or the mid boss: 7 to 12 points more wins; nothing taken: 0.
@@ -29,7 +31,7 @@
     let c;
     const reset = (now) => {
       c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null,
-        damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, stage: 0, moment: 0, momentAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, lead: null, heroId: null, build: '' };
+        damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, stage: 0, moment: 0, momentAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, souls: [], hurt: [null, null, null], told: null, tipAt: null, dearAt: null, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
 
@@ -72,9 +74,18 @@
       if (out.me) { c.heroId = out.me; c.build = out.state.build.name; }
       if (out.lead) c.lead = out.lead;
 
+      // Minutes since the match started, by the game's own log when it can be read.
+      const minute = Number.isFinite(out.minute) && out.minute >= 0 && out.minute < 120 ? out.minute : (now - c.start) / 60;
+      if (out.pace && (!c.souls.length || minute - c.souls.at(-1)[0] >= .5)) c.souls.push([Math.round(minute * 10) / 10, out.pace.mine, out.pace.average]);
+      [10, 15, 20].forEach((m, k) => { // part of your items that is gun or spirit
+        if (c.hurt[k] !== null || minute < m || minute > m + 1.5 || out.dead) return;
+        const items = out.state.owned.map((id) => DATA.items[id]).filter(Boolean), all = sum(items, (i) => i.cost);
+        if (all) c.hurt[k] = Math.round(sum(items, (i) => (i.slot === 'vitality' ? 0 : i.cost)) / all * 100);
+      });
+
       // Deaths. The dead look can flicker, so a new one counts only after some time alive.
       if (out.dead) {
-        if (c.up >= 5) { c.dying = { kind: null, few: (out.lost || 0) > (out.away || 0) }; c.deaths.push(c.dying); }
+        if (c.up >= 5) { c.dying = { kind: null, at: Math.round(minute * 10) / 10, few: (out.lost || 0) > (out.away || 0) }; c.deaths.push(c.dying); }
         c.up = 0;
         const damage = r.damage ? r.damage.gun + '/' + r.damage.spirit : '';
         // The same report again: still the death before this one.
@@ -128,6 +139,11 @@
       const at = moment(out, now);
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
+      // Your own weak spot, a minute before it starts, and once that a death costs more from here on.
+      if (out.plan && c.tipAt === null && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = `${out.plan.say} ${say}`.trim(); }
+      if (c.dearAt === null && minute >= DEAR && minute < DEAR + 5 && !out.dead) { c.dearAt = now; ring = true; say = `Dying costs more from now on. Stay with your team. ${say}`.trim(); }
+      if (c.dearAt !== null && now - c.dearAt < TELL) all.unshift({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
+      if (c.tipAt !== null && now - c.tipAt < TELL) all.unshift({ kind: 'power', text: out.plan ? out.plan.text : '' });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, say, status: status(out), report: report() };
@@ -136,7 +152,7 @@
     /** Null until the app followed the match for five minutes. */
     function report() {
       if (c.last - c.start < 300 || !c.heroId) return null;
-      return { id: Math.round(c.start), minutes: Math.round((c.last - c.start) / 60), heroId: c.heroId, build: c.build, deaths: c.deaths.map((d) => d.kind), few: c.deaths.filter((d) => d.few).length,
+      return { id: Math.round(c.start), minutes: Math.round((c.last - c.start) / 60), heroId: c.heroId, build: c.build, deaths: c.deaths.map((d) => d.kind), few: c.deaths.filter((d) => d.few).length, at: c.deaths.map((d) => d.at), souls: c.souls, hurt: c.hurt, tip: c.told,
         waited: c.watched ? Math.round(c.waited / c.watched * 100) : null, most: c.most, buys: c.buys, lead: c.lead };
     }
     return { step };
