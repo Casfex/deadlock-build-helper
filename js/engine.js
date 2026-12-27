@@ -49,6 +49,10 @@
   const SPENT = [7000, 15000]; // souls spent after about 12 and 20 minutes: items do better or worse at each stage of a match
   const FOE = 4; // how many times the enemy team counts when choosing a counter: with less, the items that always do well on your hero come up every match
   const SUITS = 0.5; // points better than usual against this enemy team before an optional item is called a counter
+  const HARM = 0.1; // points of win chance that one percent more damage counts for: you play for kills
+  // An item for defence goes before the build only while enough of your items are gun or spirit: this many percent points under players who do a lot of damage
+  // (data/pace.js), and further when it answers what keeps killing you. 25 to 40 points under them costs 10% damage and 13% kills, more costs 23% and 28% (sim/pace/share.mjs).
+  const UNDER = 15, UNDER_HARD = 30, AIM_FROM = 3000, AIM_TO = 25000; // souls in items between which it counts
   const HELPS = 0; // points of win chance (data/evidence.js) a counter from the build needs
   const HELPS_OUTSIDE = 0.5; // and one that is not in the build
   const BETTER = 1; // points one from outside has to be better than the best answer in the build
@@ -380,7 +384,8 @@
     const spentNow = total(data, gone), stage = spentNow < SPENT[0] ? 0 : spentNow < SPENT[1] ? 1 : 2;
     const when = (((knowledge && knowledge.when) || [])[stage] || {})[s.build && s.build.heroId] || {};
     const versus = (id) => foes.reduce((n, f) => n + (f[id] || 0), 0);
-    const worth = (id) => ((own || {})[id] || 0) + (when[id] || 0) + versus(id);
+    const harm = ((knowledge && knowledge.harm) || {})[s.build && s.build.heroId] || {}; // percent more or less damage after buying it (data/damage.js)
+    const worth = (id) => ((own || {})[id] || 0) + (when[id] || 0) + versus(id) + HARM * (harm[id] || 0);
     // For counters the enemy team weighs more: otherwise the items that always do well on your hero come up every match.
     const answer = (id) => worth(id) + (FOE - 1) * versus(id);
     // An optional item goes first only for the enemies in this match. The one it does best against says why.
@@ -579,12 +584,20 @@
     // "Left to right" or something else first? Only what real matches call better goes before the next item of the build.
     const ahead = corePicks[0];
     const gain = (p) => (ahead ? worth(p.itemId) + versus(p.itemId) - worth(ahead.itemId) : 0);
-    const wins = (a) => !proven || !ahead || a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE);
+    const aims = ((knowledge && knowledge.aim) || {})[s.build && s.build.heroId], aim = aims ? aims[SPENT.filter((v) => spentNow >= v).length] : null;
+    const soft = (p, hard) => {
+      if (!Number.isFinite(aim) || !ahead || itemOf(data, p.itemId).slot !== 'vitality') return false;
+      const kept = held.filter((id) => !consumedBy(data, p.itemId, s.owned).includes(id)), all = kept.reduce((n, id) => n + costOf(data, id), 0) + costOf(data, p.itemId);
+      return all >= AIM_FROM && all < AIM_TO && kept.reduce((n, id) => n + (itemOf(data, id).slot === 'vitality' ? 0 : costOf(data, id)), 0) / all * 100 < aim - (hard ? UNDER_HARD : UNDER);
+    };
+    // Another answer to the same enemy that does not cost damage goes first.
+    [...uncovered, ...seconds].forEach((a) => { const k = a.picks.findIndex((p) => !soft(p, a.threat.problem)); if (k > 0) a.picks.unshift(a.picks.splice(k, 1)[0]); });
+    const wins = (a) => !proven || !ahead || (!soft(a.picks[0], a.threat.problem) && (a.threat.problem || gain(a.picks[0]) >= (a.threat.laned ? LANE_GATE : GATE)));
     const tierOf = (p) => itemOf(data, p.itemId).tier;
     const early = !proven || !ahead || enemiesOf(s).length < MAX_ENEMIES || streak > 0 ? [] : sections
       .filter((sec) => sec.role !== 'core' && PHASES.indexOf(sec.phase) <= now && hasRoom(sec))
       .flatMap((sec) => sec.items.filter((id) => open(id) && !tooDear(id) && fits(id)).map((id) => pick(id, 'counter', null, sec, '')))
-      .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY && versus(p.itemId) >= SUITS)
+      .filter((p) => Math.abs(tierOf(p) - tierOf(ahead)) <= 1 && gain(p) >= EARLY && !soft(p) && versus(p.itemId) >= SUITS)
       .sort((a, b) => answer(b.itemId) - answer(a.itemId))
       .slice(0, 1)
       .map((p) => ({ ...p, reason: earlyReason(p.itemId) }));

@@ -36,7 +36,7 @@
 
   /** { items: [{ id, when, why }], play: { early, mid, late }, hurts: [text], habits } */
   function advise(build, reports, data, know, play) {
-    const me = habits(reports), core = coreOf(build).filter((id) => data.items[id]), own = (know.own || {})[build.heroId] || {}, score = (id) => own[id] || 0;
+    const me = habits(reports), core = coreOf(build).filter((id) => data.items[id]), own = (know.own || {})[build.heroId] || {}, harm = (know.harm || {})[build.heroId] || {}, score = (id) => (own[id] || 0) + (harm[id] || 0) / 10; // win chance, and damage for kills
     const optional = new Set(build.sections.filter((s) => s.role !== 'core').flatMap((s) => s.items)), has = new Set();
     const walk = (id) => { if (has.has(id) || !data.items[id]) return; has.add(id); (data.items[id].components || []).forEach(walk); };
     core.forEach(walk);
