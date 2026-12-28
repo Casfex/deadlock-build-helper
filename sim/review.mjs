@@ -74,7 +74,7 @@ export function review(looks, day) {
       up = 0;
       const d = r.deaths.at(-1);
       if (d && x.damage && d.gun === null) d.gun = x.damage.gun / Math.max(1, x.damage.gun + x.damage.spirit);
-    } else if ([...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me)) up++; // with the top bar hidden nobody knows whether you are back
+    } else if ([...(x.left || []), ...(x.right || [])].some((p) => (p[0] && p[0] === x.me) || p[2] === 'me')) up++; // with the top bar hidden nobody knows whether you are back
 
     if (before && !(x.says || []).includes('New match')) {
       const told = (x.says || []).join(' ');

@@ -33,7 +33,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, off: false, fell: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -196,11 +196,11 @@
      *  for it) and leaves everything that counts readings alone. g = { drop, before, purse, items, maybe, shop }; purse is null while the
      *  shop hides your souls. Returns null, or { state, says, id, purse }. */
     function glance(g, state) {
-      if (!g || !m.full || state.build.heroId !== m.build) return null;
+      if (!g || !m.full || m.off || state.build.heroId !== m.build) return null;
       const hidden = g.purse == null;
       // While you are dead the bar can be the one of a teammate. It is yours with the shop open, with the items of your list in it,
-      // or when the very first item shows up while you pay for it.
-      const own = isOwn(g.items, state) || (!hidden && !state.owned.length && g.items.length === 1);
+      // or when the very first item shows up while you pay for it and you were not dead at the last look.
+      const own = isOwn(g.items, state) || (!hidden && !m.fell && !state.owned.length && g.items.length === 1);
       const bar = m.bar || (own ? state.owned : null);
       if (!bar || (m.dim && !g.shop && !own)) return null;
       if (hidden ? !g.shop : g.drop === m.drop) return null;
@@ -216,7 +216,7 @@
         if (other.length > 1) return [];
         const paid = g.before - g.purse, sold = other.length && state.owned.includes(other[0]) ? other[0] : null;
         const less = sold ? price(id) - DATA.items[sold].cost / 2 : 0; // half the price of what you sold came back
-        if (sold && Math.abs(paid - less) <= 120 && Math.abs(paid - less) < Math.abs(paid - price(id))) return [{ id, sold }];
+        if (sold && Math.abs(paid - less) <= 120 && Math.abs(paid - less) < Math.abs(paid - price(id))) return [{ id, sold, unsure: !!m.dim }];
         // Your souls can be out of sight for a while before you buy, and what came in then hides a part of the price. That needs a second look.
         const partly = paid < price(id) * 0.8;
         return paid >= price(id) * 0.5 && paid <= price(id) + 100 && (!partly || (isOwn(g.items, state) && planned(state).has(id))) ? [{ id, sold: null, unsure: partly }] : [];
@@ -251,7 +251,8 @@
       if (before === null) before = !!state.byHand && state.build.id;
       const says = [];
       if (++m.hintAge > 1) m.hint = null; // twice in a row means within a few seconds, not in two visits to the shop
-      if (!r) m.bar = null;
+      m.off = !r; // the game is not in front: no quick looks until the next full one
+      if (!r) { m.bar = null; m.hint = null; }
       if (!r) return { state, says, hero: null, foes: foes().length, purse: m.purse };
       // Other faces: a full new team counts after two looks, a few faces (menu, practice range) only when they stay.
       const faces = r.left.length ? isOtherTeam(r) : null;
@@ -325,7 +326,7 @@
 
       // Your items. While you are dead the bar can show a teammate's items, so your own portrait has to be alive.
       const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
-      const blind = m.blind && mySlot && !mySlot.hero;
+      const blind = m.blind && mySlot && !mySlot.hero && !mySlot.dead;
       // A skin or an effect can make your portrait hard to read while you play on. The mark on it, or a bar with the items of your list, says you are alive.
       const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || isOwn(r.items, state));
       const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
@@ -425,6 +426,7 @@
       const died = !!(r.damage && !again && m.up >= SURE && (visible ? mySlot : m.me !== null && by.length && !r.shop));
       if (r.damage) m.report = r.damage;
       const dead = died || !!(visible && mySlot && (mySlot.dead || !mySlot.hero && (r.damage || (!blind && m.down >= 3))));
+      m.fell = dead;
       m.calm = dead ? 0 : m.calm + (alive ? 1 : 0);
       if (m.calm === CALM && m.deaths.length) {
         const problems = { ...state.problems }, off = ['gun', 'spirit'].filter((key) => m.hurt[key] === true && problems[key] === true);
