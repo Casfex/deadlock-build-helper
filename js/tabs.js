@@ -6,7 +6,9 @@
   // Every build starts with this many average matches, so a high number from few matches counts for less. Of the weights tried on
   // 44 heroes (rank on two weeks, check on the next two), 800 did about as well as any and gives builds with many matches the most say.
   const WEIGHT = 800;
-  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v2';
+  const KEY_KILLS = 'dbh.killtop.v1', RANKED = 20; // heroes in the ranking of all heroes
+  const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v3';
+  const SPREAD = 5; // about how far the kills in one match lie from the average, to tell luck from a real difference
 
   /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
   function rank(rows, least = LEAST) {
@@ -20,6 +22,19 @@
     }).sort((a, b) => b.score - a.score || b.matches - a.matches);
     return { average: average * 100, list };
   }
+  /** Most kills first, with the same weight for builds with few matches. score = the average number of kills in a match. */
+  function rankKills(rows, least = LEAST) {
+    const all = rows.reduce((n, r) => [n[0] + r.kills, n[1] + r.matches], [0, 0]);
+    if (!all[1]) return { average: null, list: [] };
+    const average = all[0] / all[1];
+    const list = rows.filter((r) => r.matches >= least).map((r) => {
+      const kills = r.kills / r.matches, diff = kills - average;
+      return { id: r.hero_build_id, matches: r.matches, kills, deaths: r.deaths / r.matches, win: r.wins / r.matches * 100, diff, sure: Math.abs(diff) > 1.96 * SPREAD / Math.sqrt(r.matches), score: average + diff * r.matches / (r.matches + WEIGHT) };
+    }).sort((a, b) => b.score - a.score || b.matches - a.matches);
+    return { average, list };
+  }
+  /** The best kill build of every hero, most kills first. rows: { hero id: its rows }. A few per hero, because not every build is public. */
+  const killRanking = (rows, each = 3) => Object.entries(rows).map(([id, list]) => ({ heroId: Number(id), top: rankKills(list).list.slice(0, each) })).filter((x) => x.top.length).sort((a, b) => b.top[0].score - a.top[0].score);
   /** From when results of a hero count: the last time the game changed that hero (data/patches.js), or a big update newer than that file. */
   function sinceFor(heroId, patches, updates, now) {
     const own = ((patches || { heroes: {} }).heroes[heroId] || [now - DAYS * DAY])[0];
@@ -28,13 +43,13 @@
   }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
-  if (typeof module !== 'undefined') module.exports = { rank, usable, sinceFor };
+  if (typeof module !== 'undefined') module.exports = { rank, rankKills, killRanking, usable, sinceFor };
   const app = g.DBH_APP, COACH = g.DBH_COACH, MATCH = g.DBH_MATCH;
   if (typeof document === 'undefined' || !app) return;
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
-  const PAGES = [['match', 'Your match'], ['builds', 'Compare builds'], ['reports', 'Match reports']];
-  let page = 'match', chosen = null, ctrl = null;
+  const PAGES = [['match', 'Your match'], ['builds', 'Compare builds'], ['kills', 'Most kills'], ['reports', 'Match reports']];
+  let page = 'match', chosen = null, ctrl = null, everyone = false; // everyone: the ranking of all heroes in Most kills
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
 
@@ -45,7 +60,7 @@
     // The alert line of the desktop app stays in view on every page.
     const coach = $('coach');
     if (page === 'match') $('page-match').querySelector('.col-pick').prepend(coach); else $('page-match').before(coach);
-    if (page === 'builds') showBuilds(app.state().build.heroId);
+    if (page === 'builds' || page === 'kills') showBuilds(app.state().build.heroId);
     if (page === 'reports') showReports();
   }
 
@@ -61,12 +76,13 @@
   async function results(heroId, signal) {
     const kept = usable(load(KEY_STATS)), now = Date.now() / 1000, from = since(heroId);
     if (kept[heroId] && now - kept[heroId].at < DAY && kept[heroId].from === from) return kept[heroId].rows;
-    const rows = (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30`, signal)).filter((r) => r.hero_id === heroId)
-      .map(({ hero_build_id, wins, matches }) => ({ hero_build_id, wins, matches }));
+    const rows = await fetchRows(heroId, from, signal);
     kept[heroId] = { at: now, from, rows };
     save(KEY_STATS, Object.fromEntries(Object.entries(kept).filter(([, v]) => now - v.at < DAY)));
     return rows;
   }
+  const fetchRows = async (heroId, from, signal) => (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30&include_performance=true`, signal)).filter((r) => r.hero_id === heroId)
+      .map((r) => ({ hero_build_id: r.hero_build_id, wins: r.wins, matches: r.matches, kills: r.total_kills || 0, deaths: r.total_deaths || 0 }));
   /** The build, null when it is not public, or { failed } when the website did not answer. */
   async function build(heroId, id, signal) {
     let list;
@@ -90,19 +106,60 @@
   }
 
   const again = (heroId) => h('button', { type: 'button', class: 'btn', 'data-k': 'c-again', on: { click: () => showBuilds(heroId) } }, 'Try again');
+  /** The best kill build of every hero, kept for a day. Four heroes at a time, so the website is not flooded. */
+  async function allKills(signal, tell) {
+    const kept = load(KEY_KILLS), now = Date.now() / 1000;
+    if (kept && now - kept.at < DAY && Array.isArray(kept.list)) return kept.list;
+    const ids = Object.keys(g.DBH_DATA.heroes).map(Number), rows = {}, stats = usable(load(KEY_STATS));
+    let done = 0, failed = 0;
+    await Promise.all([0, 1, 2, 3].map(async (n) => {
+      for (let i = n; i < ids.length; i += 4) {
+        const id = ids[i], from = since(id), k = stats[id];
+        try { rows[id] = k && k.from === from && now - k.at < DAY ? k.rows : await fetchRows(id, from, signal); } catch (e) { if (signal.aborted || e.message === 'busy') throw e; failed++; }
+        tell(++done, ids.length);
+      }
+    }));
+    const list = killRanking(rows);
+    if (!list.length) throw new Error('nothing');
+    if (!failed) save(KEY_KILLS, { at: now, list });
+    return list;
+  }
+  async function showEveryone(box, mine) {
+    const wait = h('p', {}, 'Looking up real matches of every hero.'); fill(box, wait);
+    const list = (await allKills(mine.signal, (n, all) => { wait.textContent = `Looking up real matches: ${n} of ${all} heroes.`; })).slice(0, RANKED);
+    // The first public one of each hero.
+    const found = await Promise.all(list.map(async (x) => { for (const r of x.top) { const b = await build(x.heroId, r.id, mine.signal); if (b && !b.failed) return { r, b, heroId: x.heroId }; } return null; }));
+    if (mine !== ctrl) return;
+    const shown = found.filter(Boolean).sort((a, b) => b.r.score - a.r.score);
+    if (!shown.length) throw new Error('nothing');
+    fill(box, h('ol', { class: 'builds' }, shown.map((x, i) => row(x.r, x.b, true, x.heroId, i + 1))));
+  }
+  /** One build in a list. place = its number in the ranking of all heroes, which also shows the hero. */
+  function row(r, b, kills, heroId, place) {
+    const now = r.id === app.state().build.id, from = new Date(since(heroId) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    return h('li', { class: now ? 'on' : '' },
+      h('div', { class: 'build-win' }, h('strong', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, r.score.toFixed(1)), h('span', {}, kills ? 'kill score' : 'score')),
+      place && heroPic(hero(heroId)),
+      h('div', { class: 'build-text' }, h('strong', {}, (place ? `${place}. ${hero(heroId).name}: ` : '') + (b ? b.build.name : app.state().build.name)), kills && h('span', {}, `${r.kills.toFixed(1)} kills and ${r.deaths.toFixed(1)} deaths a match`), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches since ${from}` + (kills ? (r.matches < 1000 ? ', not sure yet' : '') : r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average')), b && b.build.original && h('span', {}, b.build.original), b && b.updated && h('span', {}, `Build updated ${dayOf(b.updated)}`)),
+      now ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this'));
+  }
   async function showBuilds(heroId) {
     chosen = heroId;
     if (ctrl) ctrl.abort();
-    const mine = ctrl = new AbortController(), timer = setTimeout(() => mine.abort(), 30000), box = h('div', { class: 'compare', role: 'status' }, h('p', {}, 'Looking up real matches.'));
+    const kills = page === 'kills', all = kills && everyone, key = kills ? 'k-hero' : 'c-hero'; // the same list, in another order
+    const mine = ctrl = new AbortController(), timer = setTimeout(() => mine.abort(), all ? 90000 : 30000), box = h('div', { class: 'compare', role: 'status' }, h('p', {}, 'Looking up real matches.'));
     const heroes = Object.values(g.DBH_DATA.heroes).sort((a, b) => a.name.localeCompare(b.name));
-    const pick = h('select', { id: 'c-hero', 'data-k': 'c-hero', on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
-    fill($('page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, 'wins'), ' most?'),
-      h('p', { class: 'changed' }, `${hero(heroId).name} last changed: `, h('strong', {}, dayOf(since(heroId)))),
-      h('p', { class: 'hint' }, `Only matches since that day count. Older ones do not, however popular a build was before. A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
-      h('div', { class: 'fields' }, h('label', { for: 'c-hero' }, 'Hero'), pick), box);
+    const pick = h('select', { id: key, 'data-k': key, on: { change: () => showBuilds(Number(pick.value)) } }, heroes.map((x) => h('option', { value: x.id, selected: x.id === heroId }, x.name)));
+    fill($(kills ? 'page-kills' : 'page-builds'), h('h2', { class: 'head page-head' }, 'Which build ', h('em', {}, kills ? 'kills' : 'wins'), ' most?'),
+      kills && h('div', { class: 'one-or-all' }, [[false, 'One hero'], [true, 'All heroes']].map(([v, text]) => h('button', { type: 'button', class: 'seg', 'aria-pressed': v === everyone, 'data-k': 'who-' + v, on: { click: () => { everyone = v; showBuilds(heroId); } } }, text))),
+      !all && h('p', { class: 'changed' }, `${hero(heroId).name} last changed: `, h('strong', {}, dayOf(since(heroId)))),
+      h('p', { class: 'hint' }, all ? `The best kill build of each hero, the ${RANKED} highest. Average kills in a match since each hero last changed. With few matches the score is pulled towards the average of that hero. More kills is not more wins: look at the win rate too.`
+        : kills ? 'Average kills in a match, only from matches since that day. With few matches the score is pulled towards the average. More kills is not more wins: look at the win rate too. The app keeps advising the build that wins most.'
+        : `Only matches since that day count. Older ones do not, however popular a build was before. A build used by better players looks better too, so small differences mean little. The order uses the score: the win rate, pulled towards the average when a build has few matches.`),
+      !all && h('div', { class: 'fields' }, h('label', { for: key }, 'Hero'), pick), box);
     try {
-      const { average, list } = rank(await results(heroId, mine.signal)), current = app.state().build.id;
-      const from = new Date(since(heroId) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+      if (all) { await showEveryone(box, mine); return; }
+      const rows = await results(heroId, mine.signal), { average, list } = (kills ? rankKills : rank)(rows), current = app.state().build.id;
       const top = list.slice(0, 8), used = list.find((r) => r.id === current);
       if (used && !top.includes(used)) top.push(used);
       const answers = await Promise.all(top.map(async (r) => ({ r, b: await build(heroId, r.id, mine.signal) })));
@@ -111,11 +168,8 @@
       if (missed.length && !found.some((x) => x.b)) throw missed[0].b.failed; // not one build came through: say so, with Try again
       const shown = found.filter((x) => x.b || x.r.id === current);
       if (!shown.length) { fill(box, h('p', {}, 'Not enough matches with a public build for this hero.')); return; }
-      fill(box, h('p', {}, `${hero(heroId).name} wins ${average.toFixed(1)}% on average. ` + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
-        h('ol', { class: 'builds' }, shown.map(({ r, b }) => h('li', { class: r.id === current ? 'on' : '' },
-          h('div', { class: 'build-win' }, h('strong', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, r.score.toFixed(1)), h('span', {}, 'score')),
-          h('div', { class: 'build-text' }, h('strong', {}, b ? b.build.name : app.state().build.name), h('span', {}, `Wins ${r.win.toFixed(1)}% of ${num(r.matches)} matches since ${from}` + (r.sure ? '' : r.matches < 1000 ? ', not sure yet' : ', about average')), b && b.build.original && h('span', {}, b.build.original), b && b.updated && h('span', {}, `Build updated ${dayOf(b.updated)}`)),
-          r.id === current ? h('em', {}, 'In use') : h('button', { type: 'button', class: 'btn', 'data-k': 'use-' + r.id, on: { click: () => { app.useBuild(b.build); open('match'); } } }, 'Use this')))),
+      fill(box, h('p', {}, (kills ? `${hero(heroId).name} gets ${average.toFixed(1)} kills a match and wins ${rank(rows).average.toFixed(1)}% on average. ` : `${hero(heroId).name} wins ${average.toFixed(1)}% on average. `) + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
+        h('ol', { class: 'builds' }, shown.map(({ r, b }) => row(r, b, kills, heroId))),
         missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {
       if (mine !== ctrl) return;
@@ -152,6 +206,7 @@
   const plan = (start) => MATCH.plan(reports().filter((r) => !start || r.id < start), g.DBH_PACE);
 
   g.DBH_TABS = { open, keep, goal, plan, best, reports, page: () => page };
+  for (const old of ['dbh.buildstats.v1', 'dbh.buildstats.v2']) try { localStorage.removeItem(old); } catch { /* storage blocked */ } // results kept by older versions
   open('match');
   app.redraw();
 })(typeof window !== 'undefined' ? window : globalThis);

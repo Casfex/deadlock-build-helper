@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, goal, pickVoice } = r('../js/coach.js'), { rank, usable, sinceFor } = r('../js/tabs.js'), S = r('../js/skills.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), { makeCoach, lines, goal, pickVoice } = r('../js/coach.js'), { rank, rankKills, killRanking, usable, sinceFor } = r('../js/tabs.js'), S = r('../js/skills.js');
 const FOES = [1, 2, 3, 4, 6, 7].map((heroId) => ({ heroId, fed: 0 })), NEXT = { id: 1378931225, name: 'Metal Skin', pay: 3200, against: 'gun damage' };
 const setup = () => { let t = 1e9; const c = makeCoach(D, () => t * 1000);
   return (n, o = {}, look = {}, next = NEXT) => { let x; const rings = []; for (let i = 0; i < n; i++) { t += 5; x = c.step({ shop: false, damage: null, ...look }, { says: [], state: { enemies: FOES, owned: o.owned || [], build: { name: 'b' } }, me: 17, purse: 0, dead: false, away: 0, lead: 1, teamLead: 1, souls: 9000, ...o }, next); if (x.ring) rings.push(i); } return { ...x, rings }; }; };
@@ -78,6 +78,9 @@ test('a report says what to do better', () => {
 });
 test('builds with few matches do not win the comparison', () => {
   const x = rank([{ hero_build_id: 1, wins: 5500, matches: 10000 }, { hero_build_id: 2, wins: 118, matches: 210 }, { hero_build_id: 3, wins: 9, matches: 9 }, { hero_build_id: 4, wins: 4500, matches: 10000 }]);
+  const row = (hero_build_id, kills, matches) => ({ hero_build_id, kills: kills * matches, deaths: 5 * matches, wins: matches / 2, matches }), k = rankKills([row(1, 8, 9000), row(2, 12, 210), row(3, 30, 20), row(4, 6, 20000)]);
+  assert.deepEqual(k.list.map((b) => b.id), [1, 2, 4], 'few matches count for less'); assert.ok(k.list[1].score < 8.5 && k.list[1].kills === 12 && k.list[1].deaths === 5 && k.list[1].win === 50); assert.deepEqual(rankKills([]).list, []);
+  const all = killRanking({ 1: [row(1, 6, 5000), row(2, 7, 5000)], 2: [row(3, 9, 5000), row(4, 12, 5000)], 3: [row(5, 30, 20)] }); assert.deepEqual(all.map((x) => [x.heroId, x.top[0].id]), [[2, 4], [1, 2]]);
   assert.deepEqual(x.list.map((b) => b.id), [1, 2, 4]); assert.ok(x.list[0].sure); assert.deepEqual(rank([]).list, []);
 });
 test('the more matches, the more a win rate counts', () => {

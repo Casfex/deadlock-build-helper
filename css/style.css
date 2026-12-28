@@ -457,6 +457,7 @@ dialog .chip.owned { background: #eeeee8; }
 .page-head em { color: var(--lime); }
 .changed { font-size: 17px; margin-bottom: 4px; }
 .changed strong { color: var(--lime); font-weight: 400; }
+.one-or-all { display: inline-flex; gap: 2px; padding: 3px; margin: 4px 0 10px; background: rgba(0, 0, 0, .35); border-radius: 11px; }
 .compare { margin-top: 14px; display: grid; gap: 10px; justify-items: start; }
 .builds { width: 100%; display: grid; gap: 7px; }
 .builds li { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px; background: var(--tile); border: 1px solid var(--line); border-radius: var(--r); }
