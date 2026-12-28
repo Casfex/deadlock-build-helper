@@ -60,8 +60,27 @@ test('an item you take off the list stays off, and F8 is not counted twice', () 
 });
 test('a teammate\'s items are ignored while you are dead', () => {
   const t = makeTracker(DATA, ENGINE); const { s } = run(t, start(), look());
-  const r = look({ items: ['Extra Health'] }); r.left[5].hero = null;
+  const r = look({ items: ['Extra Health'] }); Object.assign(r.left[5], { hero: null, me: false, dead: true });
   assert.deepEqual(run(t, s, r, 5).s.owned, []);
+});
+test('a portrait that is hard to read is not death: the mark on it or your own items say you are alive', () => {
+  const five = ['Extra Spirit', 'Extra Health', 'Battle Vest', 'Mystic Burst'], more = [...five, 'Headshot Booster'];
+  for (const me of [true, false]) {
+    const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: five }), 6); assert.equal(s.owned.length, 4);
+    const r = look({ items: more }); r.left[5] = { hero: null, souls: 8, me };
+    const o = run(t, s, r, 6); assert.equal(o.s.owned.length, 5, 'the purchase is seen'); assert.equal(t.step(r, o.s).dead, false);
+    // The items of somebody else, or the seconds until you are back: dead.
+    const other = look({ items: ['Healing Rite', 'Melee Charge', 'Rebuttal', 'Extra Regen'] }); other.left[5] = { hero: null, souls: 8, me: false };
+    assert.equal(run(t, o.s, other, 6).s.owned.length, 5); assert.equal(t.step(other, o.s).dead, true);
+    r.left[5].dead = true; assert.equal(t.step(r, o.s).dead, true);
+  }
+});
+test('you are found within seconds with a skin nobody knows, when the mark is on it and your team is alive', () => {
+  const s = start(), t = makeTracker(DATA, ENGINE), r = look({ items: ['Extra Spirit'] }); r.left[5] = { hero: null, souls: 8, me: true };
+  const o = run(t, s, r, 6); assert.equal(o.hero, null); assert.deepEqual(o.s.owned, [item('Extra Spirit')]); assert.equal(t.step(r, o.s).me, s.build.heroId);
+  // A teammate is dead: that can be you, watching the one with the skin.
+  const u = makeTracker(DATA, ENGINE), q = structuredClone(r); assert.equal(run(u, s, { ...q, left: q.left.map((p) => ({ ...p, me: false })) }, 2).hero, null);
+  Object.assign(q.left[1], { hero: null, dead: true }); for (let i = 0; i < 8; i++) assert.equal(u.step(q, s).me, null);
 });
 test('a new match clears the old one', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Extra Spirit'] }));
@@ -359,7 +378,7 @@ test('a purchase is seen between two readings when your souls drop', () => {
   ({ t, s } = go([a, d])); assert.equal(t.glance(g([b]), s), null, 'another bar: a teammate you watch while dead');
   ({ t, s } = go()); assert.equal(makeTracker(DATA, ENGINE).glance(g([a, b]), s), null, 'not in a match');
   t.step(null, s); assert.equal(t.glance(g([a, b]), s), null, 'the game is not in front');
-  ({ t, s } = go()); const grey = look({ items: [a] }); grey.left[5] = { hero: null, souls: 8, me: true };
+  ({ t, s } = go()); const grey = look({ items: [a] }); grey.left[5] = { hero: null, souls: 8, me: false, dead: true };
   s = run(t, s, grey, 1).s; assert.equal(t.glance(g([a, b], { shop: false }), s), null, 'your portrait is grey: dead, so this can be the bar of a teammate');
   assert.deepEqual(t.glance(g([a, b]), s).state.owned, [id(a), id(b)], 'dead with the shop open: your own bar');
   ({ t, s } = go()); s = run(t, s, look({ items: [a, b] }), 1).s; assert.deepEqual(s.owned, [id(a)]);

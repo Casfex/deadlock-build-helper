@@ -39,8 +39,8 @@ export function read(file) {
 }
 
 /** Is this your own item bar? While you are dead it can be a teammate's: then your portrait is grey, or the mark is on somebody else.
- *  The end of a match shows other players too, without the portraits. */
-export const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me));
+ *  With a skin only the mark tells. The end of a match shows other players too, without the portraits. */
+export const isMine = (x) => !x.dead && (x.shop || [...(x.left || []), ...(x.right || [])].some((p) => (p[0] && p[0] === x.me) || p[2] === 'me'));
 
 /** What the log says about one match. */
 export function review(looks, day) {

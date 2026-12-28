@@ -33,7 +33,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -42,6 +42,9 @@
       for (const c of (DATA.items[id] || {}).components || []) if (!out.has(c)) { out.add(c); inside(c, out); }
       return out;
     };
+
+    /** Your own portrait has a face the app does not know: a skin. Then it goes by the build you play. */
+    function hidden(i, hero) { m.me = i; m.slots[i].hero = hero; m.blind = true; }
 
     /** Which portrait is yours. While you are dead the game marks the teammate you watch, so the mark alone is not enough:
      *  it only moves you to another hero when the one we had is alive on screen without the mark. */
@@ -67,11 +70,14 @@
         const from = m.side === 'left' ? 6 : 0;
         const solid = team.map((s, i) => i + from).filter((i) => (covered || []).includes(m.slots[i].hero));
         if (solid.length === 1) m.me = solid[0];
-        else if (!solid.length && unknown === 1 && !m.slots.some((s) => s.hero === buildHero)) {
-          m.me = from + team.findIndex((s) => !s.hero);
-          m.slots[m.me].hero = buildHero;
-          m.blind = true;
-        }
+        else if (!solid.length && unknown === 1 && !m.slots.some((s) => s.hero === buildHero)) hidden(from + team.findIndex((s) => !s.hero), buildHero);
+      }
+      // Or the mark is on the one face nobody knows, while all your teammates are alive and well. You watch a teammate only when you are dead yourself,
+      // and then you would be one of those teammates. So that is you, with a skin.
+      if (m.me === null && unknown === 1 && !m.slots.some((s) => s.hero === buildHero)) {
+        const from = m.side === 'left' ? 6 : 0, i = from + team.findIndex((s) => !s.hero);
+        const others = team.every((s, k) => k + from === i || (all[k + from].hero === s.hero && !all[k + from].dead));
+        if (all[i].me && !all[i].hero && others && ++m.masked >= 3) hidden(i, buildHero);
       }
       if (marked < 0 || marked === m.me || (m.me !== null && !sure(m.me))) { if (marked === m.me) m.meCount = 0; return; }
       m.meCount = marked === m.meNext ? m.meCount + 1 : 1;
@@ -311,7 +317,10 @@
       // Your items. While you are dead the bar can show a teammate's items, so your own portrait has to be alive.
       const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
       const blind = m.blind && mySlot && !mySlot.hero;
-      const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage));
+      // A skin or an effect can make your portrait hard to read while you play on. The mark on it, or a bar with the items of your list, says you are alive.
+      const listed = state.owned.filter((id) => r.items.includes(id)).length;
+      const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || (state.owned.length >= 3 && listed >= state.owned.length * 0.75));
+      const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
@@ -399,7 +408,7 @@
       // What killed you. One report per death; the last three deaths decide, and what you set yourself stays.
       // A grey portrait alone is not enough: with little health the screen turns red and your portrait is also hard to read.
       if (!visible) for (const x of m.slots) x.dead = false;
-      if (visible) m.down = mySlot && !mySlot.hero ? m.down + 1 : 0;
+      if (visible) m.down = mySlot && !mySlot.hero && !yours ? m.down + 1 : 0;
       const by = (r.by || []).filter((x) => foes().some((e) => e.hero === x[0]));
       // A new report is a death, also when your portrait can still be read or the top bar is gone (then only with the face of an enemy in it).
       // The game can show the report of your last death again later: the same bars are the same death.
