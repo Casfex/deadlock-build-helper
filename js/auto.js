@@ -340,7 +340,8 @@
         leaveOut(state.owned);
         // Every slot that ever opened is accounted for: a known item or empty. Then nothing can hide behind a dark icon.
         if (r.free != null && !r.maybe.length && room <= 12 && m.roomCount >= SURE) m.most = Math.max(m.most, room);
-        const allSeen = r.free != null && !r.maybe.length && m.most >= 9 && room >= m.most;
+        // There are always 12 places, open or closed. Fewer than that in view: one icon is too dark to see.
+        const allSeen = r.free != null && !r.maybe.length && m.most >= 9 && room >= m.most && (r.locked == null || room + r.locked >= 12);
         /** Something else is in its place: no more empty slots than when we last saw it. A dark icon could pass for an empty slot,
          *  so for an item with a key that only counts when no slot is empty. */
         const replaced = (id) => allSeen && r.free <= m.freeWith.get(id) && (r.free === 0 || !DATA.items[id].active);

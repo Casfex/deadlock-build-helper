@@ -82,6 +82,11 @@ test('you are found within seconds with a skin nobody knows, when the mark is on
   const u = makeTracker(DATA, ENGINE), q = structuredClone(r); assert.equal(run(u, s, { ...q, left: q.left.map((p) => ({ ...p, me: false })) }, 2).hero, null);
   Object.assign(q.left[1], { hero: null, dead: true }); for (let i = 0; i < 8; i++) assert.equal(u.step(q, s).me, null);
 });
+test('an icon that is too dark to see is not taken for sold while one of the 12 places is missing', () => {
+  const list = ['Extra Spirit', 'Extra Health', 'Battle Vest', 'Mystic Burst'], t = makeTracker(DATA, ENGINE), at = (items, free) => ({ ...look({ items }), purse: 500, free, locked: 0 });
+  const { s } = run(t, start(), at(list, 8), 8); assert.equal(s.owned.length, 4);
+  assert.equal(run(t, s, at(list.slice(0, 3), 8), 8).s.owned.length, 4, '11 of 12 places in view');
+});
 test('a new match clears the old one', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: ['Extra Spirit'] }));
   const a = run(t, s, look({ foes: OTHER, all: 0.8 }), 6); assert.deepEqual(a.s.owned, []); assert.deepEqual(a.s.enemies.map((e) => e.heroId), OTHER.map(hero));
