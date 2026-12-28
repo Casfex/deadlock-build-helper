@@ -104,3 +104,18 @@ test('the second of the match follows from everybody\'s souls', () => {
   assert.ok(Math.abs(P.secondOf(T, 12138) - 900) <= 10);
   assert.equal(P.secondOf(T, 0), 60);
 });
+
+const byName = (n) => Number(Object.keys(D.items).find((k) => D.items[k].name === n));
+const part = (name, role, phase, items, more = {}) => ({ name, note: '', role, phase, max: null, min: 0, ordered: false, items: items.map(byName), ...more });
+const HOLLIDAY = ['Extra Charge', 'Battle Vest', 'Recharging Rush', 'Rapid Recharge', 'Titanic Magazine', 'Swift Striker', 'Hollow Point', 'Dispel Magic', 'Bullet Resist Shredder', 'Sharpshooter', 'Mercurial Magnum', 'Lucky Shot'];
+const holly = (sections, owned) => { let s = E.newState({ id: 1, name: 'x', heroId: 14, source: 'online', sections }); for (const n of owned) s = E.buy(s, byName(n), D); return s; };
+
+test('all slots full and nothing better: keep your items', () => {
+  const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Crippling Headshot'])], full), slots: 12 };
+  assert.equal(s.owned.length, 12);
+  const x = see(s, at(2040, { purse: 6400, foes: [] }));
+  assert.equal(x.hold, true); assert.equal(x.next, null); assert.equal(x.slots.sell, null); assert.ok(x.alternatives.length <= 3);
+  // With a free slot there is nothing to give up, so then it does not hold.
+  const free = { ...s, owned: s.owned.slice(1) };
+  assert.ok(!see(free, at(2040, { purse: 6400, foes: [] })).hold);
+});

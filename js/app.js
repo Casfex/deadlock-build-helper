@@ -367,7 +367,7 @@
     try { return g.DBH_PLAN.overlay(ahead, s, DATA, KNOW, ENGINE, r, match, g.DBH_APP && g.DBH_APP.hurt); }
     catch (e) { console.error(e); return r; }
   }
-  const keyOf = (r) => (r && r.next ? [r.next.itemId, r.slots.sell, r.plan ? r.plan[1] : ''].join() : '');
+  const keyOf = (r) => (r && r.next ? [r.next.itemId, r.slots.sell, r.plan ? r.plan[1] : ''].join() : r && r.hold ? 'hold' : '');
 
   /* ---------- render ---------- */
   let announced = '';
@@ -484,7 +484,9 @@
     const p = result.next, sl = slots(), full = sl.used >= sl.max;
     if (!p) {
       const skipped = state.skipped.length, left = stillOpen(state, DATA).length;
-      const [title, text] = left && !full && sl.active
+      const [title, text] = result.hold
+        ? ['Keep your items', 'Your slots are full, and no swap in this build makes you clearly stronger right now.' + (result.alternatives.length ? ' Souls to spare? The choices below are the best of the rest.' : '')]
+        : left && !full && sl.active
         ? ['You have ' + sl.active + ' active items', 'That is the most the game allows. To make room, tap an active item you own in the build below and choose "Sold it".']
         : left && full
         ? [allFull(sl.max).slice(0, -1), 'Nothing left in this build looks worth a swap right now. To make room anyway, tap an owned item in the build below and choose "Sold it".']

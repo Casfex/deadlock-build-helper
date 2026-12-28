@@ -33,7 +33,7 @@
     return sec;
   }
 
-  /** advise(state, { sec, souls, purse, mean, foes: [heroId] }) => { id, sell, plan: [item ids] }, or null when nothing helps. */
+  /** advise(state, { sec, souls, purse, mean, foes: [heroId] }) => { id, sell, plan: [item ids] }, { hold: true } when keeping what you have is best, or null when it can not tell. */
   function makePlanner(T, items) {
     const NI = T.items.length, NA = T.at.length, ix = new Map(T.items.map((id, i) => [id, i]));
     const it = T.items.map((id) => items[id] || { cost: Infinity }); // gone from the game: too dear to ever be advised
@@ -182,13 +182,14 @@
       for (const n of best.values()) if (!top || n.value > top.value) top = n;
       const stay = promised === undefined ? null : best.get(promised);
       if (top && stay && stay.value >= top.value - STICK) top = stay;
-      if (!top || top.value < start.value) return null;
+      if (!top) return null;
+      if (top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
       const plan = [];
       let sell = null;
       for (let n = top; n.up; n = n.up) { plan.unshift(T.items[n.i]); sell = n.sold >= 0 ? T.items[n.sold] : null; }
       return { id: plan[0], sell, plan };
     }
-    return (st, c) => search(st, c, RARE) || search(st, c, 0);
+    return (st, c) => { const q = search(st, c, RARE); return q && q.id ? q : search(st, c, 0) || q; };
   }
 
   const short = (text, max) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text);
@@ -205,11 +206,16 @@
     const keep = Object.keys(state.problems || {}).filter((k) => state.problems[k]).map(answersTo).filter((x) => x.length === 1).flat();
     const st = { ...state, slots: result.slots.max, actives: ENGINE.activeLimit(knowledge), keep };
     const later = (state.later || []).filter((x) => x.phase === result.phase).map((x) => x.id), was = result.next;
-    const q = (later.length && plan({ ...st, skipped: [...(state.skipped || []), ...later] }, match)) || plan(st, match);
+    const without = later.length ? plan({ ...st, skipped: [...(state.skipped || []), ...later] }, match) : null, q = without && without.id ? without : plan(st, match);
     if (!q) return result;
     if (was && was.threat && (state.problems || {})[was.threat] && (was.threat === 'spirit' || !marked.includes(was.threat))) {
       const good = ((knowledge.threats || {})[was.threat] || {}).items || [], answers = (x) => [...treeOf(x)].some((id) => good.includes(id));
-      if (!answers(q.id) && !answersTo(was.threat).length) return result;
+      if (!(q.id && answers(q.id)) && !answersTo(was.threat).length) return result;
+    }
+    // All slots full and no swap makes you stronger: keep your items. The swap of the engine stays among the other choices.
+    if (q.hold) {
+      const swap = was ? [{ ...was, sell: result.slots.sell, room: result.slots.sell ? (result.slots.active ? 'active' : 'slots') : null, limit: result.slots.active || result.slots.max }] : [];
+      return { ...result, next: null, then: null, hold: true, plan: [], slots: { ...result.slots, sell: null }, alternatives: [...swap, ...result.alternatives].slice(0, 3) };
     }
     const buying = (s, id, sell) => ENGINE.buy(sell ? ENGINE.sell(s, sell) : s, id, data), slots = { ...result.slots, sell: q.sell };
     delete slots.active;
