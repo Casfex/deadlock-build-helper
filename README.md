@@ -172,6 +172,7 @@ are skipped in a fresh copy: those pictures are not shared.
    `purse.mjs` measures what unspent souls cost; the shop alert in `js/coach.js` follows it.
    Tested and not used: how fast an enemy's souls rise says nothing about who becomes strong, and being ahead yourself does not change what to buy. A second gun defence item wins no more than another item of the same price, also when most of the damage you take is gun damage (91,000 matches).
    Buying against the enemy who killed you in two of your last three deaths wins no more than another item of the same price when he is not rich (spirit 0.0 +- 0.4 points, gun -1.0 +- 0.7), so "Kills you" is only shown.
+   A cheaper answer to spirit damage first, before saving for a dear one, does not help either: in 91,334 matches a 3,200 answer did as well as other items of 3,200 and a 6,400 answer as well as others of 6,400, also against mostly spirit teams.
    Counting the enemy team 2, 3 or 4 times when choosing a counter (`FOE` in `js/engine.js`) does no better than once: learned on one half of the days and replayed on the other (105,000 matches, two groups of 1,659 and 1,986 players),
    4 scored 0.007 to 0.009 +- 0.005 points per item lower than 2, and 1 scored 0.004 to 0.006 +- 0.004 higher. Playing without counters scored 0.080 lower, so the counters themselves do help.
    The app still uses 4: for winning it makes next to no difference, and the counters differ more from match to match (14 different ones per build against 12 enemy teams, with 1 it is 12).
