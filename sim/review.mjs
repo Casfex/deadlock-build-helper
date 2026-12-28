@@ -70,11 +70,11 @@ export function review(looks, day) {
     const owned = (x.owned || []).filter((id) => D.items[id]), bar = (x.items || []).filter((id) => D.items[id]), maybe = x.maybe || [];
 
     if (x.dead) {
-      if (up >= 5) r.deaths.push({ t: x.t, gun: null, picture: x.picture || null });
+      if (up >= 3) r.deaths.push({ t: x.t, gun: null, picture: x.picture || null });
       up = 0;
       const d = r.deaths.at(-1);
       if (d && x.damage && d.gun === null) d.gun = x.damage.gun / Math.max(1, x.damage.gun + x.damage.spirit);
-    } else up++;
+    } else if ([...(x.left || []), ...(x.right || [])].some((p) => p[0] && p[0] === x.me)) up++; // with the top bar hidden nobody knows whether you are back
 
     if (before && !(x.says || []).includes('New match')) {
       const told = (x.says || []).join(' ');
@@ -138,7 +138,7 @@ export function review(looks, day) {
 
 /** The same looks through today's code: is what went wrong already fixed? */
 export function replay(looks) {
-  const F = (list) => (list || []).map((p) => ({ hero: p[0], souls: p[1], me: p[2] === 'me' })), me = looks.findLast((x) => x.me)?.me;
+  const F = (list) => (list || []).map((p) => ({ hero: p[0], souls: p[1], me: p[2] === 'me', dead: p[2] === 'dead' })), me = looks.findLast((x) => x.me)?.me;
   if (!me) return null;
   const build = { ...D.defaultBuild, heroId: me }, t = makeTracker(D, E);
   let now = build, s = E.newState(now), checked = 0, right = 0, tooMany = 0, drop = 0;

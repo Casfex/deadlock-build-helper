@@ -40,6 +40,8 @@ test('one death that flickers counts once', () => {
   const go = setup(), hit = { damage: { gun: 1, spirit: 500 } };
   go(9); go(3, { dead: true }, hit); go(6); go(2, { dead: true }, hit);
   assert.equal(go(80).report.deaths.length, 1);
+  const b = setup(); b(9); b(2, { dead: true }, hit); b(6, { alive: false }); b(2, { dead: true }, { damage: { gun: 1, spirit: 480 } });
+  assert.equal(b(80).report.deaths.length, 1, 'the top bar was hidden in between, so you were not back');
 });
 test('several dead enemies give a moment for an objective', () => {
   const at = (average, o) => ({ teamLead: 1, pace: { mine: average, average }, ...o }), one = (average, o) => setup()(1, at(average, o));

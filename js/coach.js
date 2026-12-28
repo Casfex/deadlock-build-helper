@@ -9,6 +9,7 @@
   const KEEP = 0.03, STAYS = 3;       // the status changes only when it is this far over the line, for this many looks
   const FROM = 2500;                  // average souls in the match before the status says who is ahead (about minute 4)
   const STAGES = [8900, 17800];       // average souls at minute 12 and 20
+  const BACK = 3;                    // looks alive before another death can count
   const EDGE = 2, QUIET = 90;         // so many more down on one side than on the other is a moment; seconds between two sounds for it
   const NEAR = 500;                   // this many souls short: about one wave, so plan the shop visit now
   const BROKER = 60;                  // seconds the line about a free Broker item stays
@@ -83,9 +84,9 @@
         if (all) c.hurt[k] = Math.round(sum(items, (i) => (i.slot === 'vitality' ? 0 : i.cost)) / all * 100);
       });
 
-      // Deaths. The dead look can flicker, so a new one counts only after some time alive.
+      // Deaths. The dead look can flicker, so a new one counts only after some time seen alive. With the top bar hidden nobody knows.
       if (out.dead) {
-        if (c.up >= 5) { c.dying = { kind: null, at: Math.round(minute * 10) / 10, few: (out.lost || 0) > (out.away || 0) }; c.deaths.push(c.dying); }
+        if (c.up >= BACK) { c.dying = { kind: null, at: Math.round(minute * 10) / 10, few: (out.lost || 0) > (out.away || 0) }; c.deaths.push(c.dying); }
         c.up = 0;
         const damage = r.damage ? r.damage.gun + '/' + r.damage.spirit : '';
         // The same report again: still the death before this one.
@@ -95,7 +96,7 @@
           const gun = r.damage.gun / Math.max(1, r.damage.gun + r.damage.spirit);
           c.dying.kind = gun >= HEAVY ? 'gun' : gun <= 1 - HEAVY ? 'spirit' : 'mixed';
         }
-      } else c.up++;
+      } else if (out.alive !== false) c.up++;
 
       // Items
       const owned = out.state.owned;
