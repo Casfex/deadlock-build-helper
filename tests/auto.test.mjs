@@ -79,6 +79,17 @@ test('what you buy while you are dead is seen at once when the bar holds your ow
   const u = makeTracker(DATA, ENGINE), r = look(); r.left[5] = { hero: null, souls: 8, me: false }; s = run(u, start(), r, 3).s;
   assert.deepEqual(u.glance(g([ids[1]]), s).state.owned, [ids[1]]);
   const v = makeTracker(DATA, ENGINE), down = look(); s = run(v, start(), look()).s; Object.assign(down.left[5], { hero: null, me: false, dead: true }); s = run(v, s, down).s; assert.equal(v.glance(g([ids[1]]), s), null);
+  // Still dead when the top bar is out of sight for a moment.
+  s = run(v, s, { ...look(), left: [], right: [] }).s; assert.equal(v.glance(g([ids[1]]), s), null);
+  // And when your portrait can be read while it counts down.
+  const w = makeTracker(DATA, ENGINE), grey = look({ items: ['Extra Charge'] }); s = run(w, start(), look()).s; grey.left[5].dead = true; s = run(w, s, grey, 5).s;
+  assert.deepEqual(s.owned, []); assert.equal(w.glance(g([ids[1]]), s), null);
+});
+test('an item that is out of sight in one of two quick looks while you are dead is not sold', () => {
+  const names = ['Extra Health', 'Extra Charge', 'Extra Spirit', 'Extra Regen'], ids = names.map(item), more = item('Spirit Lifesteal');
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: names }), 6); const down = look(); Object.assign(down.left[5], { hero: null, me: false, dead: true }); s = run(t, s, down, 2).s;
+  const cost = DATA.items[more].cost - 400, g = (items) => ({ drop: 1, before: 3000, purse: 3000 - cost, items, maybe: [], shop: false });
+  assert.equal(t.glance(g([...ids, more]), s), null); assert.equal(t.glance(g([...ids.slice(1), more]), s), null);
 });
 test('a portrait that is hard to read is not death: the mark on it or your own items say you are alive', () => {
   const five = ['Extra Spirit', 'Extra Health', 'Battle Vest', 'Mystic Burst'], more = [...five, 'Headshot Booster'];

@@ -225,8 +225,8 @@
       let buys = match(unlisted.filter((id) => !bar.includes(id)));
       if (!buys.length) buys = match(unlisted.filter((id) => bar.includes(id) && (m.seen.get(id) || 0) <= 2));
       // Without your souls as proof, or when it is not in your build, the item has to be there twice in a row.
-      const only = buys.length === 1 ? buys[0] : null, twice = !!only && m.hint === only.id;
-      m.hint = only && only.id; m.hintAge = 0;
+      const only = buys.length === 1 ? buys[0] : null, deal = only && only.id + '/' + only.sold, twice = !!only && m.hint === deal;
+      m.hint = deal; m.hintAge = 0;
       if (!only || ((hidden || only.unsure || !planned(state).has(only.id)) && !twice)) return null;
       const { id, sold } = only, says = ['Saw you buy ' + DATA.items[id].name];
       // Your souls pay for one item only. The last reading may have seen this drop already; otherwise the next one will.
@@ -329,12 +329,12 @@
       const blind = m.blind && mySlot && !mySlot.hero && !mySlot.dead;
       // A skin or an effect can make your portrait hard to read while you play on. The mark on it, or a bar with the items of your list, says you are alive.
       const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || isOwn(r.items, state));
-      const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
+      const alive = visible && mySlot && !mySlot.dead && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
         const there = r.items.filter((id) => DATA.items[id]);
-        m.bar = there; m.dim = false;
+        m.bar = there; m.dim = !visible && m.fell; // the shop shows your own bar, but you can still be dead when it closes
         // Slots that are open now. The last ones unlock during the match.
         const room = r.items.length + (r.free || 0);
         m.roomCount = room === m.room ? m.roomCount + 1 : 1;
@@ -426,7 +426,7 @@
       const died = !!(r.damage && !again && m.up >= SURE && (visible ? mySlot : m.me !== null && by.length && !r.shop));
       if (r.damage) m.report = r.damage;
       const dead = died || !!(visible && mySlot && (mySlot.dead || !mySlot.hero && (r.damage || (!blind && m.down >= 3))));
-      m.fell = dead;
+      if (visible || died) m.fell = dead; // without the top bar nobody knows whether you are back
       m.calm = dead ? 0 : m.calm + (alive ? 1 : 0);
       if (m.calm === CALM && m.deaths.length) {
         const problems = { ...state.problems }, off = ['gun', 'spirit'].filter((key) => m.hurt[key] === true && problems[key] === true);
@@ -653,7 +653,8 @@
 
   tauri.event.listen('watch-failed', (e) => { failed = true; app.watch(null); app.wait(false); bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
   tauri.event.listen('reading', (e) => {
-    if (!on || app.busy()) return;
+    if (!on) return;
+    if (app.busy()) { if (!e.payload) tracker.step(null, app.state()); return; } // the game is not in front, also with a window of the app open
     const before = app.state(), out = tracker.step(e.payload, before);
     if (left && e.payload && !out.other) { left = false; out.says.unshift('New match'); }
     if (out.says.some((t) => t.startsWith('Saw you buy'))) app.sawBuy = Date.now();
