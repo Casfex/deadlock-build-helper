@@ -406,10 +406,13 @@
         m.deaths = [];
         if (off.length) { state = { ...state, problems }; says.push('You have not died for a while, so ' + off.join(' and ') + ' damage is no longer marked as hurting you'); }
       }
-      if (!died) { if (alive) m.up++; } else {
+      // The first look can come before the last hits are in the report. As long as you are not back, a changed report is the same death.
+      const more = !!(r.damage && !again && !died && m.up === 0 && m.deaths.length && !r.shop);
+      if (!died && !more) { if (alive) m.up++; } else {
         m.up = 0;
         const gun = r.damage.gun / (r.damage.gun + r.damage.spirit);
         const before = killers();
+        if (more) { m.deaths.pop(); m.hits.pop(); }
         m.deaths.push(gun); m.hits.push(by);
         for (const list of [m.deaths, m.hits]) if (list.length > DEATHS) list.shift();
         for (const id of killers()) if (!before.includes(id)) says.push(DATA.heroes[id].name + ' did most of the damage in two of your last deaths');
@@ -426,7 +429,7 @@
           words.push(key + ' damage is ' + (now ? 'now' : 'no longer') + ' marked as hurting you');
         }
         const main = gun >= 0.5 ? Math.round(gun * 100) + '% gun' : Math.round(100 - gun * 100) + '% spirit';
-        says.push('You died to ' + main + ' damage' + (words.length ? ', so ' + words.join(' and ') : ''));
+        if (!more || words.length) says.push('You died to ' + main + ' damage' + (words.length ? ', so ' + words.join(' and ') : ''));
         m.lastDeath = main;
         state = { ...state, problems };
       }

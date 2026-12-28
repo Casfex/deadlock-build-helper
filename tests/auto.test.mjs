@@ -188,6 +188,12 @@ test('a new report is a death, also when your portrait can still be read; the sa
   const later = t.step({ ...r, damage: { gun: 304, spirit: 0 } }, s); assert.equal(later.dead, false); assert.deepEqual(later.says, []); // looked at your last death again
   s = run(t, later.state, look(), 3).s; assert.equal(t.step({ ...r, damage: { gun: 90, spirit: 200 } }, s).dead, true);
 });
+test('the last hits can come into the report after the first look: the same death, with the newest numbers', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const at = (gun, spirit) => ({ ...look(), left: [], right: [], enemy: null, damage: { gun, spirit }, by: [[hero('Seven'), 300]] });
+  const a = t.step(at(300, 280), s); assert.deepEqual([a.dead, a.state.problems], [true, {}]);
+  const b = t.step(at(100, 900), a.state); assert.deepEqual(b.state.problems, { spirit: true }); assert.ok(b.says.some((x) => x.startsWith('You died to 90% spirit')));
+  s = run(t, b.state, look(), 3).s; const c = t.step(at(900, 90), s); assert.equal(c.dead, true, 'back in between: a new death'); assert.deepEqual(c.state.problems, {}, 'two deaths together: half gun, half spirit');
+});
 test('a report without the top bar counts only with the face of an enemy in it, and not in the shop', () => {
   const bare = (o) => ({ ...look(), left: [], right: [], enemy: null, damage: { gun: 300, spirit: 0 }, by: [[hero('Seven'), 300]], ...o });
   const go = (o) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look()), x = t.step(bare(o), s); return [x.dead, !!x.state.problems.gun]; };
