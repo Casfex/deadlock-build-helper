@@ -52,13 +52,50 @@ fn shrink(px: &[[f32; 4]], sw: usize, sh: usize, w: usize, h: usize) -> Vec<[f32
 
 /// Sum of products, eight at a time: that is what the processor does best, and this runs millions of times per look.
 fn dot(a: &[f32], b: &[f32]) -> f32 {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") { return unsafe { dot_avx2(a, b) }; }
+    dot_plain(a, b)
+}
+
+/// The same sum, built for processors from 2013 and later.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn dot_avx2(a: &[f32], b: &[f32]) -> f32 { dot_plain(a, b) }
+
+#[inline(always)]
+fn dot_plain(a: &[f32], b: &[f32]) -> f32 {
     let mut sum = [0f32; 8];
     for (x, y) in a.chunks_exact(8).zip(b.chunks_exact(8)) { for i in 0..8 { sum[i] += x[i] * y[i]; } }
     let rest: f32 = a.chunks_exact(8).remainder().iter().zip(b.chunks_exact(8).remainder()).map(|(x, y)| x * y).sum();
     sum.iter().sum::<f32>() + rest
 }
 
-struct Template { id: u64, h: usize, points: Vec<(usize, usize, [f32; 3])> }
+/// `points` are the pixels that count. The rest holds the same picture laid out for speed: the three colours one after the other with 0 where a
+/// pixel does not count, which pixels count, and the sums of the rows above each row (pixels, colours, colours squared).
+struct Template { id: u64, w: usize, h: usize, points: Vec<(usize, usize, [f32; 3])>, flat: Vec<f32>, mask: Vec<f32>, above: Vec<[f64; 5]> }
+
+/// A piece of the screen as large as the templates, laid out the same way.
+struct Patch { x: i32, y: i32, w: usize, h: usize, flat: Vec<f32>, squares: Vec<f32> }
+
+impl Patch {
+    /// None when it sticks out at the side. Rows outside the picture are 0 and never used.
+    fn cut(im: &Img, x: i32, y: i32, w: usize, h: usize) -> Option<Patch> {
+        if x < 0 || x as usize + w > im.w { return None; }
+        let n = w * h;
+        let (mut flat, mut squares) = (vec![0f32; 3 * n], vec![0f32; n]);
+        for row in 0..h {
+            let at = y + row as i32;
+            if at < 0 || at as usize >= im.h { continue; }
+            let from = at as usize * im.w + x as usize;
+            for (i, p) in im.px[from..from + w].iter().enumerate() {
+                let k = row * w + i;
+                (flat[k], flat[n + k], flat[2 * n + k]) = (p[0], p[1], p[2]);
+                squares[k] = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+            }
+        }
+        Some(Patch { x, y, w, h, flat, squares })
+    }
+}
 
 impl Template {
     fn new(id: u64, pic: &Picture, w: usize, use_point: impl Fn(usize, usize) -> bool) -> Template {
@@ -67,7 +104,43 @@ impl Template {
         let points = shrink(&rgba, pic.w, pic.h, w, h).iter().enumerate()
             .map(|(i, p)| (i % w, i / w, *p)).filter(|(x, y, p)| p[3] > 200.0 && use_point(*x, *y))
             .map(|(x, y, p)| (x, y, [p[0], p[1], p[2]])).collect();
-        Template { id, h, points }
+        Template::laid_out(id, w, h, points)
+    }
+
+    fn laid_out(id: u64, w: usize, h: usize, points: Vec<(usize, usize, [f32; 3])>) -> Template {
+        let (mut flat, mut mask, mut above) = (vec![0f32; 3 * w * h], vec![0f32; w * h], vec![[0f64; 5]; h + 1]);
+        for (x, y, c) in &points {
+            let k = y * w + x;
+            mask[k] = 1.0;
+            above[y + 1][0] += 1.0;
+            for i in 0..3 { flat[i * w * h + k] = c[i]; above[y + 1][1 + i] += c[i] as f64; above[y + 1][4] += (c[i] * c[i]) as f64; }
+        }
+        for y in 0..h { for i in 0..5 { above[y + 1][i] += above[y][i]; } }
+        Template { id, w, h, points, flat, mask, above }
+    }
+
+    /// The same as `score`, several times faster.
+    fn quick(&self, im: &Img, p: &Patch, bottom: usize) -> f32 {
+        if p.w != self.w || p.h < self.h { return self.score(im, p.x, p.y, bottom); }
+        let (from, to) = ((-p.y).max(0) as usize, ((bottom.min(im.h) as i32 - p.y).max(0) as usize).min(self.h));
+        if from >= to { return -1.0; }
+        let own: [f64; 5] = std::array::from_fn(|i| self.above[to][i] - self.above[from][i]);
+        let n = own[0];
+        if n < 500.0 { return -1.0; }
+        let rows = from * self.w..to * self.w;
+        let (size, area) = (self.w * self.h, p.w * p.h);
+        let mask = &self.mask[rows.clone()];
+        let mut aa = dot(mask, &p.squares[rows.clone()]) as f64;
+        let (mut bb, mut ab) = (own[4], 0f64);
+        for c in 0..3 {
+            let seen = &p.flat[c * area + rows.start..c * area + rows.end];
+            let sum = dot(mask, seen) as f64;
+            ab += dot(&self.flat[c * size + rows.start..c * size + rows.end], seen) as f64 - sum * own[1 + c] / n;
+            aa -= sum * sum / n;
+            bb -= own[1 + c] * own[1 + c] / n;
+        }
+        if aa < n * 20.0 { return -1.0; } // nearly even picture
+        (ab / (aa * bb + 1.0).sqrt()) as f32
     }
 
     /// Likeness from -1 to 1. Brightness and contrast do not matter, shapes and colours do.
@@ -108,12 +181,18 @@ impl Template {
 /// Scores all templates near one place: quickly for all of them, then precisely for the promising ones.
 fn compare(all: &[Template], im: &Img, x: f32, y: f32, bottom: usize) -> Vec<(u64, f32)> {
     let (x, y) = (x.round() as i32, y.round() as i32);
-    let near = |t: &Template, r: i32, step: usize| (-r..=r).step_by(step)
-        .flat_map(|dy| (-r..=r).step_by(step).map(move |dx| (dx, dy)))
-        .map(|(dx, dy)| t.score(im, x + dx, y + dy, bottom.min(y.max(0) as usize + t.h))).fold(-1.0, f32::max);
-    let mut rough: Vec<(usize, f32)> = all.iter().enumerate().map(|(i, t)| (i, t.score(im, x, y, bottom))).collect();
+    let (w, h) = (all.first().map_or(0, |t| t.w), all.iter().map(|t| t.h).max().unwrap_or(0));
+    let score = |t: &Template, p: &Option<Patch>, dx: i32, dy: i32, bottom: usize| p.as_ref().map_or_else(|| t.score(im, x + dx, y + dy, bottom), |p| t.quick(im, p, bottom));
+    let here = Patch::cut(im, x, y, w, h);
+    let mut rough: Vec<(usize, f32)> = all.iter().enumerate().map(|(i, t)| (i, score(t, &here, 0, 0, bottom))).collect();
     rough.sort_by(|a, b| b.1.total_cmp(&a.1));
-    rough.iter().enumerate().map(|(n, (i, s))| (all[*i].id, if n < 24 { near(&all[*i], 2, 1) } else { *s })).collect()
+    let near = rough.len().min(24);
+    let mut best = vec![-1f32; near];
+    for (dx, dy) in (-2..=2).flat_map(|dy| (-2..=2).map(move |dx| (dx, dy))) {
+        let there = Patch::cut(im, x + dx, y + dy, w, h);
+        for (b, (i, _)) in best.iter_mut().zip(&rough) { *b = b.max(score(&all[*i], &there, dx, dy, bottom.min(y.max(0) as usize + all[*i].h))); }
+    }
+    rough.iter().enumerate().map(|(n, (i, s))| (all[*i].id, if n < near { best[n] } else { *s })).collect()
 }
 
 /// Best id with its score and the score of the best other id.
@@ -721,5 +800,19 @@ mod tests {
         let shop = eyes.look(&{ let mut t = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] }; paste(&mut t, &png("b_shop_top"), 987); t }, &bar("b_items_shop"));
         if !shop.left.is_empty() { wrong.push("players seen while the shop covers them".into()); }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The fast way of comparing gives the same number as the plain one, also when a picture sticks out at the top or the bottom.
+    #[test]
+    fn quick_compares_like_plain() {
+        let wave = |x: usize, y: usize, k: f32| { let v = 120.0 + 90.0 * (x as f32 / (3.0 + k)).sin() * (y as f32 / 5.0 + k).cos(); [v, 255.0 - v, v * 0.6 + 20.0] };
+        let im = Img { w: 120, h: 90, px: (0..120 * 90).map(|i| wave(i % 120, i / 120, 1.0)).collect() };
+        let points = (0..46 * 60).map(|i| (i % 46, i / 46)).filter(|(x, y)| (x * 7 + y * 3) % 11 > 1).map(|(x, y)| (x, y, wave(x + 4, y + 2, 1.3))).collect();
+        let t = Template::laid_out(1, 46, 60, points);
+        for (x, y, bottom) in [(5, 6, usize::MAX), (0, -3, 57), (74, 40, usize::MAX), (30, 1, 63), (-2, 5, 90), (80, 5, 90), (10, 88, 90)] {
+            let plain = t.score(&im, x, y, bottom);
+            let quick = Patch::cut(&im, x, y, 46, 64).map_or(plain, |p| t.quick(&im, &p, bottom));
+            assert!((plain - quick).abs() < 1e-3, "{x} {y}: {plain} {quick}");
+        }
     }
 }
