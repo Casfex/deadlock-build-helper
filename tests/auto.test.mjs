@@ -185,6 +185,12 @@ test('a report seen while you are alive does not count', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look(); r.damage = { gun: 300, spirit: 0 };
   assert.deepEqual(run(t, s, r).s.problems, {});
 });
+test('an effect over a portrait does not turn an enemy into another hero', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look({ souls: { Ivy: 13 } }); s = run(t, s, r).s; assert.equal(s.enemies[1].fed, 2);
+  r.right[1] = { hero: hero('Abrams'), souls: null, me: false }; s = run(t, s, r, 20).s;
+  assert.deepEqual(s.enemies.map((e) => [e.heroId, e.fed]), FOES.map((f) => [hero(f), f === 'Ivy' ? 2 : 0]));
+  r.right[1].souls = 13; s = run(t, s, r, 3).s; assert.equal(s.enemies[1].heroId, hero('Abrams'), 'with souls to read it was wrong before');
+});
 test('the match log writes each look, starts over with a new match, and takes two pictures per death', () => {
   const { makeLog } = require('../js/auto.js'), sent = []; let now = new Date(2026, 11, 22, 23, 5, 7);
   const rec = makeLog((c, a) => { sent.push([c, a]); return Promise.resolve(); }, () => ({ item: 1 }), () => (now = new Date(+now + 4000)));

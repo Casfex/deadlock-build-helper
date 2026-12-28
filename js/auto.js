@@ -101,6 +101,8 @@
       if (all.length !== 12) return false;
       all.forEach((p, i) => {
         const s = m.slots[i];
+        // Heroes do not change during a match. Another face on a place that is known, without souls to read, is an effect over the portrait.
+        if (s.hero && p.hero && p.hero !== s.hero && !(p.souls > 0)) return;
         if (p.hero && DATA.heroes[p.hero]) {
           s.count = p.hero === s.next ? s.count + 1 : 1;
           s.next = p.hero;
