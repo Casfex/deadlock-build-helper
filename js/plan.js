@@ -14,7 +14,7 @@
   const ASK = [3200, 12000]; // souls spent from which a section that asks for a minimum gets it: early, mid. Late: after two late core items
   const SOON = 240; // or this many seconds before the time in its title is over
   const RARE = 3, KNOWN = 20; // leaves out what fewer than 3% of the players of your hero own then; what more of them own gets up to one point extra
-  const MID = 6400, LATE = 19200, ACTIVES = 4, DEAREST = 6400;
+  const MID = 3200, LATE = 9600, ACTIVES = 4, DEAREST = 6400;
   const PHASE = { early: 0, mid: 1, late: 2 };
 
   /** The table of data/plan.js, ready to use. */
