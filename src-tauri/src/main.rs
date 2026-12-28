@@ -100,7 +100,7 @@ fn see_now(eyes: &see::Eyes, camera: &mut screen::Camera) -> Option<see::Reading
     let mut r = eyes.look(&top, &bar);
     r.how = how;
     let before = std::time::Instant::now();
-    let area = if r.someone_down() { camera.grab_report() } else { None };
+    let area = if r.report_may_show() { camera.grab_report() } else { None };
     copying += before.elapsed();
     if let Some(area) = &area { eyes.look_at_report(area, &mut r); }
     *LAST_TOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(top);

@@ -173,8 +173,11 @@ pub struct Glance {
 }
 
 impl Reading {
-    /// Someone in your team has a grey portrait: maybe you, so the damage report may be on screen.
-    pub fn someone_down(&self) -> bool {
+    /// The damage report may be on screen. Your portrait can still be readable then, and the top bar can be gone; only the shop hides the report.
+    pub fn report_may_show(&self) -> bool { !self.shop || self.someone_down() }
+
+    /// Someone in your team has a grey portrait: maybe you.
+    fn someone_down(&self) -> bool {
         let team = match self.enemy { Some("right") => &self.left, Some(_) => &self.right, None => return false };
         team.iter().any(|p| p.hero.is_none())
     }

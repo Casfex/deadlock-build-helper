@@ -157,17 +157,17 @@ test('what killed you stops counting after a long time without dying, and what y
   s = run(t, s, look(), 90).s; assert.deepEqual(s.problems, { spirit: true });
   const o = run(t, s, look(), 30); assert.deepEqual(o.s.problems, {}); assert.equal(o.says.filter((x) => x.startsWith('You have not died for a while')).length, 1);
   s = run(t, { ...o.s, problems: { gun: true } }, look(), 150).s; assert.deepEqual(s.problems, { gun: true });
-  s = run(t, { ...s, problems: {} }, dead(0, 300)).s; assert.deepEqual(s.problems, { spirit: true }, 'dying to it again marks it again');
+  s = run(t, { ...s, problems: {} }, dead(0, 340)).s; assert.deepEqual(s.problems, { spirit: true }, 'dying to it again marks it again');
 });
 test('an even mix marks nothing, and your own choice about damage stays', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
   s = run(t, s, dead(100, 100)).s; assert.deepEqual(s.problems, {});
   s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; s = run(t, s, look()).s; assert.deepEqual(s.problems, { gun: true });
-  s = run(t, { ...s, problems: {} }, dead(400, 0)).s; s = run(t, s, look()).s; s = run(t, s, dead(400, 0)).s; assert.deepEqual(s.problems, {});
+  s = run(t, { ...s, problems: {} }, dead(440, 0)).s; s = run(t, s, look()).s; s = run(t, s, dead(480, 0)).s; assert.deepEqual(s.problems, {});
 });
 test('who did most of the damage in two of your last three deaths is the one who kills you, and that alone changes no advice', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
-  const die = (by) => { const r = dead(100, 100); r.by = by; const o = run(t, s, r, 3), k = t.step(r, o.s).killers; s = run(t, o.s, look()).s; return { k, says: o.says }; };
+  let n = 0; const die = (by) => { n += 20; const r = dead(100 + n, 100 + n); r.by = by; const o = run(t, s, r, 3), k = t.step(r, o.s).killers; s = run(t, o.s, look()).s; return { k, says: o.says }; };
   assert.deepEqual(die([[hero('Seven'), 300], [hero('Ivy'), 100]]).k, []); // once is not enough
   const two = die([[hero('Haze'), 900], [hero('Seven'), 120], [hero('Ivy'), 130]]); // Haze is in your own team, so not counted
   assert.deepEqual(two.k, [hero('Seven')]); assert.equal(two.says.filter((x) => x.startsWith('Seven did most')).length, 1);
@@ -181,9 +181,18 @@ test('an enemy far ahead of you is strong, also when the whole enemy team is ric
   s = run(t, s, r, 6).s; assert.deepEqual(s.enemies.map((e) => e.fed), [0, 0, 1, 0, 0, 0]);
   r.left[5].souls = 11; s = run(t, s, r, 6).s; assert.ok(s.enemies.every((e) => e.fed === 0));
 });
-test('a report seen while you are alive does not count', () => {
-  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look(); r.damage = { gun: 300, spirit: 0 };
-  assert.deepEqual(run(t, s, r).s.problems, {});
+test('a new report is a death, also when your portrait can still be read; the same report again is not', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look({ items: ['Extra Health'] }); r.damage = { gun: 300, spirit: 0 };
+  const first = t.step(r, s); assert.equal(first.dead, true); assert.ok(first.says.some((x) => x.startsWith('You died to 100% gun'))); assert.deepEqual(first.state.problems, { gun: true });
+  s = run(t, first.state, look(), 12).s;
+  const later = t.step({ ...r, damage: { gun: 304, spirit: 0 } }, s); assert.equal(later.dead, false); assert.deepEqual(later.says, []); // looked at your last death again
+  s = run(t, later.state, look(), 3).s; assert.equal(t.step({ ...r, damage: { gun: 90, spirit: 200 } }, s).dead, true);
+});
+test('a report without the top bar counts only with the face of an enemy in it, and not in the shop', () => {
+  const bare = (o) => ({ ...look(), left: [], right: [], enemy: null, damage: { gun: 300, spirit: 0 }, by: [[hero('Seven'), 300]], ...o });
+  const go = (o) => { const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look()), x = t.step(bare(o), s); return [x.dead, !!x.state.problems.gun]; };
+  assert.deepEqual(go({}), [true, true]); assert.deepEqual(go({ by: [] }), [false, false]); assert.deepEqual(go({ by: [[hero('Haze'), 300]] }), [false, false], 'a teammate');
+  assert.deepEqual(go({ shop: true }), [false, false]);
 });
 test('an effect over a portrait does not turn an enemy into another hero', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look({ souls: { Ivy: 13 } }); s = run(t, s, r).s; assert.equal(s.enemies[1].fed, 2);
