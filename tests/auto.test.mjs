@@ -252,7 +252,12 @@ test('finds you when your own portrait hides the mark', () => {
 test('an item that is dark while it recharges stays, a sold one goes', () => {
   const at = (purse, ...items) => ({ ...look({ items }), purse }), t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(5000), 3);
   s = run(t, s, at(1000, 'Slowing Hex'), 3).s; assert.equal(s.owned.length, 1); s = run(t, s, at(1100, 'Extra Health'), 10).s; assert.ok(s.owned.includes(item('Slowing Hex')));
-  s = run(t, s, at(2700, 'Extra Health'), 3).s; assert.ok(!s.owned.includes(item('Slowing Hex')));
+  s = run(t, s, at(1900, 'Extra Health'), 3).s; assert.ok(!s.owned.includes(item('Slowing Hex'))); // half of 1,600 came back
+});
+test('souls from a kill are not taken for a sale', () => {
+  const at = (purse, ...items) => ({ ...look({ items }), purse }), t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(5000), 3);
+  s = run(t, s, at(3000, 'Quicksilver Reload', 'Extra Health'), 3).s; assert.ok(s.owned.includes(item('Quicksilver Reload')));
+  s = run(t, s, at(4356, 'Extra Health'), 6).s; assert.ok(s.owned.includes(item('Quicksilver Reload')));
 });
 test('the practice range chooses no hero and marks no items', () => {
   const t = makeTracker(DATA, ENGINE), r = look({ items: ['Extra Spirit'] });

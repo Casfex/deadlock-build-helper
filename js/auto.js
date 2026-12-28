@@ -382,11 +382,13 @@
           says.push(DATA.items[id].name + ' is not in your item bar, so it is off the list');
         }
         const carried = [...m.carried.owned].filter((id) => state.owned.includes(id));
+        // The most that selling everything out of sight pays, plus some income. More at once is a kill or an objective, not a sale.
+        const sale = state.owned.filter((id) => !there.includes(id)).reduce((sum, id) => sum + DATA.items[id].cost / 2, 0) + 300;
         for (const id of new Set([...m.auto, ...m.ignored, ...carried])) {
           if (there.includes(id) || r.maybe.includes(id) || !there.length) { m.missing.delete(id); continue; }
           m.missing.set(id, (m.missing.get(id) || 0) + 1);
           // Selling gives souls back, and an upgrade uses its parts. Otherwise the icon is probably dark while it recharges.
-          const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4);
+          const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4 && p - m.purses[i - 1] <= sale);
           const usedUp = there.some((x) => inside(x).has(id));
           if (m.missing.get(id) < (m.purses.length < 2 || back || usedUp || replaced(id) ? GONE : 15)) continue;
           m.missing.delete(id); m.auto.delete(id); m.ignored.delete(id); m.carried.owned.delete(id);
