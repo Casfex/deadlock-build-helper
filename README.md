@@ -127,7 +127,7 @@ All of this comes from 84,000 public matches; make it again with the scripts in 
 "How to play this build" adds what fits you: up to three items, how to behave in each part of the match, what costs you the most in your last matches, and what every item with a key does and when to press it.
 During the match it follows the order of that build. Only a counter goes in between, and only when it does clearly better against this enemy team. The best counter wins: one from the build itself, or at most two from outside it when those are clearly better. "Copy" on "Your match" copies the build you use now: of a public build the number, to look it up in the Build Browser of the game.
 
-**Looking ahead.** While it watches your match, `js/plan.js` works out which purchases, in which order, make you strongest over the next 25 minutes: win chance first, then kills, damage and souls (`data/plan.js`, learned from 168,000 matches of 1 to 14 December 2026).
+**Looking ahead.** While it watches your match, `js/plan.js` works out which purchases, in which order, make you strongest over the next 25 minutes: win chance first, then kills, damage and souls (`data/plan.js`, learned from 276,000 matches of 1 to 27 December 2026; kills, damage and souls from the 168,000 of 1 to 14 December).
 It knows your souls, what everybody earns on average, and which item can be paid when. It stays inside the rules of your build: core items in the order of the parts (and left to right where the build says so), at most one counter in a row while core items are left, no item that hardly anybody on your hero buys, and it keeps the item it promised unless another plan is clearly better.
 Without a watched match, or with a part of the match picked by hand, `js/engine.js` advises by itself. So it does when you mark what is hurting you, or keep dying to spirit damage, and you have no answer to that yet.
 
@@ -138,6 +138,7 @@ How well does the advice do? Tested once on 19 to 27 December, days it had not l
 It also follows what the author writes above a part: "at least 1" or "always 1" is bought at its moment in that part of the match, "pick 1" stops at one, and "if sub 18 mins" is only advised when you can pay it before minute 18.
 When all slots are full and no swap in the build makes you stronger, it says to keep your items. Both made no measurable difference in win chance on earlier days (0.00 +- 0.01).
 After that test it also learned to follow "left to right" in a build and a few mistakes were taken out; on earlier days that made no measurable difference (-0.08 +- 0.10).
+Later the middle and late part of a build were opened sooner (at 3,200 and 9,600 souls spent instead of 6,400 and 19,200) and more days were added to learn from. Calculated the same way on 15 to 18 December, 1,200 players: +0.41 +- 0.14 points together. The sooner parts alone gave +0.27 +- 0.11 there and +0.18 +- 0.11 on 19 to 27 December. The table in the app was then learned on all these days, so no days are left to test that one on.
 Nobody has played matches with it to compare yet. Better players may also buy other items for reasons these numbers cannot see.
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
