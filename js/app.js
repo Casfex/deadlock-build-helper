@@ -46,6 +46,7 @@
         .filter((x) => isObj(x) && ids([x.itemId]).length)
         .map((x) => ({ itemId: x.itemId, consumed: ids(x.consumed), skipped: x.skipped === true }));
       out.later = (Array.isArray(s.later) ? s.later : []).filter((x) => isObj(x) && DATA.items[x.id] && PHASES.includes(x.phase)).map((x) => ({ id: x.id, phase: x.phase }));
+      if (Array.isArray(s.plan)) out.plan = ids(s.plan);
       if (isObj(s.advice) && DATA.items[s.advice.id] && Number.isInteger(s.advice.at) && Number.isInteger(s.advice.seen)) out.advice = { id: s.advice.id, at: s.advice.at, seen: s.advice.seen };
       return out;
     }
@@ -355,18 +356,32 @@
   const sell = (id) => act('Sold ' + item(id).name, ENGINE.sell(state, id));
   const skip = (id) => act('Skipped ' + item(id).name, ENGINE.skip(state, id));
 
+  /* ---------- advice ---------- */
+  // match = what the app sees of the match: { sec, souls, purse, mean, foes }. With it js/plan.js looks ahead; without it js/engine.js advises by itself.
+  let match = null;
+  let TABLE = null, ahead = null;
+  try { TABLE = g.DBH_PLAN.ready(g.DBH_PLAN_TABLE); ahead = g.DBH_PLAN.makePlanner(TABLE, DATA.items); } catch (e) { console.error(e); }
+  function advise(s) {
+    const r = ENGINE.recommend(s, DATA, KNOW);
+    if (!ahead || waiting || !match || match.hero !== s.build.heroId) return r;
+    try { return g.DBH_PLAN.overlay(ahead, s, DATA, KNOW, ENGINE, r, match, g.DBH_APP && g.DBH_APP.hurt); }
+    catch (e) { console.error(e); return r; }
+  }
+  const keyOf = (r) => (r && r.next ? [r.next.itemId, r.slots.sell, r.plan ? r.plan[1] : ''].join() : '');
+
   /* ---------- render ---------- */
   let announced = '';
   function render(prefix) {
     document.body.classList.toggle('waiting', waiting);
     try {
-      result = ENGINE.recommend(state, DATA, KNOW);
+      result = advise(state);
       const passed = state.later, kept = ENGINE.letGo(state, DATA, result);
       if (kept !== state) { state = kept; save(); }
-      if (kept.later !== passed) result = ENGINE.recommend(state, DATA, KNOW);
+      if (kept.later !== passed) result = advise(state);
+      if (result.plan && String(result.plan) !== String(state.plan)) { state = { ...state, plan: result.plan }; save(); } // the promise for the next look
     }
     catch (e) { console.error(e); result = null; }
-    try { coming = ENGINE.after(state, DATA, KNOW, result); }
+    try { coming = result && result.plan ? result.then : ENGINE.after(state, DATA, KNOW, result); }
     catch (e) { console.error(e); coming = null; }
     renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
@@ -433,7 +448,7 @@
       askNew
         ? h('div', { class: 'ask', role: 'group', 'aria-label': 'Start a new match?' },
           h('span', {}, 'Clear items and enemies?'),
-          h('button', { type: 'button', class: 'btn danger', 'data-k': 'new-yes', on: { click: () => act('Started a new match', ENGINE.newState(state.build)) } }, 'New match'),
+          h('button', { type: 'button', class: 'btn danger', 'data-k': 'new-yes', on: { click: () => { match = null; act('Started a new match', ENGINE.newState(state.build)); } } }, 'New match'),
           h('button', { type: 'button', class: 'btn', 'data-k': 'new', on: { click: () => { askNew = false; renderTop(); } } }, 'Keep playing'))
         : h('button', { type: 'button', class: 'btn new', 'data-k': 'new', title: 'New match', 'aria-label': 'New match', on: { click: () => { askNew = true; renderTop(); } } }, icon('fresh'), h('span', { class: 'wide' }, 'New match'))
     );
@@ -906,7 +921,7 @@
     if (waiting && auto !== true) state = ENGINE.newState(state.build);
     waiting = false;
     const same = build.heroId === state.build.heroId;
-    const next = same ? { ...state, build, skipped: [], later: [], advice: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
+    const next = same ? { ...state, build, skipped: [], later: [], advice: null, plan: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
@@ -1066,6 +1081,21 @@
     setKillers(list) { if (list.join() !== killers.join()) { killers = list; renderEnemies(); } },
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     waiting: () => waiting, wait,
+    /** What the page advises now, for the match log. */
+    advised: () => result,
+    /** What the app sees of the match, before it changes your items. Keeps the last known numbers while something cannot be read. */
+    watch(out, minutes) {
+      if (!out || out.other || (out.says || []).includes('New match')) match = null;
+      if (!out || !TABLE) return;
+      if (!(out.souls > 0) || !(out.mean > 0)) { if (match && out.purse != null) match = { ...match, purse: out.purse }; return; }
+      // Your souls out of sight for a while: what you had, and what came in since.
+      const purse = out.purse != null ? out.purse : match ? Math.max(0, match.purse + out.souls - match.souls) : null;
+      if (purse === null) return;
+      const known = minutes > 0 && minutes < 120 ? minutes * 60 : g.DBH_PLAN.secondOf(TABLE, out.mean);
+      match = { sec: Math.max(60, known), hero: out.state.build.heroId, souls: out.souls, purse, mean: out.mean, foes: out.state.enemies.map((e) => e.heroId).filter(Boolean) };
+    },
+    /** Draws again when the numbers of the match change the advice. */
+    refresh() { if (!waiting && match && keyOf(advise(state)) !== keyOf(result)) render(); },
     /** Which free Broker item waits for you now. match = when it started. Returns the tier, or null. */
     broker(minutes, match) {
       const tier = g.DBH_BROKER ? g.DBH_BROKER.ready(minutes) : null;
@@ -1075,7 +1105,7 @@
       return now;
     },
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
-    lobby(build, byHand) { waiting = false; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
+    lobby(build, byHand) { waiting = false; match = null; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => (k === 'mobile' ? 'enemies who are hard to catch' : threatLabel(k).toLowerCase())) } : null; },
     setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon, gameText, toClipboard }

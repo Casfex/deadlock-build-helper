@@ -1,0 +1,236 @@
+// Looks ahead: which purchases, in which order and at which moment, make you strongest over the next 25 minutes?
+// Every item earns its worth (data/plan.js: win chance, kills, damage and souls, per hero and moment, plus a little for the enemies) from the moment you can pay
+// it. The search keeps the best few plans at every step, inside the rules of your build. The plan of the last look stays until a new one is clearly better.
+// Only used while the app watches a match, because it needs the time and everybody's souls. Otherwise js/engine.js advises by itself.
+// Tested on days it had not learned from: numbers in README.md, "Looking ahead".
+(function (g) {
+  const TAU = 1200, HORIZON = 1500, STEP = 30, STEPS = HORIZON / STEP; // seconds: how fast later counts less, how far it looks, in steps of
+  const DEPTH = 6, WIDTH = 8, FIRST = 2; // purchases ahead, plans kept per step, plans kept per first purchase
+  const FOE = 0.67; // the part of the numbers against enemies that held on new days
+  const STICK = 0.8; // points a new plan has to be better before the advice changes
+  const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
+  const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
+  const DEAR = 3200, DEAR_FROM = 12000; // a counter above this only from so many souls spent, while core items are left
+  const RARE = 3, KNOWN = 20; // leaves out what fewer than 3% of the players of your hero own then; what more of them own gets up to one point extra
+  const MID = 6400, LATE = 19200, ACTIVES = 4, DEAREST = 6400;
+  const PHASE = { early: 0, mid: 1, late: 2 };
+
+  /** The table of data/plan.js, ready to use. */
+  function ready(j) {
+    return { ...j, own: Float32Array.from(j.own, (x) => x / 10), foe: Float32Array.from(j.foe, (x) => x / 100) };
+  }
+
+  const line = (points, x) => {
+    let k = 0;
+    while (k + 2 < points.length && points[k + 1][0] <= x) k++;
+    const [a, b] = points[k], [c, d] = points[k + 1];
+    return b + (d - b) * (x - a) / (c - a);
+  };
+  /** The second of the match at which players have this many souls on average, for when the app does not know when the match started. */
+  function secondOf(T, souls) {
+    let sec = 60;
+    while (sec < 3600 && line(T.curve, sec) < souls) sec += 10;
+    return sec;
+  }
+
+  /** advise(state, { sec, souls, purse, mean, foes: [heroId] }) => { id, sell, plan: [item ids] }, or null when nothing helps. */
+  function makePlanner(T, items) {
+    const NI = T.items.length, NA = T.at.length, ix = new Map(T.items.map((id, i) => [id, i]));
+    const it = T.items.map((id) => items[id] || { cost: Infinity }); // gone from the game: too dear to ever be advised
+    const cost = it.map((x) => x.cost), act = it.map((x) => x.active === true), rowOf = new Map(T.heroes.map((h, i) => [h, i]));
+    const parts = it.map((x) => (x.components || []).map((c) => ix.get(c)).filter((c) => c >= 0));
+    const tree = it.map((_, i) => { const all = new Set(), walk = (x) => { for (const c of parts[x]) if (!all.has(c)) { all.add(c); walk(c); } }; walk(i); return [...all]; });
+    const OWN = new Uint8Array(NI), SUB = new Uint8Array(NI), SOLD = new Uint8Array(NI);
+    const momentOf = (sec) => { let a = 0; while (a + 1 < NA && T.at[a + 1] <= sec) a++; return a; };
+    // How much every step counts, and how much is still to come from a step on.
+    const weight = new Float64Array(STEPS + 1), left = new Float64Array(STEPS + 2);
+    let sum = 0;
+    for (let k = 0; k < STEPS; k++) { weight[k] = Math.exp(-(k + 0.5) * STEP / TAU); sum += weight[k]; }
+    for (let k = 0; k < STEPS; k++) weight[k] /= sum;
+    for (let k = STEPS - 1; k >= 0; k--) left[k] = left[k + 1] + weight[k];
+    const phaseAt = (spent) => (spent < MID ? 0 : spent < LATE ? 1 : 2);
+
+    function search(st, c, rare) {
+      const h = rowOf.get(st.build.heroId);
+      if (h === undefined) return null;
+      const now = c.sec, core = new Uint8Array(NI), corePhase = new Uint8Array(NI).fill(9), otherPhase = new Uint8Array(NI).fill(9), listed = [], sections = [];
+      for (const s of st.build.sections) {
+        const phase = PHASE[s.phase] ?? 1, isCore = s.role === 'core', its = [];
+        for (const id of s.items) {
+          const i = ix.get(id);
+          if (i === undefined || cost[i] > DEAREST) continue;
+          if (!listed.includes(i)) listed.push(i);
+          its.push(i);
+          if (isCore) { core[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], phase);
+        }
+        sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its });
+      }
+      const limits = sections.filter((s) => s.max), taken = (s, own) => own.filter((o) => s.its.includes(o) || tree[o].some((p) => s.its.includes(p))).length;
+      const known = (list) => (list || []).map((id) => ix.get(id)).filter((i) => i !== undefined);
+      const own0 = known(st.owned), sold0 = known(st.sold), banned = new Set(known(st.skipped));
+      for (const o of sold0) { banned.add(o); for (const p of tree[o]) banned.add(p); }
+      const cands = listed.filter((i) => !banned.has(i));
+
+      // Money: what comes in follows the usual curve, scaled halfway to how rich you are now.
+      const usual = line(T.curve, now), ratio = Math.sqrt(Math.max(0.3, Math.min(3, c.souls / usual))), income = new Float64Array(STEPS + 1);
+      for (let k = 1; k <= STEPS; k++) income[k] = (line(T.curve, now + k * STEP) - usual) * ratio;
+      /** The step at which you can have paid this much from now on. */
+      const when = (x) => {
+        const need = x - c.purse;
+        if (need <= 0) return 0;
+        if (income[STEPS] <= need) return STEPS + 1;
+        let b = 1;
+        while (income[b] < need) b++;
+        return b - 1 + (need - income[b - 1]) / (income[b] - income[b - 1]);
+      };
+
+      // rest(i)[k]: what item i still earns from step k to the horizon.
+      const memo = new Array(NI), soon = (k) => momentOf(now + k * STEP + 300);
+      const rest = (i) => {
+        if (memo[i]) return memo[i];
+        const r = memo[i] = new Float64Array(STEPS + 2), foe = [0, 0, 0];
+        for (let p = 0; p < 3; p++) for (const e of c.foes) { const q = rowOf.get(e); if (q !== undefined) foe[p] += T.foe[(q * 3 + p) * NI + i] * FOE; }
+        for (let k = STEPS - 1; k >= 0; k--) {
+          const sec = now + (k + 0.5) * STEP, a = momentOf(sec), part = a + 1 < NA && sec > T.at[a] ? (sec - T.at[a]) / (T.at[a + 1] - T.at[a]) : 0, at = (h * NA + a) * NI + i;
+          let v = T.own[at];
+          if (part) v += (T.own[at + NI] - v) * part;
+          r[k] = r[k + 1] + (v + foe[a < 3 ? 0 : a < 5 ? 1 : 2] + Math.min(1, T.use[at] / KNOWN)) * weight[k];
+        }
+        return r;
+      };
+      const from = (r, t) => { if (t >= STEPS) return 0; const k = Math.floor(t); return r[k] + (r[k + 1] - r[k]) * (t - k); };
+      const loss = SELL_COST / Math.max(2000, c.mean), slotsNow = st.slots || 9, most = st.actives || ACTIVES, keeps = known(st.keep);
+      const slotsAt = (t) => (t < 1 ? slotsNow : Math.max(slotsNow, Math.min(12, 9 + Math.floor((c.souls + income[Math.min(STEPS, Math.floor(t))]) / 9000))));
+
+      const bought = known((st.history || []).map((x) => x.itemId));
+      let row = 0;
+      for (let k = bought.length - 1; k >= 0 && !core[bought[k]]; k--) row++;
+      // The item you were promised: it may stay, also when the rules would no longer start with it.
+      const promised = known(st.plan).find((i) => !own0.includes(i) && !own0.some((o) => tree[o].includes(i)));
+
+      /** Every purchase that can follow a plan. */
+      function expand(n, out) {
+        const own = n.own, keep = n.up ? -1 : promised, gone = [];
+        let actives = 0, give = null, shut = null, must = null, coreLeft = false, first = 9;
+        for (const o of own) { OWN[o] = 1; for (const p of tree[o]) SUB[p] = 1; if (act[o]) actives++; }
+        // What was sold on the way does not come back.
+        for (let m = n; m.up; m = m.up) if (m.sold >= 0) { gone.push(m.sold); SOLD[m.sold] = 1; for (const p of tree[m.sold]) SOLD[p] = 1; }
+        for (const s of limits) if (taken(s, s.core ? [...own, ...sold0, ...gone] : own) >= s.max) (shut = shut || []).push(s);
+        const room = (i) => !shut || sections.some((s) => s.its.includes(i) && !shut.includes(s));
+        for (const i of cands) if (core[i] && !OWN[i] && !SUB[i] && !SOLD[i] && room(i)) { coreLeft = true; first = Math.min(first, corePhase[i]); }
+        const phase = phaseAt(n.spent), upTo = Math.max(phase, first === 9 ? 2 : first);
+        // Late sections that ask for a minimum, once you have two late core items.
+        if (phase === 2 && sections.reduce((a, s) => a + (s.core && s.phase === 2 ? taken(s, own) : 0), 0) >= 2) must = sections.filter((s) => !s.core && s.phase === 2 && s.min && taken(s, own) < s.min);
+        for (const i of cands) {
+          if (OWN[i] || SUB[i] || SOLD[i] || !room(i)) continue;
+          const counter = !core[i], stays = i === keep;
+          if (!stays && coreLeft) {
+            if (counter ? otherPhase[i] > phase : corePhase[i] > upTo) continue;
+            if (counter && cost[i] > DEAR && n.spent < DEAR_FROM) continue;
+            const enough = (n.counters + 1 > 1 && n.counters + 1 > COUNTERS * (n.count + 1)) || n.row + 1 > IN_A_ROW;
+            if (counter && enough && !(must && must.some((s) => s.its.includes(i)))) continue;
+          }
+          // "Left to right" in the title of a core part.
+          if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o)))) continue;
+          const uses = tree[i].filter((p) => OWN[p] && !(SUB[p] && tree[i].some((q) => OWN[q] && tree[q].includes(p)))); // a part of a part you own stays
+          let back = 0, used = 0, usedActive = 0, sold = -1;
+          for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
+          let x = n.x + cost[i] - back, t = when(x);
+          const tooActive = act[i] && actives - usedActive >= most;
+          if (tooActive || own.length - used >= slotsAt(t)) {
+            if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
+            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o));
+            if (!spare) continue;
+            sold = spare[1]; x -= cost[sold] / 2; t = when(x);
+          }
+          if (t >= STEPS) continue;
+          t = Math.max(t, n.t);
+          if (!stays && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
+          let value = n.value + from(rest(i), t);
+          for (const p of uses) value -= from(rest(p), t);
+          if (sold >= 0) value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
+          out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, own: null });
+        }
+        for (const o of own) { OWN[o] = 0; for (const p of tree[o]) SUB[p] = 0; }
+        for (const o of gone) { SOLD[o] = 0; for (const p of tree[o]) SOLD[p] = 0; }
+      }
+
+      const start = { own: own0, spent: [...own0, ...sold0].reduce((a, o) => a + cost[o], 0), x: 0, t: 0, value: own0.reduce((a, o) => a + rest(o)[0], 0), counters: bought.filter((i) => !core[i]).length, count: bought.length, row, up: null, first: -1, sold: -1 };
+      const best = new Map(); // the best plan per first purchase
+      let beam = [start];
+      for (let d = 0; d < DEPTH; d++) {
+        const out = [], perFirst = new Map(), same = new Set(), cap = d ? FIRST * Math.max(1, Math.floor(WIDTH / 4)) : 1;
+        for (const n of beam) expand(n, out);
+        if (!out.length) break;
+        out.sort((a, b) => b.value - a.value);
+        beam = [];
+        let mine = 0;
+        for (const n of out) {
+          const k = n.first, had = best.get(k), many = perFirst.get(k) || 0;
+          if (!had || n.value > had.value) best.set(k, n);
+          if (beam.length >= WIDTH && (k !== promised || mine >= 2)) continue;
+          if (many >= cap && k !== promised) continue;
+          n.own = [...n.up.own.filter((o) => o !== n.sold && !n.uses.includes(o)), n.i];
+          // The same items in another order count once, but the plan that starts with the promised item always stays in the race.
+          const key = (k === promised) + '|' + n.x + '|' + n.own.slice().sort((a, b) => a - b).join();
+          if (same.has(key)) continue;
+          same.add(key); perFirst.set(k, many + 1); beam.push(n);
+          if (k === promised) mine++;
+        }
+      }
+      let top = null;
+      for (const n of best.values()) if (!top || n.value > top.value) top = n;
+      const stay = promised === undefined ? null : best.get(promised);
+      if (top && stay && stay.value >= top.value - STICK) top = stay;
+      if (!top || top.value < start.value) return null;
+      const plan = [];
+      let sell = null;
+      for (let n = top; n.up; n = n.up) { plan.unshift(T.items[n.i]); sell = n.sold >= 0 ? T.items[n.sold] : null; }
+      return { id: plan[0], sell, plan };
+    }
+    return (st, c) => search(st, c, RARE) || search(st, c, 0);
+  }
+
+  const short = (text, max) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text);
+
+  /** The advice of js/engine.js (result) with the look-ahead on top. match = { sec, souls, purse, mean, foes }, null while the app does not watch a match.
+   *  A phase you picked by hand keeps the advice of the engine. So does a problem without any answer among your items yet, when you marked it yourself or
+   *  when it is spirit damage: against gun damage buying the answer first did not win more. marked = the problems the damage report marked. */
+  function overlay(plan, state, data, knowledge, ENGINE, result, match, marked = []) {
+    if (!match || !result || state.phase !== 'auto') return result;
+    const treeOf = (id, all = new Set()) => { all.add(id); for (const c of (data.items[id] || {}).components || []) if (!all.has(c)) treeOf(c, all); return all; };
+    // What you passed by several times (letGo of the engine) waits until the next phase, unless nothing else is left.
+    const answersTo = (key) => { const good = ((knowledge.threats || {})[key] || {}).items || []; return state.owned.filter((id) => data.items[id] && [...treeOf(id)].some((x) => good.includes(x))); };
+    // Never sell the only answer to a problem that is marked.
+    const keep = Object.keys(state.problems || {}).filter((k) => state.problems[k]).map(answersTo).filter((x) => x.length === 1).flat();
+    const st = { ...state, slots: result.slots.max, actives: ENGINE.activeLimit(knowledge), keep };
+    const later = (state.later || []).filter((x) => x.phase === result.phase).map((x) => x.id), was = result.next;
+    const q = (later.length && plan({ ...st, skipped: [...(state.skipped || []), ...later] }, match)) || plan(st, match);
+    if (!q) return result;
+    if (was && was.threat && (state.problems || {})[was.threat] && (was.threat === 'spirit' || !marked.includes(was.threat))) {
+      const good = ((knowledge.threats || {})[was.threat] || {}).items || [], answers = (x) => [...treeOf(x)].some((id) => good.includes(id));
+      if (!answers(q.id) && !answersTo(was.threat).length) return result;
+    }
+    const buying = (s, id, sell) => ENGINE.buy(sell ? ENGINE.sell(s, sell) : s, id, data), slots = { ...result.slots, sell: q.sell };
+    delete slots.active;
+    if (q.sell && slots.used < slots.max) slots.active = ENGINE.activeLimit(knowledge);
+    const room = result.slots && result.slots.sell ? (result.slots.active ? 'active' : 'slots') : null;
+    const others = [...(was ? [{ ...was, sell: result.slots.sell, room, limit: result.slots.active || result.slots.max }] : []), ...result.alternatives];
+    const same = others.find((p) => p.itemId === q.id), sections = state.build.sections.filter((s) => s.items.includes(q.id)), section = sections.find((s) => s.role === 'core') || sections[0];
+    const kind = section.role === 'core' ? 'core' : 'counter', name = short(section.name, 28);
+    const foe = kind === 'counter' ? match.foes.map((h) => [((knowledge.foe || {})[h] || {})[q.id] || 0, h]).sort((a, b) => b[0] - a[0])[0] : null;
+    const reason = same ? same.reason : kind === 'core' ? `Core item from "${name}". Players of your hero get the most out of it at this moment.`
+      : `Helps your hero most at this moment${foe && foe[0] > 0 && data.heroes[foe[1]] ? `, best against ${short(data.heroes[foe[1]].name, 24)}` : ''}.`;
+    const next = { itemId: q.id, kind, threat: same ? same.threat : null, section: section.name, pay: ENGINE.payFor(data, q.id, state.owned), reason };
+    const then = q.plan[1];
+    return {
+      ...result, next, slots, plan: q.plan,
+      then: then ? { itemId: then, pay: ENGINE.payFor(data, then, buying(state, q.id, q.sell).owned) } : null,
+      alternatives: others.filter((p) => p.itemId !== q.id).slice(0, 3), passedOver: (result.passedOver || []).filter((id) => id !== q.id),
+    };
+  }
+
+  const X = { ready, makePlanner, secondOf, overlay };
+  g.DBH_PLAN = X;
+  if (typeof module !== 'undefined') module.exports = X;
+})(typeof window !== 'undefined' ? window : globalThis);

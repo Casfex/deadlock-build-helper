@@ -127,6 +127,17 @@ All of this comes from 84,000 public matches; make it again with the scripts in 
 "How to play this build" adds what fits you: up to three items, how to behave in each part of the match, what costs you the most in your last matches, and what every item with a key does and when to press it.
 During the match it follows the order of that build. Only a counter goes in between, and only when it does clearly better against this enemy team. The best counter wins: one from the build itself, or at most two from outside it when those are clearly better. "Copy" on "Your match" copies the build you use now: of a public build the number, to look it up in the Build Browser of the game.
 
+**Looking ahead.** While it watches your match, `js/plan.js` works out which purchases, in which order, make you strongest over the next 25 minutes: win chance first, then kills, damage and souls (`data/plan.js`, learned from 168,000 matches of 1 to 14 December 2026).
+It knows your souls, what everybody earns on average, and which item can be paid when. It stays inside the rules of your build: core items in the order of the parts (and left to right where the build says so), at most one counter in a row while core items are left, no item that hardly anybody on your hero buys, and it keeps the item it promised unless another plan is clearly better.
+Without a watched match, or with a part of the match picked by hand, `js/engine.js` advises by itself. So it does when you mark what is hurting you, or keep dying to spirit damage, and you have no answer to that yet.
+
+How well does the advice do? Tested once on 19 to 27 December, days it had not learned from, against the advice of before:
+- Calculated from what items did for real players at equal souls, 2,400 players: +1.30 +- 0.23 points of win chance. The advice of before did no better than buying the build left to right (+0.06 +- 0.10).
+- Real players who bought what the new advice said against those who bought what the old one said, 43,627 purchases: +0.23 +- 0.78 points per purchase. So not worse, but not proven better this way.
+- Estimated on earlier days: 0.09 more kills and 360 more damage per 10 minutes, with as many gun and spirit items as before (66%).
+After that test it also learned to follow "left to right" in a build and a few mistakes were taken out; on earlier days that made no measurable difference (-0.08 +- 0.10).
+Nobody has played matches with it to compare yet. Better players may also buy other items for reasons these numbers cannot see.
+
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
 
@@ -147,7 +158,8 @@ From screen to advice:
 2. `see.rs` compares them with the pictures from your own Deadlock folder (`pak.rs` reads those) and `report.rs` reads the damage report.
 3. `js/auto.js` turns those looks into facts: who the enemies are, what you bought or sold, who is getting strong.
 4. `js/engine.js` picks the next item from your build, the counters in `data/knowledge.js` and the results of real matches in `data/evidence.js`.
-5. `js/coach.js` picks the one line that matters now, and `js/app.js` draws it all.
+5. `js/plan.js` looks ahead with those facts and `data/plan.js`, and decides which item of the build comes first.
+6. `js/coach.js` picks the one line that matters now, and `js/app.js` draws it all.
 
 **What it costs your PC** (measured on a Ryzen 9 5900X with an RTX 2070): one look takes about 0.2 seconds of one processor core, every 4 seconds.
 That is about 5% of one core, or 0.2% of that whole processor. It uses about 230 MB of memory and 46 MB of video memory. When Deadlock is not in front it does next to nothing.

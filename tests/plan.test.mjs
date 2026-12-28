@@ -1,0 +1,106 @@
+// The look-ahead of js/plan.js: stays inside the rules of the build, keeps its promise, and leaves the advice of the engine alone where it should.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), K = r('../data/knowledge.js'), E = r('../js/engine.js'), P = r('../js/plan.js'), T = P.ready(r('../data/plan.js'));
+const plan = P.makePlanner(T, D.items), foes = [13, 1, 2, 3, 4, 6], build = D.defaultBuild;
+const at = (sec, more = {}) => { let k = 0; while (T.curve[k + 1] && T.curve[k + 1][0] <= sec) k++; const souls = T.curve[k][1]; return { sec, souls, purse: 800, mean: souls, foes, ...more }; };
+const see = (s, m) => P.overlay(plan, s, D, K, E, E.recommend(s, D, K), m);
+
+test('the table fits the game data', () => {
+  assert.equal(T.own.length, T.heroes.length * T.at.length * T.items.length);
+  assert.equal(T.foe.length, T.heroes.length * 3 * T.items.length);
+  assert.equal(T.use.length, T.own.length);
+  for (const id of T.items) assert.ok(D.items[id], 'unknown item ' + id);
+});
+
+test('a whole match: buys from the build, never too many slots or active items, and never the same item twice', () => {
+  const listed = new Set(build.sections.flatMap((x) => x.items));
+  let s = E.newState(build), paid = 0, back = 0, buys = 0;
+  for (let sec = 60; sec <= 2400; sec += 30) {
+    const k = Math.max(0, T.curve.findIndex(([x]) => x > sec) - 1), [a, b] = T.curve[k], [c, d] = T.curve[k + 1] || [a + 1, b], souls = b + (d - b) * (sec - a) / (c - a);
+    s = { ...s, slots: Math.min(12, 9 + Math.floor(souls / 9000)), enemies: foes.map((heroId) => ({ heroId, fed: 0, lane: false })) };
+    for (let t = 0; t < 5; t++) {
+      const q = plan(s, { sec, souls, purse: souls - paid + back, mean: souls, foes });
+      if (!q) break;
+      s.plan = q.plan;
+      assert.ok(listed.has(q.id)); assert.ok(!s.owned.includes(q.id));
+      const pay = E.payFor(D, q.id, s.owned), sold = q.sell ? D.items[q.sell].cost / 2 : 0;
+      if (q.sell) assert.ok(s.owned.includes(q.sell));
+      if (pay > souls - paid + back + sold) break;
+      s = E.buy(q.sell ? E.sell(s, q.sell) : s, q.id, D); paid += pay; back += sold; buys++;
+      assert.ok(s.owned.length <= s.slots); assert.ok(s.owned.filter((id) => D.items[id].active).length <= 4);
+    }
+  }
+  assert.ok(buys >= 10, 'only ' + buys + ' purchases');
+});
+
+test('the promised item stays while your souls grow', () => {
+  let s = { ...E.newState(build) }, was = null, changes = 0;
+  for (let sec = 300; sec < 360; sec += 5) { const q = plan(s, at(300, { sec, purse: 100 + sec })); s = { ...s, plan: q.plan }; if (was && q.id !== was) changes++; was = q.id; }
+  assert.equal(changes, 0);
+});
+
+test('without a match, or with a phase picked by hand, the engine advises by itself', () => {
+  const s = E.newState(build), alone = E.recommend(s, D, K);
+  assert.deepEqual(see(s, null), alone);
+  const late = { ...s, phase: 'late' };
+  assert.deepEqual(see(late, at(600)), E.recommend(late, D, K));
+});
+
+test('the page gets everything it needs', () => {
+  const s = { ...E.newState(build), enemies: foes.map((heroId) => ({ heroId, fed: 0, lane: false })) }, x = see(s, at(600));
+  assert.ok(x.plan.length > 1); assert.equal(x.next.itemId, x.plan[0]); assert.equal(x.then.itemId, x.plan[1]);
+  assert.equal(x.next.pay, E.payFor(D, x.next.itemId, s.owned)); assert.ok(x.next.reason.length > 10 && x.next.reason.length <= 130);
+  assert.ok(x.alternatives.length <= 3 && x.alternatives.every((p) => p.itemId !== x.next.itemId));
+});
+
+test('a marked problem keeps its counter unless the plan answers it too', () => {
+  for (const problem of ['gun', 'spirit', 'healing']) {
+    const s = { ...E.newState(build), problems: { [problem]: true }, enemies: foes.map((heroId) => ({ heroId, fed: 0, lane: false })) }, alone = E.recommend(s, D, K), x = see(s, at(900));
+    if (!alone.next.threat) continue;
+    const tree = (id) => [id, ...(D.items[id].components || []).flatMap(tree)];
+    assert.ok(tree(x.next.itemId).some((id) => K.threats[problem].items.includes(id)));
+  }
+});
+
+test('with enough souls for several items at once the promised one still stays first', () => {
+  const s = { ...E.newState(build), slots: 9 }, m = at(900, { purse: 6000 }), free = plan(s, m), second = free.plan[1];
+  assert.equal(plan({ ...s, plan: [second] }, m).id, second);
+});
+
+test('what you passed by several times steps back until the next phase', () => {
+  const s = E.newState(build), first = see(s, at(600)), phase = first.phase;
+  assert.notEqual(see({ ...s, later: [{ id: first.next.itemId, phase }] }, at(600)).next.itemId, first.next.itemId);
+  assert.equal(see({ ...s, later: [{ id: first.next.itemId, phase: 'late' }] }, at(600)).next.itemId, first.next.itemId);
+});
+
+test('full now means full: it says what to sell, whatever the souls promise about the next slot', () => {
+  const nine = T.items.filter((id) => D.items[id].cost === 1600 && !build.sections.some((x) => x.items.includes(id))).slice(0, 9);
+  const s = { ...E.newState(build), owned: nine, slots: 9, history: nine.map((itemId) => ({ itemId, consumed: [], skipped: false })) }, x = see(s, at(720, { souls: 9500, purse: 4000 }));
+  assert.ok(x.plan); assert.ok(x.slots.sell || E.payFor(D, x.next.itemId, nine) < D.items[x.next.itemId].cost);
+});
+
+test('an item that left the game does not break anything', () => {
+  const { [T.items[0]]: gone, ...items } = D.items;
+  assert.ok(gone); assert.ok(P.makePlanner(T, items)(E.newState(build), at(600)).id);
+});
+
+test('the only answer to a marked problem is not sold', () => {
+  const answer = K.threats.gun.items.find((id) => T.items.includes(id) && D.items[id].cost === 1600) || K.threats.gun.items.find((id) => T.items.includes(id));
+  const eight = T.items.filter((id) => D.items[id].cost === 1600 && !K.threats.gun.items.includes(id)).slice(0, 8), owned = [answer, ...eight];
+  for (const sec of [720, 1200, 1800]) assert.notEqual(see({ ...E.newState(build), owned, slots: 9, problems: { gun: true } }, at(sec, { purse: 5000 })).slots.sell, answer);
+});
+
+test('"left to right" in a build is followed', () => {
+  const items = T.items.filter((id) => D.items[id].cost === 1600 && !(D.items[id].components || []).length).slice(0, 5);
+  for (const list of [items, items.slice().reverse()]) {
+    const b = { ...build, sections: [{ name: 'Core, left to right', role: 'core', phase: 'early', ordered: true, max: null, min: 0, note: '', items: list }] };
+    assert.equal(plan(E.newState(b), at(600)).id, list[0]);
+  }
+});
+
+test('the second of the match follows from everybody\'s souls', () => {
+  assert.ok(Math.abs(P.secondOf(T, 12138) - 900) <= 10);
+  assert.equal(P.secondOf(T, 0), 60);
+});

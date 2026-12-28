@@ -149,6 +149,12 @@
       return mine && all.length >= 4 ? mine / (all.reduce((a, b) => a + b, 0) / all.length) : null;
     }
 
+    /** Average souls of everybody in the match, once nearly everybody is known. */
+    function everybody() {
+      const all = m.slots.map((_, i) => souls(i)).filter(Boolean);
+      return all.length >= 9 ? Math.round(all.reduce((a, b) => a + b, 0) / all.length * 1000) : 0;
+    }
+
     /** Souls of your team divided by theirs, once nearly everybody is known. */
     function teamLead() {
       if (!m.side) return null;
@@ -438,7 +444,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), lost: lost(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), death: m.lastDeath, dead, alive: !!alive && !dead, killers: killers(), hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), lost: lost(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), mean: everybody(), death: m.lastDeath, dead, alive: !!alive && !dead, killers: killers(), hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     /** The watcher starts again and counts the drops in your souls from one. */
@@ -538,7 +544,7 @@
   let logging = true;
   try { logging = localStorage.getItem('dbh-log') !== 'no'; } catch { /* storage blocked */ }
   const record = makeLog((name, args) => tauri.core.invoke(name, args), (s) => {
-    const { next: n, slots } = g.DBH_ENGINE.recommend(s, DATA, g.DBH_KNOWLEDGE);
+    const { next: n, slots } = app.advised() || g.DBH_ENGINE.recommend(s, DATA, g.DBH_KNOWLEDGE);
     return n && { item: n.itemId, kind: n.kind, sell: slots.sell || undefined };
   });
   logButton.addEventListener('click', () => {
@@ -557,7 +563,7 @@
   const names = (list, folder) => Object.values(list).map((x) => ({ id: x.id, active: x.active === true, file: (String(x.image).split('/images/' + folder + '/')[1] || '').replace(/\.\w+$/, '').replace(folder === 'heroes' ? /_(sm|card)$/ : /$^/, '') })).filter((x) => x.file);
   const tell = () => { tracker.restart(); return tauri.core.invoke('watch', { on, heroes: names(DATA.heroes, 'heroes'), items: names(DATA.items, 'items') }).catch((e) => { bad = String(e); show(); }); };
   button.addEventListener('click', () => {
-    on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setCoach(null, 0);
+    on = failed || !on; failed = false; bad = ''; line = ''; app.setPurse(null); app.setCoach(null, 0); app.watch(null);
     if (!on) { app.wait(false); hush(); } // you mark everything yourself
     try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* storage blocked */ }
     tell(); show();
@@ -623,16 +629,18 @@
   soundButton.addEventListener('click', () => { sound = !sound; try { localStorage.setItem('dbh-sound', sound ? 'yes' : 'no'); } catch { /* storage blocked */ } showSound(); hush(); beep(); });
   showSound();
 
-  tauri.event.listen('watch-failed', (e) => { failed = true; app.wait(false); bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
+  tauri.event.listen('watch-failed', (e) => { failed = true; app.watch(null); app.wait(false); bad = 'Cannot watch the game: ' + e.payload + '. You can still mark things yourself.'; show(); });
   tauri.event.listen('reading', (e) => {
     if (!on || app.busy()) return;
     const before = app.state(), out = tracker.step(e.payload, before);
     if (left && e.payload && !out.other) { left = false; out.says.unshift('New match'); }
     if (out.says.some((t) => t.startsWith('Saw you buy'))) app.sawBuy = Date.now();
     if (out.hurt) app.hurt = out.hurt; // before the page is drawn again
+    app.watch(out, minutesSince(clock)); // before the items change, so the next advice counts with your souls of now
     if (out.state !== before) { if (out.says.length) app.seen(out.says.join('. '), out.state); else app.quiet(out.state); }
     if (app.waiting() && started(out)) app.wait(false);
     if (out.killers) app.setKillers(out.killers);
+    app.refresh();
     app.setPurse(out.purse);
     out.minute = minutesSince(clock); out.broker = app.broker(out.minute, clock);
     if (out.says.includes('New match') || plan === undefined) plan = g.DBH_TABS ? g.DBH_TABS.plan(Date.now() / 1000 - 120) : null; // the same tip for the whole match
@@ -667,6 +675,7 @@
     app.sawBuy = Date.now();
     const text = out.says.join('. ');
     quick.push(text);
+    app.watch(out, minutesSince(clock));
     app.seen(text, out.state);
     app.setPurse(out.purse);
   });
