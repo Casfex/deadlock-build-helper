@@ -119,3 +119,20 @@ test('all slots full and nothing better: keep your items', () => {
   const free = { ...s, owned: s.owned.slice(1) };
   assert.ok(!see(free, at(2040, { purse: 6400, foes: [] })).hold);
 });
+
+test('"at least 1" is bought at its moment in every part of the match, and once is enough', () => {
+  const core = part('Core', 'core', 'mid', HOLLIDAY), ask = part('Mid options (always 1)', 'situational', 'mid', ['Counterspell', 'Veil Walker'], { min: 1 });
+  const s = holly([core, ask], HOLLIDAY.slice(0, 7));
+  const x = see(s, at(900));
+  assert.ok(ask.items.includes(x.next.itemId), D.items[x.next.itemId].name); assert.match(x.next.reason, /at least 1 from "Mid options/);
+  assert.ok(!ask.items.includes(see(holly([core, ask], HOLLIDAY.slice(0, 3)), at(420)).next.itemId), 'too early');
+  assert.ok(core.items.includes(see(E.buy(s, x.next.itemId, D), at(960)).next.itemId));
+});
+
+test('"only before minute 18" is over after minute 18', () => {
+  const list = [part('Core', 'core', 'mid', ['Titanic Magazine', 'Crippling Headshot', 'Spellslinger']), part('get 1 if sub 18 mins', 'situational', 'mid', ['Glass Cannon'], { max: 1, until: 18 })];
+  const s = holly(list, []), gun = byName('Glass Cannon');
+  assert.ok(plan(s, at(900, { purse: 6400 })).plan.includes(gun));
+  assert.ok(!plan(s, at(1100, { purse: 6400 })).plan.includes(gun));
+  assert.ok(!plan(s, at(1000, { purse: 0 })).plan.includes(gun), 'can not be paid in time');
+});

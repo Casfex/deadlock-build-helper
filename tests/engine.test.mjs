@@ -434,6 +434,21 @@ test('normalizeBuild: limits', () => {
   for (const [note, want] of Object.entries(cases)) assert.deepEqual(lim(note), want, note);
 });
 
+test('normalizeBuild: how many and until when, as authors write it', () => {
+  const s = (name, note = '', n = 3) => { const x = norm([cat(name, [10, 11, 12].slice(0, n), note, true), cat('Core', [1])]).sections[0]; return [x.min, x.max, x.until || 0]; };
+  assert.deepEqual(s('get 1 if sub 18 mins'), [0, 1, 18]);
+  assert.deepEqual(s('Mid options/greens (always 1)'), [1, null, 0]);
+  assert.deepEqual(s('Early OPTIONS (always 1 or 2 for green spike)'), [1, 2, 0]);
+  assert.deepEqual(s('Late', 'You will need 1-2 items from this section almost every game.'), [1, 2, 0]);
+  assert.deepEqual(s('Utility', 'You should always get at least one of these items'), [1, null, 0]);
+  assert.deepEqual(s('Damage cut', 'Pick one or both', 2), [0, 2, 0]);
+  assert.deepEqual(s('1 of 2', '', 2), [0, 1, 0]);
+  assert.deepEqual(s('Extras', 'Buy before 10:00'), [0, null, 10]);
+  assert.deepEqual(s('Extras', 'Always 4.8k green'), [0, null, 0]);
+  const phase = (name) => norm([cat(name, [20, 21], '')]).sections[0].phase;
+  assert.deepEqual(['Set (0-9 min)', 'Set (9-20 min)', 'Set 20 - 30 min', 'Set (30+ min)', 'After 20:00'].map(phase), ['early', 'mid', 'late', 'late', 'late']);
+});
+
 test('normalizeBuild: roles, and always some core', () => {
   const b = norm([cat('Early', [1]), cat('Anti-Gun', [10], '', true), cat('Late Options', [40], '', true), cat('Mid', [20], 'get these if they are fed'), cat('Core', [21])]);
   assert.deepEqual(b.sections.map((s) => s.role), ['core', 'counter', 'situational', 'counter', 'core']);

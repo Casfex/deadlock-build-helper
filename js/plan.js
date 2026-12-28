@@ -11,6 +11,8 @@
   const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
   const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
   const DEAR = 3200, DEAR_FROM = 12000; // a counter above this only from so many souls spent, while core items are left
+  const ASK = [3200, 12000]; // souls spent from which a section that asks for a minimum gets it: early, mid. Late: after two late core items
+  const SOON = 240; // or this many seconds before the time in its title is over
   const RARE = 3, KNOWN = 20; // leaves out what fewer than 3% of the players of your hero own then; what more of them own gets up to one point extra
   const MID = 6400, LATE = 19200, ACTIVES = 4, DEAREST = 6400;
   const PHASE = { early: 0, mid: 1, late: 2 };
@@ -33,8 +35,9 @@
     return sec;
   }
 
-  /** advise(state, { sec, souls, purse, mean, foes: [heroId] }) => { id, sell, plan: [item ids] }, { hold: true } when keeping what you have is best, or null when it can not tell. */
-  function makePlanner(T, items) {
+  /** advise(state, { sec, souls, purse, mean, foes: [heroId] }) => { id, sell, plan: [item ids], asked }, { hold: true } when keeping what you have is best,
+   *  or null when it can not tell. asked = the number of the section that asks for this item by its minimum. */
+  function makePlanner(T, items, asking = true) {
     const NI = T.items.length, NA = T.at.length, ix = new Map(T.items.map((id, i) => [id, i]));
     const it = T.items.map((id) => items[id] || { cost: Infinity }); // gone from the game: too dear to ever be advised
     const cost = it.map((x) => x.cost), act = it.map((x) => x.active === true), rowOf = new Map(T.heroes.map((h, i) => [h, i]));
@@ -54,17 +57,18 @@
       const h = rowOf.get(st.build.heroId);
       if (h === undefined) return null;
       const now = c.sec, core = new Uint8Array(NI), corePhase = new Uint8Array(NI).fill(9), otherPhase = new Uint8Array(NI).fill(9), listed = [], sections = [];
-      for (const s of st.build.sections) {
+      st.build.sections.forEach((s, at) => {
         const phase = PHASE[s.phase] ?? 1, isCore = s.role === 'core', its = [];
         for (const id of s.items) {
           const i = ix.get(id);
           if (i === undefined || cost[i] > DEAREST) continue;
           if (!listed.includes(i)) listed.push(i);
           its.push(i);
-          if (isCore) { core[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], phase);
+          if (isCore) { core[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], s.until ? 0 : phase);
         }
-        sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its });
-      }
+        sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its, at, until: !isCore && s.until ? s.until * 60 : Infinity });
+      });
+      const timed = sections.filter((s) => s.until < Infinity);
       const limits = sections.filter((s) => s.max), taken = (s, own) => own.filter((o) => s.its.includes(o) || tree[o].some((p) => s.its.includes(p))).length;
       const known = (list) => (list || []).map((id) => ix.get(id)).filter((i) => i !== undefined);
       const own0 = known(st.owned), sold0 = known(st.sold), banned = new Set(known(st.skipped));
@@ -111,24 +115,29 @@
       /** Every purchase that can follow a plan. */
       function expand(n, out) {
         const own = n.own, keep = n.up ? -1 : promised, gone = [];
-        let actives = 0, give = null, shut = null, must = null, coreLeft = false, first = 9;
+        let actives = 0, give = null, shut = null, coreLeft = false, first = 9;
         for (const o of own) { OWN[o] = 1; for (const p of tree[o]) SUB[p] = 1; if (act[o]) actives++; }
         // What was sold on the way does not come back.
         for (let m = n; m.up; m = m.up) if (m.sold >= 0) { gone.push(m.sold); SOLD[m.sold] = 1; for (const p of tree[m.sold]) SOLD[p] = 1; }
         for (const s of limits) if (taken(s, s.core ? [...own, ...sold0, ...gone] : own) >= s.max) (shut = shut || []).push(s);
-        const room = (i) => !shut || sections.some((s) => s.its.includes(i) && !shut.includes(s));
+        const at = now + n.t * STEP, room = (i) => (!shut && !timed.length) || sections.some((s) => s.its.includes(i) && !(shut && shut.includes(s)) && s.until > at);
         for (const i of cands) if (core[i] && !OWN[i] && !SUB[i] && !SOLD[i] && room(i)) { coreLeft = true; first = Math.min(first, corePhase[i]); }
         const phase = phaseAt(n.spent), upTo = Math.max(phase, first === 9 ? 2 : first);
-        // Late sections that ask for a minimum, once you have two late core items.
-        if (phase === 2 && sections.reduce((a, s) => a + (s.core && s.phase === 2 ? taken(s, own) : 0), 0) >= 2) must = sections.filter((s) => !s.core && s.phase === 2 && s.min && taken(s, own) < s.min);
-        for (const i of cands) {
+        // Sections beside the core that ask for a minimum, when their moment is there: then the choice is only which item of that section.
+        const due = (s) => !s.core && s.min && at < s.until && (at >= s.until - SOON || (s.phase < 2 ? n.spent >= ASK[s.phase] : phase === 2 && (!coreLeft || sections.reduce((a, x) => a + (x.core && x.phase === 2 ? taken(x, own) : 0), 0) >= 2)))
+          && taken(s, [...own, ...sold0, ...gone]) < s.min;
+        const must = asking ? sections.filter(due) : [], had = out.length;
+        const pass = (only) => { for (const i of cands) {
+          const asks = must.find((s) => s.its.includes(i));
+          if (only && !asks && i !== keep) continue;
           if (OWN[i] || SUB[i] || SOLD[i] || !room(i)) continue;
           const counter = !core[i], stays = i === keep;
+          const inTime = timed.some((s) => s.its.includes(i) && s.until > at); // "get 1 if sub 18 mins": only when it is worth it, but nothing holds it back
           if (!stays && coreLeft) {
             if (counter ? otherPhase[i] > phase : corePhase[i] > upTo) continue;
-            if (counter && cost[i] > DEAR && n.spent < DEAR_FROM) continue;
+            if (counter && !asks && !inTime && cost[i] > DEAR && n.spent < DEAR_FROM) continue;
             const enough = (n.counters + 1 > 1 && n.counters + 1 > COUNTERS * (n.count + 1)) || n.row + 1 > IN_A_ROW;
-            if (counter && enough && !(must && must.some((s) => s.its.includes(i)))) continue;
+            if (counter && enough && !asks && !inTime) continue;
           }
           // "Left to right" in the title of a core part.
           if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o)))) continue;
@@ -145,17 +154,20 @@
           }
           if (t >= STEPS) continue;
           t = Math.max(t, n.t);
-          if (!stays && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
+          if (timed.length && !sections.some((s) => s.its.includes(i) && s.until > now + t * STEP)) continue; // too late by the time you can pay it
+          if (!stays && !asks && !inTime && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
           let value = n.value + from(rest(i), t);
           for (const p of uses) value -= from(rest(p), t);
           if (sold >= 0) value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
-          out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, own: null });
-        }
+          out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, asked: n.up ? n.asked : asks ? asks.at : -1, own: null });
+        } };
+        if (must.length) pass(true);
+        if (out.length === had) pass(false);
         for (const o of own) { OWN[o] = 0; for (const p of tree[o]) SUB[p] = 0; }
         for (const o of gone) { SOLD[o] = 0; for (const p of tree[o]) SOLD[p] = 0; }
       }
 
-      const start = { own: own0, spent: [...own0, ...sold0].reduce((a, o) => a + cost[o], 0), x: 0, t: 0, value: own0.reduce((a, o) => a + rest(o)[0], 0), counters: bought.filter((i) => !core[i]).length, count: bought.length, row, up: null, first: -1, sold: -1 };
+      const start = { own: own0, spent: [...own0, ...sold0].reduce((a, o) => a + cost[o], 0), x: 0, t: 0, value: own0.reduce((a, o) => a + rest(o)[0], 0), counters: bought.filter((i) => !core[i]).length, count: bought.length, row, up: null, first: -1, sold: -1, asked: -1 };
       const best = new Map(); // the best plan per first purchase
       let beam = [start];
       for (let d = 0; d < DEPTH; d++) {
@@ -183,11 +195,11 @@
       const stay = promised === undefined ? null : best.get(promised);
       if (top && stay && stay.value >= top.value - STICK) top = stay;
       if (!top) return null;
-      if (top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
+      if (top.asked < 0 && top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
       const plan = [];
       let sell = null;
       for (let n = top; n.up; n = n.up) { plan.unshift(T.items[n.i]); sell = n.sold >= 0 ? T.items[n.sold] : null; }
-      return { id: plan[0], sell, plan };
+      return { id: plan[0], sell, plan, asked: top.asked };
     }
     return (st, c) => { const q = search(st, c, RARE); return q && q.id ? q : search(st, c, 0) || q; };
   }
@@ -225,7 +237,8 @@
     const same = others.find((p) => p.itemId === q.id), sections = state.build.sections.filter((s) => s.items.includes(q.id)), section = sections.find((s) => s.role === 'core') || sections[0];
     const kind = section.role === 'core' ? 'core' : 'counter', name = short(section.name, 28);
     const foe = kind === 'counter' ? match.foes.map((h) => [((knowledge.foe || {})[h] || {})[q.id] || 0, h]).sort((a, b) => b[0] - a[0])[0] : null;
-    const reason = same ? same.reason : kind === 'core' ? `Core item from "${name}". Players of your hero get the most out of it at this moment.`
+    const asks = state.build.sections[q.asked];
+    const reason = asks ? `The build wants at least ${asks.min} from "${short(asks.name, 28)}". This one helps your hero most now.` : same ? same.reason : kind === 'core' ? `Core item from "${name}". Players of your hero get the most out of it at this moment.`
       : `Helps your hero most at this moment${foe && foe[0] > 0 && data.heroes[foe[1]] ? `, best against ${short(data.heroes[foe[1]].name, 24)}` : ''}.`;
     const next = { itemId: q.id, kind, threat: same ? same.threat : null, section: section.name, pay: ENGINE.payFor(data, q.id, state.owned), reason };
     const then = q.plan[1];

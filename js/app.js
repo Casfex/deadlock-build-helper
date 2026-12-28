@@ -18,7 +18,7 @@
         phase: PHASES.includes(s.phase) ? s.phase : 'mid',
         role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
         max: Number.isFinite(s.max) ? s.max : null, min: Number.isFinite(s.min) ? s.min : 0,
-        ordered: !!s.ordered, items: ids(s.items), ...(typeof s.original === 'string' && s.original && { original: s.original })
+        ordered: !!s.ordered, items: ids(s.items), ...(Number.isInteger(s.until) && s.until > 0 && { until: s.until }), ...(typeof s.original === 'string' && s.original && { original: s.original })
       })).filter((s) => s.items.length);
       if (!sections.length) return null;
       if (b.skills !== undefined && !(Array.isArray(b.skills) && b.skills.length <= 16 && b.skills.every(Number.isInteger))) b = { ...b, skills: [] };
@@ -772,7 +772,8 @@
     };
     const section = (s) => {
       const have = s.items.filter((i) => state.owned.includes(i) || used.has(i)).length;
-      const rule = s.max ? 'Get at most ' + s.max : s.min ? 'Get at least ' + s.min : s.ordered ? 'Buy left to right' : '';
+      const amount = s.min && s.max ? (s.min === s.max ? 'Get ' + s.min : 'Get ' + s.min + ' to ' + s.max) : s.max ? 'Get at most ' + s.max : s.min ? 'Get at least ' + s.min : '';
+      const rule = [amount, s.until && 'only before minute ' + s.until].filter(Boolean).join(', ').replace(/^o/, 'O') || (s.ordered ? 'Buy left to right' : '');
       return h('section', { class: 'part ' + s.role },
         h('div', { class: 'part-head' }, h('h4', {}, s.name || (s.role === 'core' ? 'Items' : 'If you need it')),
           h('span', { class: 'role' }, s.role === 'core' ? 'Core' : s.role === 'counter' ? 'Counter' : 'If needed'),

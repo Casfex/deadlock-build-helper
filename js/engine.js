@@ -86,6 +86,7 @@
       role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
       max: Number.isInteger(s.max) && s.max > 0 ? s.max : null,
       min: Number.isInteger(s.min) && s.min > 0 ? s.min : 0,
+      until: Number.isInteger(s.until) && s.until > 0 ? s.until : null,
       ordered: s.ordered === true,
       items: ids(s.items),
     }));
@@ -545,11 +546,11 @@
       }
     }
 
-    // Late counter sections that ask for a minimum
+    // Sections beside the core that ask for a minimum: once that part of the match is over, or the core is done. The late ones after two late core items.
     const lateCore = sections.filter((sec) => sec.role === 'core' && sec.phase === 'late');
     const lateBought = new Set(lateCore.flatMap((sec) => gone.filter((o) => [...treeOf(data, o)].some((id) => sec.items.includes(id))))).size;
-    const wanted = phase === 'late' && (lateBought >= 2 || !corePicks.length)
-      ? sections.filter((sec) => sec.role !== 'core' && sec.phase === 'late' && takenFrom(sec, s.owned) < sec.min && hasRoom(sec))
+    const due = (sec) => (sec.phase === 'late' ? phase === 'late' && (lateBought >= 2 || !corePicks.length) : PHASES.indexOf(sec.phase) < now || (sec.phase === phase && !corePicks.length));
+    const wanted = sections.filter((sec) => sec.role !== 'core' && sec.min > 0 && due(sec) && takenFrom(sec, gone) < sec.min && hasRoom(sec))
         .flatMap((sec) => {
           const free = sec.items.filter((id) => open(id) && fits(id));
           if (!free.length) return [];
@@ -558,10 +559,9 @@
           const reason = threat
             ? fit(`The build wants at least ${sec.min} from ${quote(sec)}, and this one helps against ${THREAT_TEXT[threat.key][1]}.`,
               `The build wants at least ${sec.min} from ${quote(sec)}.`)
-            : fit(`${lateBought >= 2 ? 'You have late core items now, and the' : 'The'} build wants at least ${sec.min} from ${quote(sec)}.`);
+            : fit(`${sec.phase === 'late' && lateBought >= 2 ? 'You have late core items now, and the' : 'The'} build wants at least ${sec.min} from ${quote(sec)}.`);
           return [pick(id, 'counter', threat ? threat.key : null, sec, reason)];
-        })
-      : [];
+        });
 
     // Core done and it is late: trade up. First upgrades of something you own, then the most expensive options of the
     // build in place of your cheapest item.
@@ -696,6 +696,19 @@
     return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : null;
   }
 
+  // Minutes in a title or a short note: "0-9 min", "after 20:00", "30+ min" say which part of the match; "before 10:00", "if sub 18 mins" also until when.
+  const CLOCK = String.raw`(\d{1,2})(?::[0-5]\d|\s*(?:m|mins?|minutes?)\b)`;
+  const SPAN = new RegExp(String.raw`\b(\d{1,2})(?::[0-5]\d|\s*(?:m|mins?|minutes?))?\s*(?:-|–|—|to)\s*${CLOCK}`, 'i');
+  const UNTIL = new RegExp(String.raw`(?:\b(?:before|sub|under|until|till?|by|within|earlier than|less than)\s+(?:the\s+)?(?:min(?:ute)?\s*(\d{1,2})\b|${CLOCK})|<\s*${CLOCK})`, 'i');
+  const SINCE = new RegExp(String.raw`\b(?:after|from|past)\s+(?:min(?:ute)?\s*(\d{1,2})\b|${CLOCK})|\b(\d{1,2})\s*\+\s*(?:m|mins?|minutes?)\b`, 'i');
+  const said = (m) => (m ? Number(m.slice(1).find((x) => x !== undefined)) : null);
+  const phaseAt = (minute) => (minute < 10 ? 'early' : minute < 20 ? 'mid' : 'late');
+  function timeOf(text) {
+    const span = text.match(SPAN), until = said(text.match(UNTIL)), since = said(text.match(SINCE));
+    const phase = span ? phaseAt((Number(span[1]) + Number(span[2])) / 2) : since !== null ? phaseAt(since) : until !== null ? phaseAt(until - 1) : null;
+    return { phase, until: until > 0 ? until : null };
+  }
+
   function phaseFromCost(itemIds, data) {
     const average = total(data, itemIds) / itemIds.length;
     return average < 1900 ? 'early' : average < 4400 ? 'mid' : 'late';
@@ -733,13 +746,19 @@
   const MIN = new RegExp(String.raw`\b(?:at ?least|minimum(?: of)?|min)\s*:?\s*${NUM}`, 'i');
   const MAX = new RegExp(String.raw`\b(?:get|buy|pick|choose|chose|take|grab|select|only|max(?:imum)?|up to)\s+(?:(?:only|just|up to|max|any|either)\s+)*(?:${NUM}\s*(?:-|–|to|or)\s*)?${NUM}`, 'i');
   const RANGE = /\b(\d)\s*(?:-|–|to|or)\s*(\d)\s+(?:usually|max|of (?:these|them|those))\b/i;
+  const BOTH = /\b(?:one or both|(?:one|1) or (?:two|2))\b/i;
+  const ALWAYS = /\balways\s+(?:(?:get|buy|pick|take)\s+)?(\d|one|two|three)(?:\s*(?:-|–|to|or)\s*(\d|one|two|three))?(?![\d.,]*\d|\s*k\b|\s*(?:%|min\b|sec))/i;
+  const NEEDS = /\b(?:will need|need)\s+(\d)(?:\s*(?:-|–|to|or)\s*(\d))?\s+(?:items? )?(?:from|of) (?:this|these)\b/i;
+  const N_OF = /^\s*(\d)\s*(?:of|\/)\s*(\d)\s*$/;
   const ONE_OF = /\b(?:one of(?: (?:these|them|those)\b|\s*$)|(?:pick|choose) (?:the )?one\b)/i;
 
-  function limitsOf(text) {
-    const least = text.match(MIN);
-    const most = text.match(MAX) || text.match(RANGE);
-    const min = least ? toNumber(least[1]) : 0;
-    let max = most ? toNumber(most[2]) : ONE_OF.test(text) ? 1 : null;
+  function limitsOf(text, name = '', count = 0) {
+    const least = text.match(MIN), always = text.match(ALWAYS) || text.match(NEEDS), part = name.match(N_OF);
+    const min = least ? toNumber(least[1]) : always ? toNumber(always[1]) : 0;
+    // "At least one of these" says how few, not how many at most.
+    const rest = least ? text.replace(least[0], ' ').replace(/^\s*of (?:these|them|those)\b/i, ' ') : text;
+    const most = rest.match(MAX) || rest.match(RANGE);
+    let max = BOTH.test(rest) ? 2 : most ? toNumber(most[2]) : always && always[2] ? toNumber(always[2]) : part && Number(part[2]) === count ? Number(part[1]) : !least && ONE_OF.test(rest) ? 1 : null;
     if (max !== null && max < Math.max(1, min)) max = Math.max(1, min);
     return { min, max };
   }
@@ -755,10 +774,11 @@
     if (said.never || told.never || /^(?:please )?do not buy (?:this|these)\b/i.test(told.parse)) return null;
     const name = short(said.text, 60), note = short(told.text, 300);
     const text = `${said.original ? said.parse : name} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
-    const phase = phaseFromName(name) || phaseFromCost(items, data);
+    const time = timeOf(note.length <= 80 ? `${name} | ${note}` : name);
+    const phase = phaseFromName(name) || time.phase || phaseFromCost(items, data);
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);
-    const limits = limitsOf(text);
+    const limits = limitsOf(text, name, items.length);
     // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section.
     if (role === 'core' && (ordered || note.length > 80)) limits.max = null;
     const label = { core: 'core', counter: 'counter', situational: 'optional' }[role];
@@ -766,7 +786,7 @@
     const original = [said.original, told.original].filter(Boolean).join(' | ');
     // Some authors write their whole explanation in the title: that goes under a plain title, so all of it can be read.
     const wordy = said.original && said.text.length > 60;
-    return { name: wordy ? fallback : name || fallback, note: wordy ? short([said.text, note].filter(Boolean).join(' '), 500) : note, phase, role, max: limits.max, min: Math.min(limits.min, items.length), ordered, items, ...(original && { original }) };
+    return { name: wordy ? fallback : name || fallback, note: wordy ? short([said.text, note].filter(Boolean).join(' '), 500) : note, phase, role, max: limits.max, min: Math.min(limits.min, items.length), ordered, items, ...(role !== 'core' && time.until && { until: time.until }), ...(original && { original }) };
   }
 
   // A build needs something to follow. If the author marked everything optional, promote the most general sections.

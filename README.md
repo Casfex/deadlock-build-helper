@@ -135,7 +135,8 @@ How well does the advice do? Tested once on 19 to 27 December, days it had not l
 - Calculated from what items did for real players at equal souls, 2,400 players: +1.30 +- 0.23 points of win chance. The advice of before did no better than buying the build left to right (+0.06 +- 0.10).
 - Real players who bought what the new advice said against those who bought what the old one said, 43,627 purchases: +0.23 +- 0.78 points per purchase. So not worse, but not proven better this way.
 - Estimated on earlier days: 0.09 more kills and 360 more damage per 10 minutes, with as many gun and spirit items as before (66%).
-When all slots are full and no swap in the build makes you stronger, it says to keep your items.
+It also follows what the author writes above a part: "at least 1" or "always 1" is bought at its moment in that part of the match, "pick 1" stops at one, and "if sub 18 mins" is only advised when you can pay it before minute 18.
+When all slots are full and no swap in the build makes you stronger, it says to keep your items. Both made no measurable difference in win chance on earlier days (0.00 +- 0.01).
 After that test it also learned to follow "left to right" in a build and a few mistakes were taken out; on earlier days that made no measurable difference (-0.08 +- 0.10).
 Nobody has played matches with it to compare yet. Better players may also buy other items for reasons these numbers cannot see.
 
