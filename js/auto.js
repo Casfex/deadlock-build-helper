@@ -189,18 +189,25 @@
       }
     }
 
+    /** Is this your bar? Then it holds at least three quarters of your list. */
+    const isOwn = (items, state) => state.owned.length >= 3 && state.owned.filter((id) => items.includes(id)).length >= state.owned.length * 0.75;
+
     /** Between two readings: is there an item in the bar that you just paid for? It only adds that one item (and takes off one you sold
      *  for it) and leaves everything that counts readings alone. g = { drop, before, purse, items, maybe, shop }; purse is null while the
      *  shop hides your souls. Returns null, or { state, says, id, purse }. */
     function glance(g, state) {
-      // While you are dead the bar can be the one of a teammate, but with the shop open it is always yours.
-      if (!g || !m.full || !m.bar || (m.dim && !g.shop) || state.build.heroId !== m.build) return null;
+      if (!g || !m.full || state.build.heroId !== m.build) return null;
       const hidden = g.purse == null;
+      // While you are dead the bar can be the one of a teammate. It is yours with the shop open, with the items of your list in it,
+      // or when the very first item shows up while you pay for it.
+      const own = isOwn(g.items, state) || (!hidden && !state.owned.length && g.items.length === 1);
+      const bar = m.bar || (own ? state.owned : null);
+      if (!bar || (m.dim && !g.shop && !own)) return null;
       if (hidden ? !g.shop : g.drop === m.drop) return null;
       leaveOut(state.owned); // Undo pressed since the last reading
       const parts = (id) => [...inside(id)].filter((c) => state.owned.includes(c));
       const price = (id) => DATA.items[id].cost - parts(id).reduce((sum, c) => sum + DATA.items[c].cost, 0);
-      const gone = m.bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
+      const gone = bar.filter((id) => !g.items.includes(id) && !g.maybe.includes(id));
       const unlisted = g.items.filter((id) => DATA.items[id] && !state.owned.includes(id) && !m.ignored.has(id));
       const match = (ids) => ids.flatMap((id) => {
         // Still your own bar? While you are dead it can turn into the one of a teammate. One icon can be hard to read for a moment.
@@ -210,15 +217,17 @@
         const paid = g.before - g.purse, sold = other.length && state.owned.includes(other[0]) ? other[0] : null;
         const less = sold ? price(id) - DATA.items[sold].cost / 2 : 0; // half the price of what you sold came back
         if (sold && Math.abs(paid - less) <= 120 && Math.abs(paid - less) < Math.abs(paid - price(id))) return [{ id, sold }];
-        return paid >= price(id) * 0.8 && paid <= price(id) + 100 ? [{ id, sold: null }] : [];
+        // Your souls can be out of sight for a while before you buy, and what came in then hides a part of the price. That needs a second look.
+        const partly = paid < price(id) * 0.8;
+        return paid >= price(id) * 0.5 && paid <= price(id) + 100 && (!partly || (isOwn(g.items, state) && planned(state).has(id))) ? [{ id, sold: null, unsure: partly }] : [];
       });
       // A reading may have seen it first, but not for long. Something that was not there yet goes before that.
-      let buys = match(unlisted.filter((id) => !m.bar.includes(id)));
-      if (!buys.length) buys = match(unlisted.filter((id) => m.bar.includes(id) && (m.seen.get(id) || 0) <= 2));
+      let buys = match(unlisted.filter((id) => !bar.includes(id)));
+      if (!buys.length) buys = match(unlisted.filter((id) => bar.includes(id) && (m.seen.get(id) || 0) <= 2));
       // Without your souls as proof, or when it is not in your build, the item has to be there twice in a row.
       const only = buys.length === 1 ? buys[0] : null, twice = !!only && m.hint === only.id;
       m.hint = only && only.id; m.hintAge = 0;
-      if (!only || ((hidden || !planned(state).has(only.id)) && !twice)) return null;
+      if (!only || ((hidden || only.unsure || !planned(state).has(only.id)) && !twice)) return null;
       const { id, sold } = only, says = ['Saw you buy ' + DATA.items[id].name];
       // Your souls pay for one item only. The last reading may have seen this drop already; otherwise the next one will.
       const cost = price(id) - (sold ? DATA.items[sold].cost / 2 : 0);
@@ -318,8 +327,7 @@
       const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
       const blind = m.blind && mySlot && !mySlot.hero;
       // A skin or an effect can make your portrait hard to read while you play on. The mark on it, or a bar with the items of your list, says you are alive.
-      const listed = state.owned.filter((id) => r.items.includes(id)).length;
-      const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || (state.owned.length >= 3 && listed >= state.owned.length * 0.75));
+      const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || isOwn(r.items, state));
       const alive = visible && mySlot && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;

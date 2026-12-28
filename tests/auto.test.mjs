@@ -63,6 +63,18 @@ test('a teammate\'s items are ignored while you are dead', () => {
   const r = look({ items: ['Extra Health'] }); Object.assign(r.left[5], { hero: null, me: false, dead: true });
   assert.deepEqual(run(t, s, r, 5).s.owned, []);
 });
+test('what you buy while you are dead is seen at once when the bar holds your own items', () => {
+  const names = ['Extra Health', 'Extra Charge', 'Extra Spirit', 'Extra Regen'], ids = names.map(item); // the last three are in the build
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look({ items: names.slice(0, 3) }), 6); assert.equal(s.owned.length, 3);
+  const gone = look({ items: ['Healing Rite', 'Melee Charge'] }); Object.assign(gone.left[5], { hero: null, me: false, dead: true }); s = run(t, s, gone, 2).s;
+  const g = (items, o = {}) => ({ drop: 1, before: 2000, purse: 1200, items, maybe: [], shop: false, ...o });
+  assert.equal(t.glance(g([ids[3], item('Healing Rite'), item('Melee Charge')]), s), null, 'the bar of a teammate');
+  // Your souls were out of sight for a while: less seems to be paid, so look twice.
+  assert.equal(t.glance(g(ids, { purse: 1500 }), s), null); assert.deepEqual(t.glance(g(ids, { purse: 1500 }), s).state.owned, ids);
+  // The very first item, before the app knows which portrait is yours.
+  const u = makeTracker(DATA, ENGINE), r = look(); r.left[5] = { hero: null, souls: 8, me: false }; s = run(u, start(), r, 3).s;
+  assert.deepEqual(u.glance(g([ids[1]]), s).state.owned, [ids[1]]);
+});
 test('a portrait that is hard to read is not death: the mark on it or your own items say you are alive', () => {
   const five = ['Extra Spirit', 'Extra Health', 'Battle Vest', 'Mystic Burst'], more = [...five, 'Headshot Booster'];
   for (const me of [true, false]) {
