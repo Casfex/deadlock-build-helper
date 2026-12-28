@@ -1,6 +1,23 @@
 // The texts of the best builds in other languages, in English: original -> English. Written by hand; what is missing here is read with the rules in js/words.js.
 (function (g) {
   const F = {
+    "Шмон в подворотне": "Raid in the back alley",
+    "Теперь ты террорист": "Now you are the terrorist",
+    "Абрамс КУЛАКИ И ЖИВУЧЕСТЬ от Бобби Ринзобби": "Abrams FISTS AND SURVIVAL by Bobby Rinzobbi",
+    "Мираж через силу тотального слэя": "Mirage with the power of total slay",
+    "Билд в кулак, спирит и грин 3 в 1": "Melee, spirit and green build, 3 in 1",
+    "\\ FAIRFAX FIREMAN / (с описаниями)": "\\ FAIRFAX FIREMAN / (with notes)",
+    "ПЕЙДЖ через секретку :) {GUN BUILD}": "PAIGE with a secret :) {GUN BUILD}",
+    "an1k0n | ГАН МЕНТ ЕБЕТ ЖОПОЙ": "an1k0n | GUN COP kicks ass",
+    "Реальный панк V3": "Real punk V3",
+    "ХАРДКЕРРИ ВИКТОР ОТ ТОП 10 ВИКТОРА EU": "HARD CARRY VICTOR BY A TOP 10 VICTOR EU",
+    "Спирит кулачок и дракоша от фембоя t.tv/somtikdsd": "Spirit fist and little dragon, t.tv/somtikdsd",
+    "zxc | всем по миньету (t.tv/qtarsis)": "zxc | something for everyone (t.tv/qtarsis)",
+    "Dristanor NE Baba (Выбил зубы с прыжка)": "Dristanor NE Baba (knocked out teeth with a jump)",
+    "АХАХА БЕГАЮЩИЙ ГВОЗДЬ": "AHAHA RUNNING NAIL",
+    "Сoлoмoн. Шахматы. Пoбеда.": "Solomon. Chess. Victory.",
+    "электроёбка.": "Electric madness.",
+    "Я тебя располовиню": "I will cut you in half",
     "牢九门火男信仰玩家 · 纯跑（7.9.1）": "Fire Lane believer, pure running (7.9.1)",
     "利用二技能T3的前期强度去做事，玩跑火默认队伍里有一号位": "Use the early strength of your second ability at T3 to make plays. This running build assumes your team already has a main carry.",
     "被追着肘": "When you get chased and punched",
