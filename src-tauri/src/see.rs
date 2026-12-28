@@ -131,7 +131,7 @@ fn winner(scores: impl Iterator<Item = (u64, f32)>) -> (u64, f32, f32) {
 pub struct Named { pub id: u64, pub file: String, #[serde(default)] pub active: bool }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
-pub struct Player { pub hero: Option<u64>, pub souls: Option<f32>, pub me: bool }
+pub struct Player { pub hero: Option<u64>, pub souls: Option<f32>, pub me: bool, pub dead: bool }
 
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct Reading {
@@ -241,8 +241,8 @@ impl Eyes {
         let half = full.resized(full.w / 2, full.h / 2);
         let side = |start: f32| -> Vec<Player> { (0..6).map(|i| self.player(&full, &half, start + STEP * i as f32)).collect() };
         let (left, right) = (side(LEFT), side(RIGHT));
-        // Fewer than four known portraits means the bar is hidden, for example by the shop.
-        if left.iter().chain(&right).filter(|p| p.hero.is_some()).count() >= 4 {
+        // Fewer than four portraits means the bar is hidden, for example by the shop. A dead player counts too, or the bar would seem gone after a big fight.
+        if left.iter().chain(&right).filter(|p| p.hero.is_some() || p.dead).count() >= 4 {
             let red = |start: f32| -> usize { (0..6).map(|i| red_bar(&full, start + STEP * i as f32)).sum() };
             let (l, r_) = (red(LEFT), red(RIGHT));
             r.enemy = if r_ > 150 && r_ > l * 4 { Some("right") } else if l > 150 && l > r_ * 4 { Some("left") } else { None };
@@ -288,7 +288,7 @@ impl Eyes {
 
     fn player(&self, full: &Img, half: &Img, cx: f32) -> Player {
         let (id, best, next) = winner(compare(&self.cards, half, cx / 2.0 - CARD as f32 / 2.0, 0.5, 63).into_iter());
-        Player { hero: (best >= 0.55 && best - next >= 0.12).then_some(id), souls: self.souls(full, cx), me: is_me(full, cx) }
+        Player { hero: (best >= 0.55 && best - next >= 0.12).then_some(id), souls: self.souls(full, cx), me: is_me(full, cx), dead: is_dead(full, cx) }
     }
 
     fn souls(&self, im: &Img, cx: f32) -> Option<f32> {
@@ -427,6 +427,19 @@ fn is_me(im: &Img, cx: f32) -> bool {
     let near = |a: [f32; 3], b: [f32; 3], d: f32| (0..3).all(|c| (a[c] - b[c]).abs() < d);
     let corners = [spot(-46.0, 5), spot(44.0, 5), spot(-46.0, 20), spot(44.0, 20)];
     [[212.0, 136.0, 12.0], [78.0, 120.0, 196.0]].iter().any(|team| corners.iter().all(|c| near(*c, *team, 32.0)))
+}
+
+/// Dead: the portrait is grey, with the seconds until the player is back in orange over it. This needs no known face, so it also works with a skin.
+fn is_dead(im: &Img, cx: f32) -> bool {
+    let (mut all, mut orange, mut grey) = (0f32, 0f32, 0f32);
+    for y in 40..112 { for x in -34..34 {
+        let p = im.at(((cx as i32 + x).max(0) as usize).min(im.w - 1), y);
+        let (low, high) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+        all += 1.0;
+        if p[0] > 200.0 && (40.0..120.0).contains(&p[1]) && p[2] < 60.0 { orange += 1.0; } else if high - low < 28.0 { grey += 1.0; }
+    } }
+    // Real pictures: dead 11% orange or more and 70% grey, alive at most 1% orange. One digit is about half of two.
+    orange / all > 0.035 && grey / (all - orange).max(1.0) > 0.55
 }
 
 /// Bright red pixels of the enemy health bar, left or right of a portrait.
@@ -684,6 +697,7 @@ mod tests {
                 if got.is_some_and(|g| g != want) { wrong.push(format!("{set} {want}")); }
                 if p.souls.is_some_and(|s| (s - souls[n] as f32).abs() > 0.15) { wrong.push(format!("{set} {want} souls {:?}", p.souls)); }
                 if p.me != (n == 5) { wrong.push(format!("{set} me {n}")); }
+                if p.dead != (set == "b" && [2, 3, 9].contains(&n)) { wrong.push(format!("{set} dead {n}")); }
             }
             if r.enemy != Some("right") { wrong.push(format!("{set} side")); }
             if r.shop != (set == "b") { wrong.push(format!("{set} shop")); }

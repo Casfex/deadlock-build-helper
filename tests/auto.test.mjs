@@ -462,8 +462,10 @@ test('a build you picked stays in the next match, but not after a restart', () =
 });
 test('dead teammates and dead enemies are counted apart, without yourself', () => {
   const t = makeTracker(DATA, ENGINE), { s } = run(t, start(), look()), r = look(); let out;
-  for (const p of [r.left[0], r.left[1], r.left[5], r.right[2]]) p.hero = null; // left[5] is you
-  for (let i = 0; i < 2; i++) out = t.step(r, s);
-  assert.deepEqual([out.lost, out.away], [2, 1]);
+  for (const p of [r.left[0], r.left[1], r.left[5], r.right[2]]) { p.hero = null; p.dead = true; } // left[5] is you
+  r.left[2].hero = null; // hard to read, but not dead
+  out = t.step(r, s); assert.deepEqual([out.lost, out.away, out.dead], [2, 1, true]);
+  out = t.step({ ...look(), left: [], right: [], enemy: null }, out.state); assert.deepEqual([out.lost, out.away], [0, 0], 'the top bar is hidden: no old number');
+  out = t.step(r, out.state); assert.deepEqual([out.lost, out.away], [2, 1]);
   out = t.step(look(), out.state); assert.deepEqual([out.lost, out.away], [0, 0]);
 });

@@ -101,14 +101,14 @@
       if (all.length !== 12) return false;
       all.forEach((p, i) => {
         const s = m.slots[i];
+        s.dead = !!p.dead;
         // Heroes do not change during a match. Another face on a place that is known, without souls to read, is an effect over the portrait.
         if (s.hero && p.hero && p.hero !== s.hero && !(p.souls > 0)) return;
         if (p.hero && DATA.heroes[p.hero]) {
           s.count = p.hero === s.next ? s.count + 1 : 1;
           s.next = p.hero;
           if (s.count >= SURE) s.hero = p.hero;
-          s.grey = 0;
-        } else if (s.hero && p.souls > 0) s.grey = (s.grey || 0) + 1;
+        }
         if (Number.isFinite(p.souls) && p.souls > 0) { s.souls.push(p.souls); if (s.souls.length > 3) s.souls.shift(); }
       });
       if (r.enemy) {
@@ -163,8 +163,8 @@
       const mine = m.me === null ? 0 : souls(m.me), rest = m.slots.map((_, i) => (i === m.me ? 0 : souls(i))).filter(Boolean);
       return mine && rest.length >= 8 ? { mine: Math.round(mine * 1000), average: Math.round(rest.reduce((a, b) => a + b, 0) / rest.length * 1000) } : null;
     };
-    /** Players on one side who look dead: their portrait was known a moment ago and is grey now, while their souls still show. */
-    const fallen = (side) => m.slots.slice(...(side === 'left' ? [0, 6] : [6, 12])).filter((s) => s !== m.slots[m.me] && s.grey >= 2 && s.grey <= 14).length;
+    /** Players on one side who are dead right now. Nobody when the top bar is hidden: then nobody knows, and an old number would be wrong. */
+    const fallen = (side) => m.slots.slice(...(side === 'left' ? [0, 6] : [6, 12])).filter((s) => s !== m.slots[m.me] && s.dead).length;
     const away = () => (m.side ? fallen(m.side) : 0), lost = () => (m.side ? fallen(m.side === 'left' ? 'right' : 'left') : 0);
 
     /** Items the app saw you buy that are off the list now: you took them off, so do not put them back. Parts of an upgrade are not. */
@@ -390,6 +390,7 @@
 
       // What killed you. One report per death; the last three deaths decide, and what you set yourself stays.
       // A grey portrait alone is not enough: with little health the screen turns red and your portrait is also hard to read.
+      if (!visible) for (const x of m.slots) x.dead = false;
       if (visible) m.down = mySlot && !mySlot.hero ? m.down + 1 : 0;
       const by = (r.by || []).filter((x) => foes().some((e) => e.hero === x[0]));
       // A new report is a death, also when your portrait can still be read or the top bar is gone (then only with the face of an enemy in it).
@@ -397,7 +398,7 @@
       const again = !!(r.damage && m.report && ['gun', 'spirit'].every((k) => Math.abs(r.damage[k] - m.report[k]) <= 12));
       const died = !!(r.damage && !again && m.up >= SURE && (visible ? mySlot : m.me !== null && by.length && !r.shop));
       if (r.damage) m.report = r.damage;
-      const dead = died || !!(visible && mySlot && !mySlot.hero && (r.damage || (!blind && m.down >= 3)));
+      const dead = died || !!(visible && mySlot && (mySlot.dead || !mySlot.hero && (r.damage || (!blind && m.down >= 3))));
       m.calm = dead ? 0 : m.calm + (alive ? 1 : 0);
       if (m.calm === CALM && m.deaths.length) {
         const problems = { ...state.problems }, off = ['gun', 'spirit'].filter((key) => m.hurt[key] === true && problems[key] === true);
@@ -477,7 +478,7 @@
         pictures = 0; deadFor = 0; unknown = 0; plan = '';
       }
       last = now;
-      const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : []);
+      const s = out.state, who = (p) => [p.hero, p.souls].concat(p.me ? ['me'] : p.dead ? ['dead'] : []);
       const line = {
         t: time(now).join(':'), ms: r.ms, how: r.how, left: r.left.map(who), right: r.right.map(who), enemy: r.enemy, items: r.items, maybe: r.maybe, free: r.free, locked: r.locked, shop: r.shop, purse: r.purse, damage: r.damage, by: r.by && r.by.length ? r.by : undefined,
         down: out.away || out.lost ? [out.away, out.lost] : undefined, me: out.me, dead: out.dead, says: out.says, build: s.build.id, byHand: !!s.byHand, owned: s.owned, problems: Object.keys(s.problems), fed: s.enemies.filter((e) => e.fed).map((e) => [e.heroId, e.fed]), advice: advise(s), ...seen, ...extra
