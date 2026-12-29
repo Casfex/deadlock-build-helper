@@ -218,7 +218,7 @@
       let top = null;
       for (const n of best.values()) if (!top || n.value > top.value) top = n;
       const stay = promised === undefined ? null : best.get(promised);
-      if (top && stay && stay.value >= top.value - STICK) top = stay;
+      if (top && stay && stay.value >= top.value - STICK && (stay.asked >= 0 || stay.value >= start.value)) top = stay; // a promise worse than keeping your items is not kept
       if (!top) return null;
       if (top.asked < 0 && top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
       const plan = [];

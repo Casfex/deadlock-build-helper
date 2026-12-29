@@ -271,3 +271,12 @@ test('a plan never counts on selling what it only just bought', () => {
   const mine = [];
   for (const id of q.plan || []) { mine.push(id); assert.ok(!(id === b && mine.includes(a)), 'the plan sells ' + D.items[a].name + ' again for ' + D.items[b].name); }
 });
+
+test('a promise is not kept when keeping your items is better', () => {
+  const parents = (p) => T.items.filter((o) => (D.items[o].components || []).join() === String(p) && !D.items[o].active), part0 = T.items.find((p) => !D.items[p].active && parents(p).length > 1), [a, b] = parents(part0);
+  const own = [part0, ...simple(3200, 12), ...simple(1600, 12), ...simple(800, 12)].filter((id, i, l) => l.indexOf(id) === i && ![a, b].includes(id)).slice(0, 12), s = fullOf(own, [section('Upgrades', [a, b])]);
+  assert.equal(own.length, 12);
+  const w = world({ ...Object.fromEntries(own.map((id) => [id, 30])), [part0]: 2, [a]: 1.7, [b]: 2.3 }), m = at(1800, { purse: 9000, foes: [] });
+  assert.equal(w(s, m).id, b);
+  assert.equal(w({ ...s, plan: [a] }, m).id, b);
+});
