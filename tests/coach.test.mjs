@@ -192,6 +192,7 @@ test('an urgent shop alert that waited for the enemies who were down still comes
   const a = go(1, at({ purse: 5400, souls: 25100 }), {}, quiet); assert.equal(a.say, 'Shop now. Buy Metal Skin.'); assert.match(a.message.text, /^Shop now/);
   const b = go(60, at({ purse: 5400, souls: 25100 }), {}, quiet); assert.equal(b.rings.length, 0, 'once'); assert.match(b.message.text, /when you pass the shop/);
   const c = setup(); c(1, at({ purse: 5000, souls: 24500 }), {}, quiet); c(4, at({ purse: 5000, souls: 24500, away: 2 }), {}, quiet); assert.equal(c(9, at({ purse: 1800, souls: 25100, owned: [334300056] }), {}, quiet).rings.length, 0, 'not after a purchase');
+  const d = setup(); assert.equal(d(3, at({ purse: 5000, souls: 24900 }), {}, quiet).rings.length, 1); const e = d(5, at({ purse: 5000, souls: 25000 }), {}, quiet); assert.match(e.message.text, /^Shop now/, 'the line does not take back what was just said'); assert.equal(e.rings.length, 0);
 });
 test('a shop alert that said all it had to say does not hold back the warning at minute 25 or your own tip', () => {
   const quiet = { ...NEXT, against: null }, rich = { minute: 25, purse: 7000, souls: 30000 }, go = setup(), a = go(4, { ...rich, minute: 24 }, {}, quiet); assert.match(a.message.text, /^Shop now/); assert.equal(a.rings.length, 1, 'first only the shop');

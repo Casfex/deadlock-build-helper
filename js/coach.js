@@ -123,7 +123,7 @@
       const at = r.shop ? null : moment(out, now), take = !!at && at.kind === 'power';
       const late = out.souls >= LATE, waited = c.since === null ? 0 : now - c.since, ready = c.can >= 2 && !r.shop && purse >= WORTH;
       const due = ready && !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
-      if (due && take && !c.urged) c.held = true; // this alert still comes, also when it is late in the match by then
+      if (due && !c.urged) c.held = true; // this alert still comes, and stays for a minute, also when it is late in the match by then
       if (ready && !take) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
         urgent = due || (!out.dead && c.held && (!c.urged || now - c.rungAt < TELL));
