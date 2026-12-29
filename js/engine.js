@@ -757,15 +757,18 @@
   const ALWAYS = /\balways\s+(?:(?:get|buy|pick|take)\s+)?(\d|one|two|three)(?:\s*(?:-|–|to|or)\s*(\d|one|two|three))?(?![\d.,]*\d|\s*k\b|\s*(?:%|min\b|sec))/i;
   const NEEDS = /\b(?:will need|need)\s+(\d)(?:\s*(?:-|–|to|or)\s*(\d))?\s+(?:items? )?(?:from|of) (?:this|these)\b/i;
   const N_OF = /^\s*(\d)\s*(?:of|\/)\s*(\d)\s*$/;
-  const ONE_OF = /\b(?:one of(?: (?:these|them|those)\b|\s*$)|(?:pick|choose) (?:the )?one\b)/i;
+  // "Skip some items to rush one of these" is no limit, "buy one of these" is.
+  const ONE_OF = /(?:^|[|.,;:(!-]\s*|\b(?:get|buy|pick|choose|take|grab|need|want|only|just|usually|either|least|always)\s+)(?:only |just )?one of(?: (?:these|them|those)\b|\s*$)|\b(?:pick|choose) (?:the )?one\b/i;
+  const GROUPS = new RegExp(String.raw`\b(?:get|buy|pick|choose|take)\s+${NUM}\s+(?:of|from)\s[^.,;|]{2,50}?\s(?:and|\+|&)\s+${NUM}\s+(?:of|from)\b`, 'i'); // "pick 1 of X/Y and 1 of Z/W"
+
 
   function limitsOf(text, name = '', count = 0) {
     const least = text.match(MIN), always = text.match(ALWAYS) || text.match(NEEDS), part = name.match(N_OF);
     const min = least ? toNumber(least[1]) : always ? toNumber(always[1]) : 0;
     // "At least one of these" says how few, not how many at most.
     const rest = least ? text.replace(least[0], ' ').replace(/^\s*of (?:these|them|those)\b/i, ' ') : text;
-    const most = rest.match(MAX) || rest.match(RANGE);
-    let max = BOTH.test(rest) ? 2 : most ? toNumber(most[2]) : always && always[2] ? toNumber(always[2]) : part && Number(part[2]) === count ? Number(part[1]) : !least && ONE_OF.test(rest) ? 1 : null;
+    const most = rest.match(MAX) || rest.match(RANGE), groups = rest.match(GROUPS);
+    let max = groups ? toNumber(groups[1]) + toNumber(groups[2]) : BOTH.test(rest) ? 2 : most ? toNumber(most[2]) : always && always[2] ? toNumber(always[2]) : part && Number(part[2]) === count ? Number(part[1]) : !least && ONE_OF.test(rest) ? 1 : null;
     if (max !== null && max < Math.max(1, min)) max = Math.max(1, min);
     return { min, max };
   }

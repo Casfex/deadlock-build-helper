@@ -430,7 +430,7 @@ test('normalizeBuild: order notes', () => {
 
 test('normalizeBuild: limits', () => {
   const lim = (note) => { const s = norm([cat('Counters', [10, 11, 12], note, true), cat('Core', [1])]).sections[0]; return [s.max, s.min]; };
-  const cases = { 'get 1': [1, 0], 'pick one': [1, 0], 'at least 1': [null, 1], 'u have to get atleast 1': [null, 1], 'Pick 2-3, no fixed order': [3, 0], 'Usually buy 1 or 2': [2, 0], 'Usually one of': [1, 0], 'Get 4.8k green spike': [null, 0], 'buy a 1.6k': [null, 0], 'buy 1600 first': [null, 0], 'Get your 1st green': [null, 0] };
+  const cases = { 'get 1': [1, 0], 'pick one': [1, 0], 'at least 1': [null, 1], 'u have to get atleast 1': [null, 1], 'Pick 2-3, no fixed order': [3, 0], 'Usually buy 1 or 2': [2, 0], 'Usually one of': [1, 0], 'In most games you want to buy one of these': [1, 0], 'sometimes i skip some mid game to rush one of these': [null, 0], 'Pick 1 of Vest/Healbane and 1 of the others': [2, 0], 'Get 4.8k green spike': [null, 0], 'buy a 1.6k': [null, 0], 'buy 1600 first': [null, 0], 'Get your 1st green': [null, 0] };
   for (const [note, want] of Object.entries(cases)) assert.deepEqual(lim(note), want, note);
 });
 
