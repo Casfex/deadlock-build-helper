@@ -11,7 +11,7 @@
   const STICK = 0.8; // points a new plan has to be better before the advice changes
   const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
   const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
-  const IDLE = 0.5, CHEAP = 1600; // with all 12 slots full: points for every 1,000 souls the next swap puts to use instead of leaving them unspent, for selling an item up to this price
+  const IDLE = 0.5, CHEAP = 1600; // with all 12 slots full: points for every 1,000 souls the next swap puts to use instead of leaving them unspent, for selling an item up to this price, while no upgrade of what you own would do that too
   const MARGIN = 90; // seconds you must be able to pay an item before the time in the title of its section is over, to start advising it
   const DEAR = 3200, DEAR_FROM = 12000; // a counter above this only from so many souls spent, while core items are left
   const ASK = [3200, 12000]; // souls spent from which a section that asks for a minimum gets it: early, mid. Late: after two late core items, or all of them when the build has fewer
@@ -152,6 +152,8 @@
           const t = Math.max(n.t, deal(o).t);
           return rare && (t >= STEPS || T.use[(h * NA + soon(Math.floor(t))) * NI + o] < rare);
         };
+        /** Is there still an upgrade to spend souls on: of the item to sell, or a better one of anything else you own? */
+        const upgrade = (sold) => cands.some((o) => !OWN[o] && !SUB[o] && !SOLD[o] && room(o) && (tree[o].includes(sold) || (!never(o) && usesOf(o).length > 0 && rest(o)[0] > usesOf(o).reduce((a, p) => a + rest(p)[0], 0))));
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
           const asks = must.find((s) => s.its.includes(i));
@@ -177,7 +179,7 @@
           if (stays && sold < 0 && own0.length === 11 && slotsNow >= 12) value += (cost[i] - back) / 1000 * IDLE * left[Math.floor(t)]; // you just sold something for it: it counts the same as before the sale
           if (sold >= 0) {
             value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
-            if (!n.up && cost[sold] <= CHEAP && own0.length >= 12 && !cands.some((o) => !OWN[o] && room(o) && tree[o].includes(sold))) value += (cost[i] - back - cost[sold]) / 1000 * IDLE * left[Math.floor(t)];
+            if (!n.up && cost[sold] <= CHEAP && own0.length >= 12 && !upgrade(sold)) value += (cost[i] - back - cost[sold]) / 1000 * IDLE * left[Math.floor(t)];
           }
           out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, asked: n.up ? n.asked : asks ? asks.at : -1, own: null });
         } };

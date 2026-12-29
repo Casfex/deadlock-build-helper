@@ -132,6 +132,18 @@ test('all slots full and souls to spare: swap a cheap item for a dear one of the
   const sold = { ...E.sell(s, x.slots.sell), plan: x.plan }; assert.equal(see(sold, at(2040, { purse: 6400 + D.items[x.slots.sell].cost / 2, foes: [] })).next.itemId, x.next.itemId);
 });
 
+test('all slots full: a better upgrade of what you own goes before a swap for a worse item', () => {
+  // The end of a real match: Boundless Spirit (sell Opening Rounds) came first, only because an upgrade did not count as spending the souls.
+  const vyper = Number(Object.keys(D.heroes).find((h) => D.heroes[h].name === 'Vyper')), team = ['Seven', 'Abrams', 'Bebop', 'Mina', 'Paige', 'Rat King'].map((n) => Number(Object.keys(D.heroes).find((h) => D.heroes[h].name === n)));
+  const own = ['Bullet Resist Shredder', 'Burst Fire', 'Fortitude', 'Spirit Resilience', 'Swift Striker', 'Opening Rounds', 'Split Shot', 'Glass Cannon', 'Mercurial Magnum', 'Point Blank', 'Ricochet', 'Bullet Lifesteal'];
+  const s = { ...holly([part('Late core', 'core', 'late', [...own, 'Boundless Spirit', 'Vampiric Burst'])], own), slots: 12 };
+  s.build = { ...s.build, heroId: vyper };
+  for (const purse of [1600, 3000, 6000]) {
+    const q = plan(s, at(2100, { purse, foes: team }));
+    assert.equal(D.items[q.id].name, 'Vampiric Burst', 'with ' + purse + ' souls'); assert.equal(q.sell, null);
+  }
+});
+
 test('an item with a deadline is not started when you can only just pay it in time, and then stays', () => {
   const s = holly([part('Core', 'core', 'mid', ['Titanic Magazine', 'Crippling Headshot']), part('get 1 if sub 18 mins', 'situational', 'mid', ['Glass Cannon'], { max: 1, until: 18 })], []), gun = byName('Glass Cannon');
   // With every soul already in your purse only the clock counts: a minute before the end is too late to start, but what was promised stays.
