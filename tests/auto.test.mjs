@@ -562,3 +562,9 @@ test('without the top bar a purchase is still seen, as long as your souls and yo
   s = run(t, s, at(own, 2000, true)).s;
   s = run(t, s, at([...own, 'Extra Health'], 1200), 2).s; assert.ok(s.owned.includes(item('Extra Health')));
 });
+test('screens at the end of a match that look like the shop do not take items off your list', () => {
+  const own = ['Extra Charge', 'Mystic Burst', 'Extra Spirit'], at = (items, purse, top) => ({ ...look({ items }), ...(top ? {} : { left: [], right: [], enemy: null, shop: true }), purse });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(own, 2000, true), 8); assert.equal(s.owned.length, 3);
+  assert.equal(run(t, s, at(['Titanic Magazine'], null), 20).s, s);
+  assert.deepEqual(run(t, s, at(own.slice(1), null), 20).s.sold, [item('Extra Charge')], 'your souls can be hidden in the real shop');
+});

@@ -339,7 +339,8 @@
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       // Without the top bar it is your own bar when the shop is open, or when your souls and the items of your list are in view.
-      const plain = !visible && m.me !== null && (r.shop || (r.purse != null && isOwn(r.items, state)));
+      // The screens at the end of a match can look like the shop, but without your souls and without a single item of yours.
+      const plain = !visible && m.me !== null && (r.purse != null ? r.shop || isOwn(r.items, state) : r.shop && (state.owned.length < 3 || state.owned.some((id) => r.items.includes(id))));
       if ((alive || plain) && !wrongHero) {
         const there = r.items.filter((id) => DATA.items[id]);
         m.bar = there; m.dim = !visible && m.fell; // the shop shows your own bar, but you can still be dead when it closes
