@@ -36,3 +36,8 @@ test('a saved build that turns out to be the answer is still checked against you
   for (let i = 0; i < 12 && p.asks.length < 2; i++) { look(); await p.wait(4500); }
   assert.ok(p.g.state.owned.length >= 4); assert.equal(p.asks.length, 2, 'your items do not fit it, so it looks once more');
 });
+test('a build that is found while you have a window of the app open comes in when you close it', async () => {
+  const p = page(), ask = choose(p, 7000), found = build(7000); p.g.open = true; ask.yes(found); await p.wait(5000); assert.equal(p.g.state.build, OLD, 'not under your hands');
+  p.g.open = false; await p.wait(2000); assert.equal(p.g.state.build, found);
+  const q = page(), late = choose(q, 7000), mine = build(8000); q.g.open = true; late.yes(found); await q.wait(3000); q.app.lookups.drop(); q.g.state = { ...q.g.state, build: mine }; q.g.open = false; await q.wait(5000); assert.equal(q.g.state.build, mine, 'your own choice in that window goes first');
+});

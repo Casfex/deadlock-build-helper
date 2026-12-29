@@ -760,17 +760,19 @@
       app.useBuild(build, true);
       from = app.state().build; early = true;
     };
-    app.buildFor(heroId, items, again, wanted, soon).then((build) => {
-      if (!newest() || app.busy() || app.state().build !== from) return;
+    // An answer that comes in while a window of the app is open waits until you close it.
+    const whenFree = (f) => (x) => (app.busy() ? setTimeout(() => whenFree(f)(x), 1000) : f(x));
+    app.buildFor(heroId, items, again, wanted, soon).then(whenFree((build) => {
+      if (!newest() || app.state().build !== from) return;
       if (build.id !== from.id) app.useBuild(build, true); else if (!early) return;
       picked = again || build.id === wanted ? null : build.id;
-    }, () => {
+    }), whenFree(() => {
       if (!newest() || (again && !wanted) || app.state().build !== from) return; // another build in the meantime is a choice, so it stays
       if (again && app.state().build.heroId !== heroId) { loadBuild(heroId, items, false, null); return; } // that hero has no build here yet, so take a public one
       if (again) { bad = 'Your build in the game is not public, so this one stays. Pick another with Change build.'; show(); setTimeout(() => { bad = ''; show(); }, 20000); return; }
       bad = 'You play ' + name + ', but no build could be loaded. Pick one with Change build.'; show();
       setTimeout(() => { bad = ''; show(); if (on && app.state().build === from && !app.lookups.open()) loadBuild(heroId, items, false, wanted); }, 20000);
-    });
+    }));
   }
   document.body.prepend(box);
   show();
