@@ -1,4 +1,4 @@
-//! Copies small areas of the screen (a third one only while someone in your team is dead), and only while Deadlock is the window in front.
+//! Copies small areas of the screen, and only while Deadlock is the window in front.
 //! These are screenshots: the game's memory, files and input are never touched.
 use crate::{duplicate::{Area, Duplicate}, report, see::{Img, BAR, TOP}};
 use std::time::{Duration, Instant};
@@ -23,14 +23,16 @@ pub fn give_way_to_the_game() {
 pub struct Camera { screen: Option<Duplicate>, failed: Option<Instant> }
 
 impl Camera {
-    /// The top bar, your item bar and how they were copied. None when Deadlock is not in front.
-    pub fn grab(&mut self) -> Option<(Img, Img, &'static str)> {
+    /// The top bar, your item bar, the place of the damage report at the right edge, and how they were copied. None when Deadlock is not in front.
+    /// All at once: every copy waits for the graphics card, 25 ms or more during a match.
+    pub fn grab(&mut self) -> Option<(Img, Img, Img, &'static str)> {
         let (win, x, y, w, h) = self.game_area()?;
-        let ((tw, th), (bw, bh)) = (size(TOP, h), size(BAR, h));
+        let ((tw, th), (bw, bh), (rw, rh)) = (size(TOP, h), size(BAR, h), size(report::AREA, h));
         if tw > w || h < 600 { return None; }
-        let (pictures, how) = self.shoot(win, &[(x + (w - tw) / 2, y, tw, th), (x, y + h - bh, bw, bh)])?;
-        let [top, bar] = <[Img; 2]>::try_from(pictures).ok()?;
-        Some((top, bar, how))
+        let report = (x + w - rw, y + size((0.0, report::FROM_TOP), h).1, rw, rh);
+        let (pictures, how) = self.shoot(win, &[(x + (w - tw) / 2, y, tw, th), (x, y + h - bh, bw, bh), report])?;
+        let [top, bar, report] = <[Img; 3]>::try_from(pictures).ok()?;
+        Some((top, bar, report, how))
     }
 
     /// Only the bottom left corner, with your souls and items.
@@ -39,14 +41,6 @@ impl Camera {
         let (bw, bh) = size(BAR, h);
         if h < 600 { return None; }
         self.shoot(win, &[(x, y + h - bh, bw, bh)])?.0.pop()
-    }
-
-    /// The damage report at the right edge.
-    pub fn grab_report(&mut self) -> Option<Img> {
-        let (win, x, y, w, h) = self.game_area()?;
-        let (rw, rh) = size(report::AREA, h);
-        if rw > w || h < 600 { return None; }
-        self.shoot(win, &[(x + w - rw, y + size((0.0, report::FROM_TOP), h).1, rw, rh)])?.0.pop()
     }
 
     fn game_area(&mut self) -> Option<(HWND, i32, i32, i32, i32)> {

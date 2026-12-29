@@ -115,13 +115,11 @@ impl Drops {
 #[cfg(windows)]
 fn see_now(eyes: &see::Eyes, camera: &mut screen::Camera) -> Option<see::Reading> {
     let start = std::time::Instant::now();
-    let (top, bar, how) = camera.grab()?;
-    let mut copying = start.elapsed();
+    let (top, bar, area, how) = camera.grab()?;
+    let copying = start.elapsed();
     let mut r = eyes.look(&top, &bar);
     r.how = how;
-    let before = std::time::Instant::now();
-    let area = if r.report_may_show() { camera.grab_report() } else { None };
-    copying += before.elapsed();
+    let area = r.report_may_show().then_some(area);
     if let Some(area) = &area { eyes.look_at_report(area, &mut r); }
     *LAST_TOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(top);
     *LAST_REPORT.lock().unwrap_or_else(|e| e.into_inner()) = area;
