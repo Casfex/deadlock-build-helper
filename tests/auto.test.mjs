@@ -543,3 +543,10 @@ test('dead teammates and dead enemies are counted apart, without yourself', () =
   out = t.step(r, out.state); assert.deepEqual([out.lost, out.away], [2, 1]);
   out = t.step(look(), out.state); assert.deepEqual([out.lost, out.away], [0, 0]);
 });
+test('your souls in view say you are alive when your portrait cannot be read, also with one item', () => {
+  const t = makeTracker(DATA, ENGINE), at = (over) => ({ ...look({ items: ['Extra Charge'] }), purse: 1200, ...over }); let { s } = run(t, start(), at());
+  const hide = (r) => { r.left[5] = { hero: null, souls: 8, me: false }; return r; };
+  for (let i = 0; i < 6; i++) { const o = t.step(hide(at({ purse: 1200 + i * 90 })), s); s = o.state; assert.equal(o.dead, false); assert.equal(o.alive, true); }
+  let o; for (let i = 0; i < 3; i++) { o = t.step(hide(at({ purse: null, items: [item('Mystic Shot')] })), s); s = o.state; } // the souls are gone: you watch a teammate
+  assert.equal(o.dead, true); assert.deepEqual(s.owned, [item('Extra Charge')]);
+});
