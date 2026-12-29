@@ -109,6 +109,7 @@ summary::-webkit-details-marker { display: none; }
 .who-text { flex: 0 1 auto; min-width: 0; display: grid; }
 .who-text strong { font: 400 17px/1.25 var(--poster); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-line { display: flex; gap: 8px; font-size: 13px; line-height: 1.3; color: #c6c6ca; white-space: nowrap; }
+.who-hero { overflow: hidden; text-overflow: ellipsis; }
 .slots.full-up { color: var(--red); font-weight: 700; }
 .who-change { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--lime); }
 .phase { display: flex; padding: 3px; gap: 2px; background: rgba(0, 0, 0, .35); border-radius: 10px; }
@@ -501,7 +502,12 @@ dialog .chip.owned { background: #eeeee8; }
 .hotkey #next .btn.buy::after, .hotkey-sell #next [data-k="sellfirst"]::after { content: "F8"; font: 700 13px/1 var(--plain); margin-left: 8px; padding: 4px 6px; border: 1px solid currentColor; border-radius: 5px; }
 .hotkey-sell #next [data-k="sellfirst"]::after { content: "F9"; }
 
-@media (max-width: 1100px) {
+/* wide window: the build and the tabs share one line, which leaves no room for the words New match */
+@media (min-width: 1196px) {
+  .bar .new .wide, .asking .who-change { display: none; }
+  .btn.new { padding: 0 12px; }
+}
+@media (max-width: 1195px) {
   .bar { flex-direction: column; align-items: stretch; }
   .top, .tabs { flex: none; }
 }
