@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
+const { withBuild, makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -123,4 +123,14 @@ test('of two builds that are being looked up, only the one asked for last is use
   assert.equal(fourth(), true); assert.equal(third(), false);  // the other way around
   const fifth = n.ask(); n.drop();
   assert.equal(fifth(), false);
+});
+
+test('another build keeps your items during a match, and starts clean before one', () => {
+  const old = { ...ENGINE.buy(start(), EXTRA, DATA), enemies: [{ heroId: 2, fed: 1, lane: false }], byHand: true }, saved = JSON.stringify(old);
+  const build = { ...DATA.defaultBuild, id: 5000 };
+  const during = withBuild(old, build, false, ENGINE);
+  assert.deepEqual([during.owned, during.enemies.length, during.build.id], [[EXTRA], 1, 5000]);
+  const before = withBuild(old, build, true, ENGINE);
+  assert.deepEqual([before.owned, before.enemies, before.history, before.build.id, before.byHand], [[], [], [], 5000, undefined]);
+  assert.equal(JSON.stringify(old), saved); // the match you had is untouched, so Undo can bring it back
 });

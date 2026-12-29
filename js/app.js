@@ -150,6 +150,13 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
+  /** The match with another build. clean = no match seen yet: what is on the list is from an older one, so nothing of it comes along. */
+  function withBuild(state, build, clean, ENGINE) {
+    if (clean) return ENGINE.newState(build);
+    if (build.heroId === state.build.heroId) return { ...state, build, skipped: [], later: [], advice: null, plan: null };
+    return { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
+  }
+
   /** Of several questions that are still out, only the newest one counts. ask() gives a function for when the answer is in: true when it is still wanted. */
   function makeNewest() {
     let out = null;
@@ -159,7 +166,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  if (typeof module !== 'undefined') module.exports = { withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -929,11 +936,9 @@
   function wait(on) { if (waiting !== on) { waiting = on; render(); } }
 
   function useBuild(build, auto) {
-    // Picked by you before a match: start clean, the saved items are from an older one.
-    if (waiting && auto !== true) state = ENGINE.newState(state.build);
+    const next = withBuild(state, build, waiting, ENGINE);
+    if (waiting) match = null;
     waiting = false;
-    const same = build.heroId === state.build.heroId;
-    const next = same ? { ...state, build, skipped: [], later: [], advice: null, plan: null } : { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
