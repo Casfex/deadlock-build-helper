@@ -611,4 +611,8 @@ test('after a death you are down until you are seen back, also while the top bar
   assert.equal(see({ ...look(), ...hidden, purse: null }), true); assert.equal(see({ ...look({ items: own }), ...hidden, shop: true, purse: 2000 }), true, 'the shop opens while you are dead');
   assert.equal(see({ ...look({ items: own }), ...hidden, purse: 2000 }), false, 'your own souls and items on the screen of the game');
   assert.equal(see({ ...look({ items: own }), purse: 2000 }), false);
+  // Back in the match, but the top bar stays hidden: three clear looks are enough, also when your souls cannot be read now and then.
+  const clear = { ...look({ items: own }), ...hidden, purse: 2000 }; for (let i = 0; i < 4; i++) see({ ...look({ items: own }), purse: 2000 });
+  assert.equal(see({ ...look({ items: own }), purse: 2000, damage: { gun: 100, spirit: 700 } }), true); assert.equal(see({ ...clear, purse: null }), true);
+  see(clear); see({ ...clear, purse: null }); see(clear); see(clear); assert.equal(see({ ...clear, purse: null }), false);
 });

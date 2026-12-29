@@ -35,7 +35,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), turn: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, off: false, fell: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), turn: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, off: false, fell: false, back: 0, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -441,7 +441,9 @@
       const died = !!(r.damage && !again && m.up >= SURE && (visible ? mySlot : m.me !== null && by.length && !r.shop));
       if (r.damage) m.report = r.damage;
       const dead = died || !!(visible && mySlot && (mySlot.dead || !mySlot.hero && (r.damage || (!blind && m.down >= 3))));
-      if (visible || died) m.fell = dead; // without the top bar nobody knows whether you are back
+      if (visible || died) { m.fell = dead; m.back = 0; }
+      // Without the top bar: your souls and your own items in view outside the shop, three looks, mean that you are back.
+      else if (m.fell && r.purse != null && !r.shop && !r.damage && isOwn(r.items, state) && ++m.back > SURE) m.fell = false;
       m.calm = dead ? 0 : m.calm + (alive ? 1 : 0);
       if (m.calm === CALM && m.deaths.length) {
         const problems = { ...state.problems }, off = ['gun', 'spirit'].filter((key) => m.hurt[key] === true && problems[key] === true);

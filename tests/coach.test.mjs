@@ -214,4 +214,6 @@ test('while you lie dead with the top bar hidden, nothing is said for the living
   assert.equal(go(1, { purse: 2900, ...gone }, {}, quiet).message, null, 'no wave to finish'); assert.equal(go(3, { purse: 100, minute: 25, ...gone }, {}, quiet).message, null, 'and no warning that a death costs more');
   const w = setup(); w(5, { minute: 24 }); w(1, { minute: 25 }); assert.equal(w(1, { minute: 25, dead: true, down: true }).message, null); assert.match(w(1, { minute: 25 }).message.text, /costs? more/);
   const rich = setup(); rich(4, { purse: 9000 }, { shop: true }, quiet); const b = rich(5, { purse: 9000, dead: true, down: true }, {}, quiet); assert.equal(b.rings.length, 1); assert.equal(rich(3, { purse: 9000, ...gone }, {}, quiet).rings.length, 0, 'once per death');
+  const counter = setup(); counter(3, { purse: 3300 }); assert.equal(counter(2, { purse: 3300, dead: true, down: true }).rings.length, 1);
+  for (let i = 0; i < 6; i++) { counter(1, { purse: 3300, alive: false }); assert.equal(counter(2, { purse: 3300, ...gone }).rings.length, 0, 'one unclear look is no new death'); }
 });

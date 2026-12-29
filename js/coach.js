@@ -33,7 +33,7 @@
   function makeCoach(DATA, clock = () => Date.now()) {
     let c;
     const reset = (now) => {
-      c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, held: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null,
+      c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, held: false, diedAt: false, alive: 0, up: 9, dying: null, deaths: [], owned: null,
         damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, stage: 0, moment: 0, momentAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, souls: [], hurt: [null, null, null], told: null, tipAt: null, dearAt: null, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
@@ -112,7 +112,8 @@
       // How long you walk around with enough souls. Another advice in between does not start it again, a purchase does.
       if (!next || (purse !== null && !can)) c.since = null;
       if (c.since === null) { c.rings = 0; c.rungAt = -Infinity; c.urged = c.held = false; if (can) c.since = now; }
-      if (!dead) c.diedAt = false;
+      c.alive = dead ? 0 : c.alive + 1;
+      if (c.alive >= BACK) c.diedAt = false; // one unclear look is no new life
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
       let ring = false, urgent = false, say = '';
