@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
+const { makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -113,4 +113,14 @@ test('a big item says which part you can buy first', () => {
   assert.equal(startWith(sharp, { ...s, owned: [long] }, DATA), fast);
   assert.equal(startWith(sharp, { ...s, owned: [long, id('Armor Piercer')] }, DATA), null, 'both parts are there or used up');
   assert.equal(startWith(id('Extra Health'), s, DATA), null);
+});
+
+test('of two builds that are being looked up, only the one asked for last is used', () => {
+  const n = makeNewest(), first = n.ask(), second = n.ask();
+  assert.equal(first(), false); assert.equal(n.open(), true); // the older answer comes in first: ignored, and the newer one still counts
+  assert.equal(second(), true); assert.equal(n.open(), false);
+  const third = n.ask(), fourth = n.ask();
+  assert.equal(fourth(), true); assert.equal(third(), false);  // the other way around
+  const fifth = n.ask(); n.drop();
+  assert.equal(fifth(), false);
 });

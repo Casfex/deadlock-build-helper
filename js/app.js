@@ -150,7 +150,16 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
-  if (typeof module !== 'undefined') module.exports = { against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  /** Of several questions that are still out, only the newest one counts. ask() gives a function for when the answer is in: true when it is still wanted. */
+  function makeNewest() {
+    let out = null;
+    return {
+      ask() { const mine = out = {}; return () => { const wanted = out === mine; if (wanted) out = null; return wanted; }; },
+      open: () => out !== null, drop() { out = null; }
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -1074,6 +1083,8 @@
   // For js/auto.js (desktop app): reads the match and changes it the same way a tap does.
   g.DBH_APP = {
     gameBuilds: {}, state: () => state, busy: () => !!document.querySelector('dialog[open]'), useBuild, buildFor, readable, fit: (items) => fitOf(state.build, items, DATA),
+    /** For builds that are being looked up: an older answer that comes in late is not used. */
+    lookups: makeNewest(),
     quiet(next) { undoStack = keepLevels(undoStack, state, next); state = next; save(); render(); },
     /** A change the app saw by itself, as one undo step. */
     seen(text, next) { const calm = weaker(state, next); undoStack = keepLevels(undoStack, state, calm); state = calm; act(text, next); },

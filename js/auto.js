@@ -696,7 +696,7 @@
     else followGame(out);
     // The app picked this build before it knew what you like to buy. If your items do not fit it, look once more.
     const b = out.state.build, mine = out.state.owned;
-    if (picked && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
+    if (picked && !app.lookups.open() && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
   }).then(tell);
 
   // Your souls dropped between two readings: show the next item while you are still in the shop.
@@ -725,10 +725,11 @@
     shown = code; left = true; me = null;
     tracker.reset(); // so that faces from the last match do not bring its hero back
     const from = app.state().build;
-    if (from.heroId === hero.id && tracker.keeps(app.state())) { app.lobby(from, true); return; }
+    if (from.heroId === hero.id && tracker.keeps(app.state())) { app.lookups.drop(); app.lobby(from, true); return; }
+    const wanted = app.lookups.ask();
     app.buildFor(hero.id, [], false, inGame(hero.id)).then((build) => {
-      if (shown === code && lobby && !app.busy() && app.state().build === from) app.lobby(build);
-    }, () => { setTimeout(() => { if (shown === code) shown = null; }, 20000); });
+      if (wanted() && shown === code && lobby && !app.busy() && app.state().build === from) app.lobby(build);
+    }, () => { wanted(); setTimeout(() => { if (shown === code) shown = null; }, 20000); });
   });
 
   // Which build you last used in the game, per hero. A build you pick in this app goes first (see keeps).
@@ -752,16 +753,17 @@
 
   let picked = null; // id of a build the app chose, not you
   function loadBuild(heroId, items, again, wanted) {
-    const name = DATA.heroes[heroId].name, from = app.state().build;
+    const name = DATA.heroes[heroId].name, from = app.state().build, newest = app.lookups.ask();
     app.buildFor(heroId, items, again, wanted).then((build) => {
-      if (app.busy() || app.state().build !== from || build.id === from.id) return;
+      if (!newest() || app.busy() || app.state().build !== from || build.id === from.id) return;
       app.useBuild(build, true);
       picked = again || build.id === wanted ? null : build.id;
     }, () => {
-      if (again && !wanted) return;
+      if (!newest() || (again && !wanted)) return;
+      if (again && app.state().build.heroId !== heroId) { loadBuild(heroId, items, false, null); return; } // that hero has no build here yet, so take a public one
       if (again) { bad = 'Your build in the game is not public, so this one stays. Pick another with Change build.'; show(); setTimeout(() => { bad = ''; show(); }, 20000); return; }
       bad = 'You play ' + name + ', but no build could be loaded. Pick one with Change build.'; show();
-      setTimeout(() => { bad = ''; show(); if (on && app.state().build === from) loadBuild(heroId, items, false, wanted); }, 20000);
+      setTimeout(() => { bad = ''; show(); if (on && app.state().build === from && !app.lookups.open()) loadBuild(heroId, items, false, wanted); }, 20000);
     });
   }
   document.body.prepend(box);
