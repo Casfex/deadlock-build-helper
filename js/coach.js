@@ -144,8 +144,8 @@
       if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
-      // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent.
-      const busy = urgent || !!at, slow = (line) => (busy ? all.push(line) : all.unshift(line));
+      // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent, or while you are in the shop.
+      const busy = urgent || !!at || !!r.shop, slow = (line) => (busy ? all.push(line) : all.unshift(line));
       // "Buy damage items first" waits while the advice itself is a defence item.
       const fits = !out.plan || out.plan.kind !== 'items' || !next || (DATA.items[next.id] || {}).slot !== 'vitality';
       if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }

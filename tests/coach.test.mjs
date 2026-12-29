@@ -72,6 +72,7 @@ test('one order at a time: the chance on the map first, then the shop', () => {
 test('a line that can wait does not cover what is urgent', () => {
   const go = setup(), a = go(1, { minute: 25, purse: 5000 }), b = go(2, { minute: 25, purse: 5000 }); assert.equal(a.rings.length, 1); assert.equal(b.message.kind, 'urgent'); assert.match(b.tips[0], /^From now on a death costs more/);
   const w = setup(); w(1, { minute: 24, purse: 5000 }); const c = w(3, { minute: 25, purse: 5000 }); assert.equal(c.rings.length, 1); assert.deepEqual(c.tips, [], 'only the shop');
+  assert.equal(w(2, { minute: 25, purse: 5000 }, { shop: true }).rings.length, 0, 'not in the shop');
   const d = w(1, { minute: 26 }); assert.equal(d.say, 'Dying costs more from now on. Stay with your team.'); assert.match(d.message.text, /^From now on/);
 });
 test('the tip to buy damage first does not go against the item that is advised', () => {
