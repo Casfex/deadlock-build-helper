@@ -4,7 +4,8 @@
   const WAITED = 60, SPARE = 1600;    // urgent from this many seconds after you could pay, or with this many souls more than you need
   const REMIND = 90, TIMES = 3;       // seconds between two urgent alerts, and how many alerts until you buy something
   const WORTH = 1600;                 // cheaper items can wait until you pass the shop anyway
-  const LATE = 25000;                 // own souls after about 27 minutes; from then on waiting costs next to nothing, so one alert is enough
+  const LATE = 25000;                 // own souls after about 27 minutes; from then on waiting costs next to nothing, up to TOO_MUCH
+  const TOO_MUCH = 6400;              // unspent souls late in the match that do cost: 1 to 2 points of win chance, below it almost nothing (35,000 public matches)
   const AHEAD = 1.1, BEHIND = 0.9;    // your team's souls divided by theirs, and yours by the match average
   const KEEP = 0.03, STAYS = 3;       // the status changes only when it is this far over the line, for this many looks
   const FROM = 2500;                  // average souls in the match before the status says who is ahead (about minute 4)
@@ -119,11 +120,11 @@
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
         const late = out.souls >= LATE, waited = now - c.since;
-        urgent = !late && !out.dead && (waited >= WAITED || purse >= next.pay + SPARE);
+        urgent = !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
         // One sound when you can pay, one when it gets urgent, and one more later. Only a counter, or something to sell first, is worth a sound at once:
         // following the order of the build gave no measurable gain. The rest waits until it is urgent.
         const news = !!next.against || !!next.sell;
-        if (!out.dead && (news || urgent) && c.rings < (late ? 1 : TIMES) && (!c.rings || (urgent && (!c.urged || now - c.rungAt >= REMIND)))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
+        if (!out.dead && (news || urgent) && c.rings < TIMES && (!c.rings || (urgent && (!c.urged || (!late && now - c.rungAt >= REMIND))))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
         // While you are dead you cannot do anything else, and the shop opens.
         if (out.dead && !c.diedAt) { ring = news; c.diedAt = true; }
         const words = !news ? '' : (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
@@ -131,7 +132,7 @@
         if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         // What to buy comes first: a warning alone does not tell you what to do. The urgent line already says it.
-        if (!out.dead && !urgent && pattern) all.push({ kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
+        if (!out.dead && !urgent && pattern && !late) all.push({ kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
         else if (!out.dead && !urgent) all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.

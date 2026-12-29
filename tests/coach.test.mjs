@@ -11,9 +11,10 @@ test('the shop alert comes when you can pay, not in the shop, and does not nag',
   assert.equal(go(1, { purse: 3300 }, { shop: true }).message, null);
   assert.equal(go(5, { purse: 900 }, {}, { id: 1, name: 'x', pay: 800 }).message, null);
 });
-test('late in the match one calm alert is enough, and with many souls it comes back sooner', () => {
-  const late = setup()(100, { purse: 9000, souls: 30000 }); assert.match(late.message.text, /when you pass the shop/); assert.equal(late.rings.length, 1);
-  assert.equal(late.message.kind, 'shop');
+test('late in the match one calm alert is enough, until you carry far too many souls', () => {
+  const at = (purse, next) => setup()(100, { purse, souls: 30000 }, {}, { ...NEXT, ...next }), late = at(5000); assert.match(late.message.text, /when you pass the shop/); assert.equal(late.rings.length, 1);
+  assert.equal(late.message.kind, 'shop'); assert.equal(at(5000, { against: null }).rings.length, 0, 'an item of the build waits in silence');
+  const much = at(9000, { against: null }); assert.match(much.message.text, /^Shop now: buy Metal Skin/); assert.equal(much.rings.length, 1, 'but not with this many, and once is enough');
 });
 test('walking around with enough souls gets urgent, until you buy something', () => {
   const go = setup(), a = go(12, { purse: 3300 }); assert.equal(a.message.kind, 'shop'); assert.equal(a.rings.length, 1);
