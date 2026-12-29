@@ -93,7 +93,8 @@ test('the only answer to a marked problem is not sold', () => {
 });
 
 test('"left to right" in a build is followed', () => {
-  const items = T.items.filter((id) => D.items[id].cost === 1600 && !(D.items[id].components || []).length).slice(0, 5);
+  const items = T.items.filter((id) => D.items[id].cost === 1600 && !(D.items[id].components || []).length && T.at.every((_, a) => !a || T.use[(T.heroes.indexOf(build.heroId) * T.at.length + a) * T.items.length + T.items.indexOf(id)] >= 3)).slice(0, 5);
+  assert.equal(items.length, 5);
   for (const list of [items, items.slice().reverse()]) {
     const b = { ...build, sections: [{ name: 'Core, left to right', role: 'core', phase: 'early', ordered: true, max: null, min: 0, note: '', items: list }] };
     assert.equal(plan(E.newState(b), at(600)).id, list[0]);
@@ -203,4 +204,15 @@ test('a swap the look-ahead refuses does not come back through the engine', () =
     assert.equal(!!x.hold, !x.next);
   }
   assert.ok(engine > 0, 'the engine alone should want the swap');
+});
+
+test('"left to right": an item hardly anybody owns does not hold up the ones after it', () => {
+  const NA = T.at.length, NI = T.items.length, h = T.heroes.indexOf(build.heroId), use = (i) => T.at.map((_, a) => T.use[(h * NA + a) * NI + i]);
+  const simple = T.items.map((id, i) => i).filter((i) => D.items[T.items[i]].cost === 1600 && !(D.items[T.items[i]].components || []).length);
+  const rare = simple.filter((i) => Math.max(...use(i)) < 3).slice(0, 4), usual = simple.filter((i) => Math.min(...use(i).slice(1)) >= 10);
+  assert.ok(rare.length && usual.length > 1);
+  for (const i of rare) {
+    const items = [i, ...usual.slice(0, 2)].map((x) => T.items[x]), s = E.newState({ ...build, sections: [{ name: 'Core, left to right', role: 'core', phase: 'early', ordered: true, max: null, min: 0, note: '', items }] });
+    assert.equal(plan(s, at(600)).id, items[1]);
+  }
 });

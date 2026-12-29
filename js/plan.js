@@ -142,8 +142,8 @@
             const enough = (n.counters + 1 > 1 && n.counters + 1 > COUNTERS * (n.count + 1)) || n.row + 1 > IN_A_ROW;
             if (counter && enough && !asks && !inTime) continue;
           }
-          // "Left to right" in the title of a core part.
-          if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o)))) continue;
+          // "Left to right" in the title of a core part. An item that is left out because hardly anybody owns it does not hold up the ones after it.
+          if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o) && !(rare && T.use[(h * NA + soon(Math.floor(n.t))) * NI + o] < rare)))) continue;
           const uses = tree[i].filter((p) => OWN[p] && !(SUB[p] && tree[i].some((q) => OWN[q] && tree[q].includes(p)))); // a part of a part you own stays
           let back = 0, used = 0, usedActive = 0, sold = -1;
           for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
