@@ -86,7 +86,8 @@ impl Duplicate {
             self.context.Map(copy, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
             // Rows can be longer than the picture. The last one may stop where the picture stops.
             let row = |y: usize| std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4);
-            let px = (0..h).flat_map(|y| row(y).chunks_exact(4).map(|p| [p[2] as f32, p[1] as f32, p[0] as f32])).collect();
+            let mut px = Vec::with_capacity(w * h); // all room at once: growing step by step takes longer than the copying
+            for y in 0..h { px.extend(row(y).chunks_exact(4).map(|p| [p[2] as f32, p[1] as f32, p[0] as f32])); }
             self.context.Unmap(copy, 0);
             Ok(Img { w, h, px })
         }
