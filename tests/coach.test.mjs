@@ -222,3 +222,8 @@ test('the urgent sound is only for the urgent alert, not for a calm sentence tha
   let x; for (let i = 0; i < 40 && !(x && /Dying costs more/.test(x.say)); i++) x = go(1, { purse: 5000, minute: 25, souls: 26000 });
   assert.match(x.say, /^Dying costs more/); assert.equal(x.ring, true); assert.equal(x.urgent, false);
 });
+test('one wrong number for your souls does not give the same alert twice', () => {
+  const go = setup(); assert.equal(go(3, { purse: 3300 }).rings.length, 1);
+  assert.equal(go(1, { purse: 330 }).message, null); assert.equal(go(4, { purse: 3300 }).rings.length, 0);
+  go(2, { purse: 330 }); assert.equal(go(3, { purse: 3300 }).rings.length, 1, 'really too few for a while: a new alert');
+});
