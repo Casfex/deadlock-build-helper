@@ -713,3 +713,13 @@ test('normalizeBuild: the most is never less than the least, also when the title
   assert.deepEqual(limits('L-R pick 2', 'At least 1 of these'), [1, 2]);
   assert.deepEqual(limits('L-R', 'At least 2 of these'), [2, null]);
 });
+test('normalizeBuild: a limit or a time at the end of a long title counts too', () => {
+  const pick = norm([cat('Mid - choose your preferred damage type depending on the enemy team - pick 1, left to right', [1, 2, 3])]).sections[0];
+  assert.deepEqual([pick.ordered, pick.max], [true, 1]);
+  const [, early] = norm([cat('Core', [1]), cat('Situational items for games where you have a strong advantage - before 10:00', [2, 3])]).sections;
+  assert.equal(early.until, 10);
+});
+test('normalizeBuild: "sell boots" beside "after lane" does not make it the lane', () => {
+  const phase = (name) => norm([cat(name, [1, 2])]).sections[0].phase;
+  assert.equal(phase('After lane (sell boots)'), 'mid'); assert.equal(phase('Lane items, sell after lane'), 'early');
+});

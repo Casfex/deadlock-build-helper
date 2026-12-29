@@ -695,7 +695,7 @@
 
   function phaseFromName(title) {
     const lane = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
-    const name = /\bsell\b/i.test(lane) ? lane : lane.replace(AFTER_LANE, ' ');
+    const name = /\bsell\b[^,;|()]*\b(?:after|post)\b/i.test(lane) ? lane : lane.replace(AFTER_LANE, ' ');
     const found = [
       ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i],
       ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i],
@@ -802,7 +802,7 @@
     const name = short(said.text, 60), note = short(told.text, 300);
     // The rules come from the whole title, also from the part that is too long to show.
     const text = `${said.original ? said.parse : said.text} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
-    const time = timeOf(note.length <= 80 ? `${name} | ${note}` : name);
+    const time = timeOf(note.length <= 80 ? `${said.text} | ${note}` : said.text);
     const titled = phaseFromName(name) || time.phase, dear = total(data, items) / items.length >= NOT_EARLY;
     const phase = titled === 'after' ? (dear ? 'late' : 'mid') : titled && !(titled === 'early' && dear) ? titled : phaseFromCost(items, data);
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
@@ -810,7 +810,7 @@
     const limits = limitsOf(text, name, items.length);
     // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section. "Pick 1" in the title does count.
     if (role === 'core' && (ordered || note.length > 80)) {
-      const title = said.original ? said.parse : name;
+      const title = said.original ? said.parse : said.text;
       limits.max = /\b(?:extra|more)\b/i.test(title) ? null : limitsOf(title, name, items.length).max;
     }
     if (limits.max !== null) limits.max = Math.max(limits.max, limits.min); // "pick 1" in the title, "at least 2" in the note
