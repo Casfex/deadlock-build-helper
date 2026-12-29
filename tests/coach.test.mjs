@@ -186,3 +186,10 @@ test('a better build that could not be read is not forgotten', () => {
   assert.deepEqual(firstPublic([secret, yes, failed]), { found: yes, sure: true });
   assert.deepEqual(firstPublic([secret, failed]), { found: null, sure: false });
 });
+test('an urgent shop alert that waited for the enemies who were down still comes, also when it got late in the match', () => {
+  const at = (o) => ({ teamLead: 1, pace: { mine: 20000, average: 20000 }, ...o }), quiet = { ...NEXT, against: null }, go = setup();
+  go(1, at({ purse: 5000, souls: 24500 }), {}, quiet); assert.doesNotMatch(go(4, at({ purse: 5000, souls: 24500, away: 2 }), {}, quiet).say, /Shop/);
+  const a = go(1, at({ purse: 5400, souls: 25100 }), {}, quiet); assert.equal(a.say, 'Shop now. Buy Metal Skin.'); assert.match(a.message.text, /^Shop now/);
+  const b = go(60, at({ purse: 5400, souls: 25100 }), {}, quiet); assert.equal(b.rings.length, 0, 'once'); assert.match(b.message.text, /when you pass the shop/);
+  const c = setup(); c(1, at({ purse: 5000, souls: 24500 }), {}, quiet); c(4, at({ purse: 5000, souls: 24500, away: 2 }), {}, quiet); assert.equal(c(9, at({ purse: 1800, souls: 25100, owned: [334300056] }), {}, quiet).rings.length, 0, 'not after a purchase');
+});

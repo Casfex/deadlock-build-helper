@@ -32,7 +32,7 @@
   function makeCoach(DATA, clock = () => Date.now()) {
     let c;
     const reset = (now) => {
-      c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null,
+      c = { start: now, last: now, foes: [], can: 0, near: 0, since: null, rings: 0, rungAt: -Infinity, urged: false, held: false, diedAt: false, up: 9, dying: null, deaths: [], owned: null,
         damage: '', broker: null, brokerAt: 0, side: null, sideNext: '', sideCount: 0, stage: 0, moment: 0, momentAt: -Infinity, watched: 0, waited: 0, most: 0, buys: 0, souls: [], hurt: [null, null, null], told: null, tipAt: null, dearAt: null, lead: null, heroId: null, build: '' };
     };
     reset(clock() / 1000);
@@ -109,7 +109,7 @@
       c.can = can ? c.can + 1 : 0;
       // How long you walk around with enough souls. Another advice in between does not start it again, a purchase does.
       if (!next || (purse !== null && !can)) c.since = null;
-      if (c.since === null) { c.rings = 0; c.rungAt = -Infinity; c.urged = false; if (can) c.since = now; }
+      if (c.since === null) { c.rings = 0; c.rungAt = -Infinity; c.urged = c.held = false; if (can) c.since = now; }
       if (!out.dead) c.diedAt = false;
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
@@ -120,10 +120,12 @@
       if (out.pace) c.stage = Math.max(c.stage, STAGES.filter((v) => out.pace.average >= v).length);
       // One order at a time. Enemies are back within a minute and the shop stays, so shopping waits, also its sound. In the shop it is the other way around: finish there first.
       const at = r.shop ? null : moment(out, now), take = !!at && at.kind === 'power';
-      if (c.can >= 2 && !r.shop && !take && purse >= WORTH) {
+      const late = out.souls >= LATE, waited = c.since === null ? 0 : now - c.since, ready = c.can >= 2 && !r.shop && purse >= WORTH;
+      const due = ready && !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
+      if (due && take && !c.urged) c.held = true; // this alert still comes, also when it is late in the match by then
+      if (ready && !take) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
-        const late = out.souls >= LATE, waited = now - c.since;
-        urgent = !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
+        urgent = due || (!out.dead && c.held && (!c.urged || now - c.rungAt < TELL));
         // One sound when you can pay, one when it gets urgent, and one more later. Only a counter, or something to sell first, is worth a sound at once:
         // following the order of the build gave no measurable gain. The rest waits until it is urgent.
         const news = !!next.against || !!next.sell;
