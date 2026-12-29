@@ -46,9 +46,14 @@
     const big = Math.max(0, ...(Array.isArray(updates) ? updates : []).map((d) => Date.parse(d) / 1000).filter((x) => x <= now && x > ((patches || {}).made || now)));
     return Math.floor(Math.max(own, big));
   }
+  /** The best build that is public. tries: best score first, as { r, x }, where x is the build, null (not public) or { failed }. sure is false when a better one could not be read. */
+  function firstPublic(tries) {
+    const at = tries.findIndex(({ x }) => x && x.build);
+    return { found: at < 0 ? null : tries[at], sure: !tries.slice(0, at < 0 ? tries.length : at).some(({ x }) => x && x.failed) };
+  }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
   const usable = (kept) => Object.fromEntries(Object.entries(kept && typeof kept === 'object' ? kept : {}).filter(([, v]) => v && Number.isFinite(v.at) && Array.isArray(v.rows)));
-  if (typeof module !== 'undefined') module.exports = { rank, rankKills, killRanking, usable, sinceFor };
+  if (typeof module !== 'undefined') module.exports = { rank, rankKills, killRanking, usable, sinceFor, firstPublic };
   const app = g.DBH_APP, COACH = g.DBH_COACH, MATCH = g.DBH_MATCH;
   if (typeof document === 'undefined' || !app) return;
 
@@ -105,8 +110,11 @@
     if (picks.has(heroId)) return picks.get(heroId);
     const work = (async () => {
       const signal = AbortSignal.timeout(15000), top = rank(await results(heroId, signal)).list.slice(0, 6);
-      const found = (await Promise.all(top.map(async (r) => ({ r, build: ((await build(heroId, r.id, signal)) || {}).build })))).filter((x) => x.build);
-      return found.length ? { ...found[0], since: dayOf(since(heroId)) } : null;
+      // The website is busy at times: ask a second time before taking a build with a lower score.
+      const ask = async (r) => { const x = await build(heroId, r.id, signal); return { r, x: x && x.failed ? await build(heroId, r.id, signal) : x }; };
+      const { found, sure } = firstPublic(await Promise.all(top.map(ask)));
+      if (!sure) picks.delete(heroId); // good enough for now, and looked up again next time
+      return found && { r: found.r, build: found.x.build, since: dayOf(since(heroId)) };
     })();
     picks.set(heroId, work);
     work.then((x) => { if (!x) picks.delete(heroId); }, () => picks.delete(heroId)); // try again next time
