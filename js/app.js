@@ -402,7 +402,7 @@
     catch (e) { console.error(e); result = null; }
     try { coming = result && result.plan ? result.then : ENGINE.after(state, DATA, KNOW, result); }
     catch (e) { console.error(e); coming = null; }
-    renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
+    dropOldLine(); renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
     const say = waiting ? 'No match yet.' : (prefix || lastText ? (prefix || lastText) + '. ' : '') +
       (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + (targetOf(item(p.itemId)) ? 'Put it on ' + targetOf(item(p.itemId)).name + '. ' : '') + p.reason
@@ -661,7 +661,14 @@
   }
 
   /** One line at the top: the most important thing right now, or else how the match goes. From js/coach.js. */
-  let coachText = null;
+  let coachText = null, coachFor = ''; // coachFor = your items and the advice the line was made for
+  const adviceNow = () => { const n = g.DBH_APP.next(); return [n && n.id, n && n.sell, state.owned].join(); };
+  /** You bought something, or the advice changed: a line about the item from before is wrong until the next look. */
+  function dropOldLine() {
+    if (!coach || !coach.after || coachFor === adviceNow()) return;
+    coach = { ...coach, ...coach.after, after: null, ring: false };
+    renderCoach();
+  }
   function renderCoach() {
     const el = $('coach'), msg = coach && coach.message, calm = (coach && coach.status) || (g.DBH_TABS && g.DBH_TABS.goal()) || 'Nothing urgent. Follow the build below.', text = msg ? msg.kind + msg.text : calm;
     el.hidden = !coach;
@@ -1132,7 +1139,7 @@
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
     lobby(build, byHand) { waiting = false; match = null; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => (k === 'mobile' ? 'enemies who are hard to catch' : threatLabel(k).toLowerCase())) } : null; },
-    setCoach(heard, souls) { coach = heard; mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
+    setCoach(heard, souls) { coach = heard; coachFor = adviceNow(); mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon, gameText, toClipboard }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

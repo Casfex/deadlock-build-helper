@@ -201,3 +201,9 @@ test('a shop alert that said all it had to say does not hold back the warning at
   assert.equal(w(20, { minute: 11, purse: 5000, plan }, {}, quiet).rings.length, 2); assert.equal(w(16, { minute: 12, purse: 5000, plan }, {}, quiet).say, '', 'its last sound is still to come');
   assert.equal(w(12, { minute: 13, purse: 5000, plan }, {}, quiet).message.text, 'Stay close.');
 });
+test('after a purchase the line about that item goes at once, other lines stay', () => {
+  const go = setup(), a = go(3, { purse: 3300 }); assert.match(a.message.text, /Metal Skin/); assert.deepEqual(a.after, { message: null, tips: [] });
+  assert.equal(setup()(3, { purse: 2800 }).after.message, null, 'also when you nearly have the souls');
+  const b = setup(); b(1, { minute: 24 }); const c = b(1, { minute: 25, purse: 3300 }); assert.match(c.message.text, /^From now on|^Dying/); b(1, { minute: 25, purse: 3300 });
+  const d = b(1, { minute: 25, purse: 3300 }); assert.match(d.tips[0], /Metal Skin/); assert.deepEqual(d.after, { message: d.message, tips: [] });
+});

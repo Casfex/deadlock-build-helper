@@ -64,7 +64,7 @@
 
     /** Gives the line to show (or how the match goes, when nothing is urgent), and with a ring sometimes a short sentence to say out loud.
      *  r = one look, out = what the tracker made of it (and out.broker: the tier of a free Broker item), next = { id, name, pay, sell, on, against } or null. sell = the item that has to go first,
-     *  on = the ability the item goes on, against = who or what a counter is for. */
+     *  on = the ability the item goes on, against = who or what a counter is for. after = what is left to say once your items or the advice change, until the next look. */
     function step(r, out, next) {
       const now = clock() / 1000;
       if (!r || out.other) return { message: null, ring: false, say: '', status: null, report: null, tips: [] };
@@ -135,16 +135,16 @@
         if (out.dead && !c.diedAt) { ring = news; c.diedAt = true; }
         const words = (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
         if (ring) say = ((out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
-        if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
-        if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
+        if (out.dead) all.push({ item: true, kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
+        if (urgent) all.push({ item: true, kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         // What to buy comes first: a warning alone does not tell you what to do. The urgent line already says it.
-        if (!out.dead && !urgent && pattern && !late) all.push({ kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
-        else if (!out.dead && !urgent) all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
+        if (!out.dead && !urgent && pattern && !late) all.push({ item: true, kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
+        else if (!out.dead && !urgent) all.push({ item: true, kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.
       const short = next && purse !== null ? next.pay - purse : 0;
       c.near = short > 0 && short <= NEAR && next.pay >= WORTH && out.souls < LATE ? c.near + 1 : 0;
-      if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
+      if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ item: true, kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent, or while you are in the shop.
@@ -159,7 +159,8 @@
       if (c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
-      return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, say, status: status(out), report: report() };
+      const top = (list) => ({ message: list[0] || null, tips: list.slice(1, 3).map((x) => x.text) });
+      return { ...top(all), after: top(all.filter((x) => !x.item)), ring, urgent: ring && urgent, say, status: status(out), report: report() };
     }
 
     /** Null until the app followed the match for five minutes. */
