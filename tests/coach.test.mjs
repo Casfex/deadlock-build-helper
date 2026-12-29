@@ -37,6 +37,12 @@ test('repeated deaths to the same damage and many souls give a warning', () => {
   const late = go(12, { purse: 3500 }); assert.equal(late.message.kind, 'urgent'); assert.deepEqual(late.tips, [], 'not the same advice twice');
   const again = go(80, {}); assert.deepEqual(again.report.deaths, ['spirit', 'spirit']);
 });
+test('half of your deaths is no pattern', () => {
+  const go = setup();
+  for (const [gun, spirit] of [[700, 100], [800, 100], [100, 700], [100, 800]]) { go(9, {}); go(4, { dead: true }, { damage: { gun, spirit } }); }
+  go(9, {}); assert.match(go(3, { purse: 3500 }).message.text, /^Go shop now/, 'two gun and two spirit deaths');
+  go(4, { dead: true }, { damage: { gun: 100, spirit: 900 } }); go(9, {}); assert.match(go(3, { purse: 3500 }).message.text, /3 of your last 4 deaths were mostly spirit/);
+});
 test('one death that flickers counts once', () => {
   const go = setup(), hit = { damage: { gun: 1, spirit: 500 } };
   go(9); go(3, { dead: true }, hit); go(6); go(2, { dead: true }, hit);

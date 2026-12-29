@@ -114,7 +114,8 @@
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
       let ring = false, urgent = false, say = '';
       const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
-      const pattern = usual[1] >= 2 && usual[1] >= known.length / 2 ? (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
+      const pattern = usual[1] >= 2 && usual[1] > known.length / 2 ? // half is no pattern: the other half can be the other kind
+        (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
       if (c.can >= 2 && !r.shop && purse >= WORTH) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
         const late = out.souls >= LATE, waited = now - c.since;
