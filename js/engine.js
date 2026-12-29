@@ -745,17 +745,20 @@
   }
 
   // Also as Portuguese, Spanish and French authors write it.
-  const LR = String.raw`(?:\besquerda\s+(?:para|pra|p/|a|à)\s*(?:a\s+)?direita\b|\bizq(?:uierda)?\.?\s+a\s+(?:la\s+)?derecha\b|\bgauche\s+[aà]\s+(?:la\s+)?droite\b|\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
+  const LR = String.raw`(?:\besquerda\s+(?:para|pra|p/|a|à)\s*(?:a\s+)?direita\b|\bizq(?:uierda)?\.?\s*(?:a\s+(?:la\s+)?|-+\s*>*\s*)der(?:echa?|ch)?\b|\be\s*(?:-+\s*>+|→)\s*d\b|\bgauche\s+[aà]\s+(?:la\s+)?droite\b|\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
   const IS_LR = new RegExp(LR, 'i');
   const MAIN_IF = new RegExp(String.raw`^if\b[^,]*,\s*(?:then |just )?(?:go|buy|get)\b[^,]*${LR}|\([^)]*${LR}[^)]*,(?!\s*(?:but )?only if\b)[^)]*\bif\b|^(?:(?!\bif\b)[^,;])*${LR}[^,;]*[,;].*\b(?:swap|switch|change|skip|rush)\b(?!\s+if\b).*\bif\b`, 'i'); // also "Mid (L-R, but if you are fed ...)" and "Mid L-R, swap order if behind"
   const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|n[aã]o|sin|sem|pas|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
   const NO_ORDER = /\b(?:no|any|not in|without)\s+(?:(?:a|an|fixed|particular|specific|strict|set|real|certain)\s+)*order|\border (?:does ?n[o']?t|does not|doesnt) matter|\bpref\w* order|\border interchangeable|\bflexible\b/i;
-  const IN_ORDER = /\bin (?:this |the |that )?order\b|\border(?:ed\b| matters)/i;
+  const IN_ORDER = /\bin (?:this |the |that )?(?:exact )?order\b|\border(?:ed\b| matters)/i;
+  // "Em ordem de compra", "na ordem", "en este orden". Not "em ordem de prioridade" or "na ordem que precisar".
+  const EM_ORDEM = /\b(?:em|na|en(?: este| el mismo)?) orde[mn]\b(?! (?:de (?!compra)|do |que |ai se |se ))/i;
+  const SEM_ORDEM = /\b(?:n[aã]o|no|sem|sin|don'?t|not)\b[^.,;|]{0,40}\b(?:orde[mn]|(?:exact|in) order)\b/i;
 
   function isOrdered(text) {
     const plain = text.replace(/[*_’]/g, (c) => (c === '’' ? "'" : ''));
     if (NOT_LR.test(plain) || NO_ORDER.test(plain)) return false;
-    return IS_LR.test(plain) || IN_ORDER.test(plain);
+    return IS_LR.test(plain) || (!SEM_ORDEM.test(plain) && (IN_ORDER.test(plain) || EM_ORDEM.test(plain)));
   }
 
   const NUM = String.raw`(\d|one|two|three|four)(?![\d.,]*\d|\s*k\b|st\b|nd\b|rd\b|th\b|\s*(?:%|by\b|min\b|sec))`;

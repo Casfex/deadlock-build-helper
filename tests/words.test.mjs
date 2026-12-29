@@ -4,8 +4,8 @@ const ids = Object.values(D.items).filter((i) => i.cost === 1600).map((i) => i.i
 const one = (name, description = '', n = 3, optional = null) => E.normalizeBuild({ hero_build: { hero_build_id: 1, hero_id: 19, name: 'x', details: { mod_categories: [{ name, description, optional, mods: ids.slice(0, n).map((ability_id) => ({ ability_id })) }] } } }, D).sections[0];
 
 test('left to right is understood in every language, and so is its opposite', () => {
-  for (const t of ['从左往右出', '按顺序购买', '顺出即可', '왼쪽에서 오른쪽으로', '순서대로 구매', '左から右に買う', 'Покупать слева направо', 'покупаем по порядку', 'ซื้อจากซ้ายไปขวา']) assert.equal(one('A', t).ordered, true, t);
-  for (const t of ['不用按顺序', '顺序随意', '순서 상관 없음', '順番は自由', 'порядок не важен', 'в любом порядке']) assert.equal(one('A', t).ordered, false, t);
+  for (const t of ['从左往右出', '按顺序购买', '顺出即可', '왼쪽에서 오른쪽으로', '순서대로 구매', 'Em ordem de compra', 'EARLY NA ORDEM >>>', 'Comprar en este orden.', 'Compralos en orden', 'Usually izq-derech', 'De izq. a der.', 'E -> D', 'buy these in this exact order', '左から右に買う', 'Покупать слева направо', 'покупаем по порядку', 'ซื้อจากซ้ายไปขวา']) assert.equal(one('A', t).ordered, true, t);
+  for (const t of ['不用按顺序', '顺序随意', '不用顺出', '不一定非要从左到右', 'Não é necessariamente na ordem', 'Em ordem de prioridade', 'na ordem que precisar', 'No seguir en orden', "You don't have to buy things in exact order", 'Not necessarily in order', '순서 상관 없음', '順番は自由', 'порядок не важен', 'в любом порядке']) assert.equal(one('A', t).ordered, false, t);
 });
 test('how many to buy is understood, but only when it is about the whole section', () => {
   for (const t of ['三选一', '3选1', '選一個', '只出一件', '3개 중 하나', 'どれか一つ', 'один из трёх', 'เลือก 1']) assert.equal(one('A', t).max, 1, t);
