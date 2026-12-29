@@ -133,7 +133,9 @@ fn see_now(eyes: &see::Eyes, camera: &mut screen::Camera) -> Option<see::Reading
 fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Named]) -> Result<(), String> {
     let citadel = game_fonts::citadel().ok_or("Deadlock was not found on this computer")?;
     screen::give_way_to_the_game();
-    let eyes = see::Eyes::open(&citadel, heroes, items)?;
+    let mut sources = see::sources(&citadel);
+    let mut eyes = see::Eyes::open(&citadel, heroes, items)?;
+    let mut away = false;
     let steam = game_fonts::steam_path();
     let mut log = lobby::Log::new(citadel.join("console.log"));
     let mut drops = Drops::default();
@@ -142,7 +144,17 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
         if let Some(list) = steam.as_deref().and_then(builds::last_used) {
             let _ = app.emit("last-builds", list);
         }
-        let reading = see_now(&eyes, &mut camera);
+        let mut reading = see_now(&eyes, &mut camera);
+        // Back in front: maybe you added a skin and started the game again. Then its portraits are new.
+        if reading.is_some() && std::mem::replace(&mut away, false) {
+            let now = see::sources(&citadel);
+            if now != sources {
+                // Unreadable, for example during an update: keep the old pictures and try again next time.
+                if let Ok(new) = see::Eyes::open(&citadel, heroes, items) { (eyes, sources) = (new, now); }
+                reading = see_now(&eyes, &mut camera);
+            }
+        }
+        away |= reading.is_none();
         // Only with the game in front: after a crash the log still ends in the lobby.
         if let (true, Some(place)) = (reading.is_some(), log.look()) { let _ = app.emit("lobby", place); }
         let _ = app.emit("reading", reading); // null while Deadlock is not in front

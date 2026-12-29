@@ -274,12 +274,7 @@ impl Eyes {
     pub fn open(citadel: &Path, heroes: &[Named], items: &[Named]) -> Result<Eyes, String> {
         let keep = |n: &str| n.ends_with(".vtex_c") && (n.starts_with("panorama/images/heroes/") && (n.contains("_card") || n.ends_with("_mm_psd.vtex_c")) || n.starts_with("panorama/images/items/"));
         let mut paks = vec![Pak::open(&citadel.join("pak01_dir.vpk"), keep).ok_or("Deadlock's picture file could not be read")?];
-        for folder in mod_folders(citadel) {
-            let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x == "vpk")).collect();
-            files.sort();
-            paks.extend(files.iter().filter_map(|p| Pak::open(p, keep)));
-        }
+        paks.extend(mod_files(citadel).iter().filter_map(|p| Pak::open(p, keep)));
         let (mut cards, mut faces, mut icons, mut covered) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for pak in &paks {
             for h in heroes {
@@ -621,6 +616,22 @@ impl Pen<'_> {
     }
 }
 
+/// The archives in those folders, in the order the game's names give them.
+fn mod_files(citadel: &Path) -> Vec<std::path::PathBuf> {
+    mod_folders(citadel).into_iter().flat_map(|folder| {
+        let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "vpk")).collect();
+        files.sort();
+        files
+    }).collect()
+}
+
+/// Which files the pictures come from, with their size and time. Another answer than before means a new skin or an update of the game.
+pub fn sources(citadel: &Path) -> Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)> {
+    std::iter::once(citadel.join("pak01_dir.vpk")).chain(mod_files(citadel))
+        .map(|p| { let m = p.metadata().ok(); (p, m.as_ref().map_or(0, |m| m.len()), m.and_then(|m| m.modified().ok())) }).collect()
+}
+
 /// Mod folders that Deadlock itself loads, from its gameinfo.gi.
 fn mod_folders(citadel: &Path) -> Vec<std::path::PathBuf> {
     let text = std::fs::read_to_string(citadel.join("gameinfo.gi")).unwrap_or_default();
@@ -723,6 +734,26 @@ mod tests {
         }
         println!("missed {} of {}: {missed:?}", missed.values().sum::<i32>(), active.len() * 4);
         assert!(missed.is_empty() && wrong.is_empty(), "missed {missed:?} wrong {wrong:?}");
+    }
+
+    /// A skin that is added, replaced or removed must be noticed, and only then.
+    #[test]
+    fn notices_new_skins() {
+        let citadel = std::env::temp_dir().join(format!("dbh-skins-{}", std::process::id()));
+        let addons = citadel.join("addons/mine");
+        std::fs::create_dir_all(&addons).unwrap();
+        std::fs::write(citadel.join("gameinfo.gi"), "Game citadel/addons/mine").unwrap();
+        std::fs::write(citadel.join("pak01_dir.vpk"), "game").unwrap();
+        let mut last = sources(&citadel);
+        let mut changed = || { let now = sources(&citadel); let is = now != last; last = now; is };
+        assert!(!changed());
+        std::fs::write(addons.join("pak07_dir.vpk"), "skin").unwrap();
+        assert!(changed() && !changed());
+        std::fs::write(addons.join("pak07_dir.vpk"), "another skin").unwrap();
+        assert!(changed() && !changed());
+        std::fs::remove_file(addons.join("pak07_dir.vpk")).unwrap();
+        assert!(changed() && !changed());
+        std::fs::remove_dir_all(citadel).unwrap();
     }
 
     /// Every portrait, from skin mods too, must be a whole picture in the usual shape. Skipped without Deadlock.
