@@ -689,7 +689,8 @@
       .replace(/_+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim(), n);
   }
 
-  function phaseFromName(name) {
+  function phaseFromName(title) {
+    const name = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
     const found = [
       ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i],
       ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i],
@@ -715,6 +716,8 @@
     const average = total(data, itemIds) / itemIds.length;
     return average < 1900 ? 'early' : average < 4400 ? 'mid' : 'late';
   }
+
+  const NOT_EARLY = 4400; // a part whose items cost this much on average is no early part, whatever its title says ("After lane", or a title of the game that was never changed)
 
   const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdefen[sc]|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
   const OPTIONAL = /\bsituation|\boption|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
@@ -785,7 +788,7 @@
     const name = short(said.text, 60), note = short(told.text, 300);
     const text = `${said.original ? said.parse : name} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
     const time = timeOf(note.length <= 80 ? `${name} | ${note}` : name);
-    const phase = phaseFromName(name) || time.phase || phaseFromCost(items, data);
+    const titled = phaseFromName(name) || time.phase, phase = titled && !(titled === 'early' && total(data, items) / items.length >= NOT_EARLY) ? titled : phaseFromCost(items, data);
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);
     const limits = limitsOf(text, name, items.length);

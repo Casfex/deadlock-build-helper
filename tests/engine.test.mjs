@@ -665,3 +665,12 @@ test('normalizeBuild: a note in passing does not turn a main part into counters'
   for (const [name, note] of [['Mid', 'Situational'], ['Mid', 'if needed'], ['Late Options, L-R', ''], ['If lane is hard', '']]) assert.equal(role(name, note), 'situational', name);
   assert.equal(role('Mid Game', 'Choose Armors', true), 'counter');
 });
+
+test('normalizeBuild: which part of the match', () => {
+  const phase = (name, items) => norm([cat(name, items)]).sections[0].phase;
+  assert.equal(phase('Late lane green spikes', [10, 11, 12]), 'early');
+  assert.equal(phase('Late Game', [10, 11, 12]), 'late');
+  assert.equal(phase('After lane', [40, 41, 20]), 'late');
+  assert.equal(phase('Early Game', [40]), 'late');
+  assert.equal(phase('Early Game', [1, 2, 10, 20, 40]), 'early');
+});
