@@ -119,6 +119,7 @@ summary::-webkit-details-marker { display: none; }
 .seg.current { color: #fff; }
 .tabs { flex: 0 1 400px; display: flex; padding: 3px; gap: 2px; background: rgba(0, 0, 0, .35); border-radius: 11px; }
 .tab { flex: 1 1 auto; font-size: 15px; }
+.tab .short { display: none; }
 .tab[aria-pressed="true"] { font-weight: 700; }
 .ask { display: flex; align-items: center; gap: 6px; }
 .asking .phase { display: none; }
@@ -534,13 +535,18 @@ dialog .chip.owned { background: #eeeee8; }
   .page-head { font-size: 32px; }
 }
 @media (max-width: 560px) {
+  .tab { padding: 0 4px; }
+}
+/* four full names do not fit any more */
+@media (max-width: 440px) {
+  .tab .long { display: none; }
+  .tab .short { display: inline; }
 }
 @media (max-width: 400px) {
   .who-change span { display: none; }
   .who-text strong { font-size: 15px; }
   .phase-btn .ico { display: none; }
   .bar .btn { padding: 0 9px; min-width: 40px; }
-  .tab { padding: 0 4px; font-size: 13px; }
   .coach { height: 74px; padding: 0 10px; gap: 9px; font-size: 15px; }
   .card { padding: 10px 10px 0; }
   .card-top { grid-template-columns: 72px minmax(0, 1fr); gap: 10px; }

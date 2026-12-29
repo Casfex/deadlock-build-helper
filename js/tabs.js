@@ -48,14 +48,14 @@
   if (typeof document === 'undefined' || !app) return;
 
   const { h, fill, num, hero, heroPic, readOnline } = app.ui, $ = (id) => document.getElementById(id);
-  const PAGES = [['match', 'Your match'], ['builds', 'Compare builds'], ['kills', 'Most kills'], ['reports', 'Match reports']];
+  const PAGES = [['match', 'Your match', 'Match'], ['builds', 'Compare builds', 'Builds'], ['kills', 'Most kills', 'Kills'], ['reports', 'Match reports', 'Reports']]; // the short name is for a narrow window
   let page = 'match', chosen = null, ctrl = null, everyone = false; // everyone: the ranking of all heroes in Most kills
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } };
 
   function open(name) {
     page = name;
-    fill($('tabs'), PAGES.map(([id, text]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': id === page, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, text)));
+    fill($('tabs'), PAGES.map(([id, text, short]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': id === page, 'aria-label': text, 'data-k': 'tab-' + id, on: { click: () => open(id) } }, h('span', { class: 'long' }, text), h('span', { class: 'short' }, short))));
     for (const [id] of PAGES) $('page-' + id).hidden = id !== page;
     // The alert line of the desktop app stays in view on every page.
     const coach = $('coach');
