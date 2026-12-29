@@ -177,7 +177,7 @@
           if (stays && sold < 0 && own0.length === 11 && slotsNow >= 12) value += (cost[i] - back) / 1000 * IDLE * left[Math.floor(t)]; // you just sold something for it: it counts the same as before the sale
           if (sold >= 0) {
             value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
-            if (!n.up && cost[sold] <= CHEAP && own0.length >= 12 && !cands.some((o) => !OWN[o] && tree[o].includes(sold))) value += (cost[i] - back - cost[sold]) / 1000 * IDLE * left[Math.floor(t)];
+            if (!n.up && cost[sold] <= CHEAP && own0.length >= 12 && !cands.some((o) => !OWN[o] && room(o) && tree[o].includes(sold))) value += (cost[i] - back - cost[sold]) / 1000 * IDLE * left[Math.floor(t)];
           }
           out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, asked: n.up ? n.asked : asks ? asks.at : -1, own: null });
         } };

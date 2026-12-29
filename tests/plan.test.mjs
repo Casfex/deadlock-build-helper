@@ -125,6 +125,9 @@ test('all slots full and souls to spare: swap a cheap item for a dear one of the
   const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Crippling Headshot'])], full), slots: 12 }, x = see(s, at(2040, { purse: 6400, foes: [] }));
   assert.equal(x.next.itemId, byName('Crippling Headshot')); assert.ok(D.items[x.slots.sell].cost <= 1600, D.items[x.slots.sell].name);
   assert.equal(see(s, at(2040, { purse: 3000, foes: [] })).next.itemId, x.next.itemId, 'the same goal while you save for it');
+  // An upgrade whose time is over does not hold a swap back.
+  const old = full.map((n) => (n === 'Recharging Rush' ? 'Improved Spirit' : n)), late = [part('Core', 'core', 'late', [...old, 'Crippling Headshot']), part('get 1 if sub 18 mins', 'situational', 'mid', ['Boundless Spirit'], { max: 1, until: 18 })];
+  assert.equal(see({ ...holly(late, old), slots: 12 }, at(2040, { purse: 6400, foes: [] })).next?.itemId, byName('Crippling Headshot'));
   // Just after the sale the advice is still the same item.
   const sold = { ...E.sell(s, x.slots.sell), plan: x.plan }; assert.equal(see(sold, at(2040, { purse: 6400 + D.items[x.slots.sell].cost / 2, foes: [] })).next.itemId, x.next.itemId);
 });
