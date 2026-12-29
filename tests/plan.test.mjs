@@ -287,3 +287,12 @@ test('one section has to allow an item: its maximum and its deadline together', 
   const q = world({ [dear]: 40, [b]: 0.1 })(s, at(600, { purse: 0, foes: [] }));
   assert.ok(!(q.plan || []).includes(dear));
 });
+
+test('an upgrade you can no longer pay in time does not hold back a swap', () => {
+  const part0 = T.items.find((p) => D.items[p].cost === 1600 && !D.items[p].active && T.items.some((o) => (D.items[o].components || []).join() === String(p) && D.items[o].cost === 3200)), up = T.items.find((o) => (D.items[o].components || []).join() === String(part0) && D.items[o].cost === 3200);
+  const own = [simple(800, 1)[0], part0, ...simple(3200, 12), ...simple(1600, 12)].filter((id, i, l) => l.indexOf(id) === i && id !== up).slice(0, 12), dear = T.items.find((id) => D.items[id].cost === 6400 && !D.items[id].active && !(D.items[id].components || []).length);
+  assert.equal(own.length, 12);
+  const w = world({ ...Object.fromEntries(own.map((id) => [id, 30])), [own[0]]: 0, [dear]: 1.5, [up]: 40 });
+  const ask = (until) => w(fullOf(own, [section('Dear', [dear]), section('Upgrade in time', [up], { until, role: 'situational' })]), at(600, { purse: 0, foes: [] }));
+  assert.equal(ask(10).id, dear, 'its time is over'); assert.equal(ask(11).id, dear, 'too late to pay it');
+});

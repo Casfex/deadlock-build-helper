@@ -156,7 +156,7 @@
           return rare && (t >= STEPS || T.use[(h * NA + soon(Math.floor(t))) * NI + o] < rare);
         };
         /** Is there still an upgrade to spend souls on: of the item to sell, or a better one of anything else you own? */
-        const upgrade = (sold) => cands.some((o) => !OWN[o] && !SUB[o] && !SOLD[o] && room(o) && (tree[o].includes(sold) || (!never(o) && usesOf(o).length > 0 && rest(o)[0] > usesOf(o).reduce((a, p) => a + rest(p)[0], 0))));
+        const upgrade = (sold) => cands.some((o) => !OWN[o] && !SUB[o] && !SOLD[o] && room(o) && room(o, now + Math.max(n.t, deal(o).t) * STEP + MARGIN) && (tree[o].includes(sold) || (!never(o) && usesOf(o).length > 0 && rest(o)[0] > usesOf(o).reduce((a, p) => a + rest(p)[0], 0))));
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
           const asks = must.find((s) => s.its.includes(i));
