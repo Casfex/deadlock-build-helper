@@ -332,9 +332,9 @@
       // Your items. While you are dead the bar can show a teammate's items, so your own portrait has to be alive.
       const mySlot = m.me === null ? null : r.left.concat(r.right)[m.me];
       const blind = m.blind && mySlot && !mySlot.hero && !mySlot.dead;
-      // A skin or an effect can make your portrait hard to read while you play on. The mark on it, your souls in view (the game hides them while you
-      // watch a teammate) or a bar with the items of your list say you are alive.
-      const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || r.purse != null || isOwn(r.items, state));
+      // A skin or an effect can make your portrait hard to read while you play on. The mark on it or a bar with the items of your list say you are
+      // alive. With fewer than three items so do your souls in view: the game nearly always hides them while you watch a teammate.
+      const yours = !!mySlot && !mySlot.hero && !mySlot.dead && !r.damage && (mySlot.me || isOwn(r.items, state) || (r.purse != null && state.owned.length < 3));
       const alive = visible && mySlot && !mySlot.dead && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
