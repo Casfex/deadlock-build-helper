@@ -202,7 +202,7 @@
   /** How this match went for the goal you had. */
   function result(r, earlier) {
     const was = goal(earlier);
-    if (!was || !Number.isFinite(r.few) || r.minutes < LONG) return null;
+    if (!was || !Number.isFinite(r.few) || r.minutes < LONG || (was.key === 'shop' && !Number.isFinite(r.waited))) return null; // souls that could not be read are no good result
     const x = HABITS[was.key], v = was.key === 'short' ? (r.deaths.length ? r.few / r.deaths.length : 0) : x.of([r]);
     const [line] = x.now(v).split(', and most');
     return `Goal: ${x.goal}. This match ${line}. ` + (v < was.value * .85 ? 'Better than before.' : v > was.value * 1.15 ? 'Worse than before.' : 'About the same as before.');

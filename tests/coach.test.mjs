@@ -227,3 +227,9 @@ test('one wrong number for your souls does not give the same alert twice', () =>
   assert.equal(go(1, { purse: 330 }).message, null); assert.equal(go(4, { purse: 3300 }).rings.length, 0);
   go(2, { purse: 330 }); assert.equal(go(3, { purse: 3300 }).rings.length, 1, 'really too few for a while: a new alert');
 });
+test('souls that could not be read are not "better than before"', () => {
+  const m = (o) => ({ deaths: [], few: 0, minutes: 20, waited: 60, most: 4000, ...o }), before = Array(3).fill(m());
+  assert.equal(goal(before).key, 'shop');
+  assert.ok(!JSON.stringify(lines(m({ waited: null }), before)).includes('Better than before'));
+  assert.ok(JSON.stringify(lines(m({ waited: 10 }), before)).includes('Better than before'));
+});
