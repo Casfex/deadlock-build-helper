@@ -58,3 +58,10 @@ test('the match review does not call a purchase missed when the look before saw 
   const wrong = drop(look(10), look(15), look(20, { glances: [g({ purse: 3 }), g({ purse: 3640 })] })); assert.equal(wrong.back, true); assert.equal(wrong.later, null);
   assert.equal(drop(look(10), look(15), look(20, { purse: 437, glances: [g(), g({ purse: 447 })] })).back, false);
 });
+test('the match review counts a wrong list only for as long as your own item bar was in view', () => {
+  const [a, b] = [id('Grit'), id('Extra Spirit')], at = (n, o) => ({ t: '00:00:00', at: n, left: [], right: [], items: [a], maybe: [], purse: 100, me: 76, dead: false, shop: true, says: [], owned: [a], problems: [], build: 1, ...o });
+  const dead = Array.from({ length: 20 }, (_, i) => at(10 + i * 5, { dead: true, shop: false })), wrong = (looks) => review(looks).wrong.map((w) => [w.id, w.seconds]);
+  assert.deepEqual(wrong([at(0), at(5, { items: [a, b] }), ...dead, at(110)]), [], 'one wrong look, then dead for a while');
+  assert.deepEqual(wrong([at(0), at(5, { items: [b] }), at(10, { items: [], shop: false }), at(300, { items: [], shop: false })]), [], 'one look at a menu when the match is over');
+  assert.deepEqual(wrong([0, 5, 10, 15, 20, 25].map((n) => at(n, { items: [a, b] })).concat(at(30))), [[b, 30]]);
+});

@@ -47,14 +47,15 @@ export function review(looks, day) {
   const start = looks[0].at, end = looks.at(-1).at;
   const r = { seconds: end - start, looks: looks.length, holes: [], drops: [], buys: [], says: [], byHand: [], wrong: [], full: [], deaths: [], advice: [], tooMany: 0, tooManyActive: 0, checked: 0, right: 0, unread: 0, alive: 0, carried: 0, waited: 0, most: 0, waits: [] };
   const open = new Map(); // item + what is wrong with it -> since when
-  const close = (key, now) => { const w = open.get(key); open.delete(key); if (now - w.at >= LONG) r.wrong.push({ ...w, seconds: now - w.at }); };
+  const close = (key) => { const w = open.get(key); open.delete(key); if (w.seconds >= LONG) r.wrong.push(w); };
+  const next = looks.map((x, i) => (looks[i + 1]?.at ?? x.at) - x.at); // seconds until the next look
   let before = null, up = 9, wait = null;
   const stopWait = (now) => { if (wait && now - wait.at >= LONG) r.waits.push({ ...wait, seconds: now - wait.at }); wait = null; };
   // The limit on the day of the match, not today's.
   const limit = E.activeLimit({ maxActive: day ? BROKER.activeLimit(day) : undefined });
   r.limit = limit;
 
-  for (const x of looks) {
+  for (const [i, x] of looks.entries()) {
     const passed = before ? x.at - before.at : 0;
     if (passed >= HOLE) r.holes.push({ t: before.t, seconds: passed });
     // Your souls dropped as much as an item costs. All glances with the same number are about one drop.
@@ -102,8 +103,9 @@ export function review(looks, day) {
       for (const id of bar) if (!owned.includes(id)) wrong.set(id + ' missing', { id, what: 'in the bar, not on the list' });
       for (const id of owned) if (!bar.includes(id) && !maybe.includes(id)) wrong.set(id + ' extra', { id, what: 'on the list, not in the bar' });
       if (!wrong.size) r.right++;
-      for (const key of [...open.keys()]) if (!wrong.has(key)) close(key, x.at);
-      for (const [key, w] of wrong) if (!open.has(key)) open.set(key, { ...w, t: x.t, at: x.at });
+      for (const key of [...open.keys()]) if (!wrong.has(key)) close(key);
+      // Only the time your own bar was in view counts: after one wrong look you can be dead, or in a menu, for minutes.
+      for (const [key, w] of wrong) { if (!open.has(key)) open.set(key, { ...w, t: x.t, seconds: 0 }); open.get(key).seconds += Math.min(10, next[i]); }
     }
 
     // Souls you carried while you could already buy the advised item.
@@ -127,7 +129,7 @@ export function review(looks, day) {
     before = x;
   }
   stopWait(end);
-  for (const key of [...open.keys()]) close(key, end);
+  for (const key of [...open.keys()]) close(key);
 
   const last = looks.findLast((x) => x.me) || looks.at(-1), full = looks.findLast((x) => x.left?.length === 6 && x.right?.length === 6 && x.enemy && [...x.left, ...x.right].filter((p) => p[1] > 0).length >= 10);
   Object.assign(r, { me: last.me, build: last.build, gameBuild: last.gameBuild, chosen: !!last.byHand, owned: (looks.at(-1).owned || []), problems: looks.at(-1).problems || [], first: looks[0].t, last: looks.at(-1).t });
