@@ -160,12 +160,39 @@ impl Template {
         ab / (aa * bb + 1.0).sqrt()
     }
 
+    /// Where near this place the picture looks most like it.
+    fn place(&self, im: &Img, x: f32, y: f32) -> (i32, i32) {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        let near = (0..25).map(|i| (x + i % 5 - 2, y + i / 5 - 2)).map(|(x, y)| (self.score(im, x, y, usize::MAX), x, y));
+        near.max_by(|a, b| a.0.total_cmp(&b.0)).map_or((x, y), |p| (p.1, p.2))
+    }
+
+    /// Likeness of only the small shapes: what is left of both after taking away a blurred copy. Titanic Magazine is little more than light
+    /// above dark, so any horizon behind an empty slot looks like it. In real pictures the world gets at most 0.21 here and an item 0.53 or more.
+    fn fine(&self, im: &Img, (x, y): (i32, i32)) -> f32 {
+        const AROUND: i32 = 3;
+        let (w, h) = (self.w as i32, self.h as i32);
+        // For every pixel that counts: the screen, the picture.
+        let mut both: Vec<Option<[f32; 6]>> = vec![None; self.w * self.h];
+        for (px, py, c) in &self.points {
+            let (Ok(sx), Ok(sy)) = (usize::try_from(x + *px as i32), usize::try_from(y + *py as i32)) else { continue };
+            if sx < im.w && sy < im.h { let a = im.at(sx, sy); both[py * self.w + px] = Some([a[0], a[1], a[2], c[0], c[1], c[2]]); }
+        }
+        let (mut aa, mut bb, mut ab) = (0f32, 0f32, 0f32);
+        for py in 0..h { for px in 0..w {
+            let Some(own) = both[(py * w + px) as usize] else { continue };
+            let (mut n, mut sum) = (0f32, [0f32; 6]);
+            for qy in (py - AROUND).max(0)..=(py + AROUND).min(h - 1) { for q in &both[(qy * w + (px - AROUND).max(0)) as usize..=(qy * w + (px + AROUND).min(w - 1)) as usize] {
+                if let Some(q) = q { n += 1.0; for i in 0..6 { sum[i] += q[i]; } }
+            } }
+            for c in 0..3 { let (a, b) = (own[c] - sum[c] / n, own[c + 3] - sum[c + 3] / n); aa += a * a; bb += b * b; ab += a * b; }
+        } }
+        ab / (aa * bb + 1.0).sqrt()
+    }
+
     /// How much lighter the place is than this icon can be there. The game shows an icon as it is, or darker while the item cools down.
     /// The world behind an empty slot can have the same shapes, but then it is too light: 45 or more, against at most 8 for real icons.
-    fn too_light(&self, im: &Img, x: f32, y: f32) -> f32 {
-        let (x, y) = (x.round() as i32, y.round() as i32);
-        let place = (0..25).map(|i| (x + i % 5 - 2, y + i / 5 - 2)).map(|(x, y)| (self.score(im, x, y, usize::MAX), x, y)).max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, x, y)) = place else { return 0.0 };
+    fn too_light(&self, im: &Img, (x, y): (i32, i32)) -> f32 {
         let pairs: Vec<(f32, f32)> = self.points.iter().filter_map(|(px, py, c)| {
             let (px, py) = (usize::try_from(x + *px as i32).ok()?, usize::try_from(y + *py as i32).ok()?);
             (px < im.w && py < im.h).then(|| im.at(px, py).into_iter().zip(*c))
@@ -397,7 +424,7 @@ impl Eyes {
             if locked && best < 0.5 { continue; }
             #[cfg(test)]
             if best > 0.3 { println!("      slot {slot}: {} {best:.2} next {next:.2} contrast {contrast:.0}", tests::label(id)); }
-            let real = || self.items.iter().filter(|t| t.id == id).any(|t| t.too_light(half, x, y) < 25.0);
+            let real = || self.items.iter().filter(|t| t.id == id).any(|t| { let at = t.place(half, x, y); t.too_light(half, at) < 25.0 && t.fine(half, at) >= 0.25 });
             if best >= 0.66 && best - next >= 0.1 && real() { sum += best; if !sure.contains(&id) { sure.push(id); } }
             else { maybe.extend(scores.iter().filter(|s| s.1 > 0.35).map(|s| s.0)); }
         }
@@ -702,6 +729,23 @@ mod tests {
             for t in all { if !seen.contains(&t.id) { wrong.push(label(t.id)); } }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The world behind an empty slot is often light above and dark below. That is no item.
+    #[test]
+    fn a_horizon_is_no_item() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        let (w, h) = (BAR.0 as usize / 2, BAR.1 as usize / 2);
+        for (sky, ground) in [([190.0, 160.0, 125.0], [75.0, 45.0, 15.0]), ([150.0, 150.0, 150.0], [40.0, 40.0, 40.0]), ([90.0, 70.0, 50.0], [20.0, 12.0, 5.0])] {
+            for at in 8..26 {
+                let world = |k: usize| { let (x, row) = ((k % w) as f32, (k / w + 41 - 80) % 41); let line = at as f32 + (x / 13.0).sin() * 3.0; if (row as f32) < line { sky } else { ground } };
+                let bar = Img { w, h, px: (0..w * h).map(world).collect() };
+                let (_, seen, ..) = eyes.item_bar(&bar, 80.5);
+                assert!(seen.is_empty(), "{:?} at {at}", seen.iter().map(|i| label(*i)).collect::<Vec<_>>());
+            }
+        }
     }
 
     /// Draws every active item as the game does, a circle with the world in its corners, in every slot and before different worlds.
