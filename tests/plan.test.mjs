@@ -181,3 +181,11 @@ test('nothing is sold for something as cheap, and not what you bought just now',
     assert.ok(D.items[q.sell].cost < D.items[q.id].cost); assert.ok(!s.owned.slice(-2).includes(q.sell));
   }
 });
+
+test('other enemies ask for other counters', () => {
+  const counters = T.items.filter((id) => D.items[id].cost === 3200 && D.items[id].slot === 'vitality'), core = T.items.filter((id) => D.items[id].cost === 1600 && D.items[id].slot === 'weapon').slice(0, 6);
+  const b = { ...build, sections: [{ name: 'Core', role: 'core', phase: 'early', ordered: false, max: null, min: 0, note: '', items: core }, { name: 'Counters', role: 'counter', phase: 'mid', ordered: false, max: null, min: 0, note: '', items: counters }] };
+  const s = { ...E.newState(b), owned: core, slots: 9, history: core.map((itemId) => ({ itemId, consumed: [], skipped: false })) }, heroes = T.heroes.filter((h) => h !== b.heroId), first = new Set();
+  for (let i = 0; i + 6 <= heroes.length; i++) first.add(plan(s, at(1200, { purse: 3200, foes: heroes.slice(i, i + 6) })).id);
+  assert.ok(first.size >= 3, 'only ' + first.size + ' different counters');
+});

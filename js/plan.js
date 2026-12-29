@@ -7,6 +7,7 @@
   const TAU = 1200, HORIZON = 1500, STEP = 30, STEPS = HORIZON / STEP; // seconds: how fast later counts less, how far it looks, in steps of
   const DEPTH = 6, WIDTH = 8, FIRST = 2; // purchases ahead, plans kept per step, plans kept per first purchase
   const FOE = 0.67; // the part of the numbers against enemies that held on new days
+  const FOE_COUNTER = 3; // for counters the enemies weigh more than how good an item always is: just as much win chance, but 46% the same counters in two matches instead of 75%
   const STICK = 0.8; // points a new plan has to be better before the advice changes
   const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
   const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
@@ -94,7 +95,7 @@
       const rest = (i) => {
         if (memo[i]) return memo[i];
         const r = memo[i] = new Float64Array(STEPS + 2), foe = [0, 0, 0];
-        for (let p = 0; p < 3; p++) for (const e of c.foes) { const q = rowOf.get(e); if (q !== undefined) foe[p] += T.foe[(q * 3 + p) * NI + i] * FOE; }
+        for (let p = 0; p < 3; p++) for (const e of c.foes) { const q = rowOf.get(e); if (q !== undefined) foe[p] += T.foe[(q * 3 + p) * NI + i] * (core[i] ? FOE : FOE_COUNTER); }
         for (let k = STEPS - 1; k >= 0; k--) {
           const sec = now + (k + 0.5) * STEP, a = momentOf(sec), part = a + 1 < NA && sec > T.at[a] ? (sec - T.at[a]) / (T.at[a + 1] - T.at[a]) : 0, at = (h * NA + a) * NI + i;
           let v = T.own[at];
