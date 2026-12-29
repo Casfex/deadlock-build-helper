@@ -150,7 +150,8 @@
           const tooActive = act[i] && actives - usedActive >= most;
           if (tooActive || own.length - used >= slotsAt(t, !n.up)) {
             if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
-            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o));
+            // Never for something that costs the same or less, and never what you bought just now: both only throw souls away.
+            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o) && cost[o] < cost[i] && !bought.slice(-2).includes(o));
             if (!spare) continue;
             sold = spare[1]; x -= cost[sold] / 2; t = when(x);
           }

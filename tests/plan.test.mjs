@@ -171,3 +171,13 @@ test('"at least 1" in the late part also counts in a build without late core ite
   assert.ok(late.includes(see(s, at(1500)).next.itemId));
   assert.ok(late.includes(E.recommend({ ...s, owned: HOLLIDAY.slice(0, 11).map(byName) }, D, K).next.itemId));
 });
+
+test('nothing is sold for something as cheap, and not what you bought just now', () => {
+  const nine = T.items.filter((id) => D.items[id].cost === 1600 && !(D.items[id].components || []).length && !D.items[id].active).slice(0, 9), at1600 = T.items.filter((id) => D.items[id].cost === 1600 && !nine.includes(id));
+  const full = (owned, items) => ({ ...E.newState({ ...build, sections: [{ name: 'Core', role: 'core', phase: 'late', ordered: false, max: null, min: 0, note: '', items }] }), owned, slots: 9, history: owned.map((itemId) => ({ itemId, consumed: [], skipped: false })) });
+  for (const heroId of T.heroes) for (const [k, list] of [[0, at1600], [1, T.items.filter((id) => D.items[id].cost === 6400)]]) {
+    const s = full([...nine.slice(k), ...nine.slice(0, k)], list), q = plan({ ...s, build: { ...s.build, heroId } }, at(1500, { purse: 9000 }));
+    if (!q || !q.sell) continue;
+    assert.ok(D.items[q.sell].cost < D.items[q.id].cost); assert.ok(!s.owned.slice(-2).includes(q.sell));
+  }
+});
