@@ -61,8 +61,11 @@ export function review(looks, day) {
     for (const g of x.glances || []) {
       if (!g.drop) continue; // a look at the open shop while your souls were hidden
       let d = r.drops.at(-1);
-      if (!d || d.drop !== g.drop || d.before !== g.before) r.drops.push(d = { t: g.t, drop: g.drop, before: g.before, purse: g.purse, dead: !!x.dead, busy: true, id: null, maybe: new Set(), at: x.at, later: null });
+      if (!d || d.drop !== g.drop || d.before !== g.before) r.drops.push(d = { t: g.t, drop: g.drop, before: g.before, purse: g.purse, dead: !!x.dead, busy: true, id: null, maybe: new Set(), at: x.at, later: null, back: false });
       if (typeof g.did === 'number') d.id = g.did;
+      // The look before this one already saw fewer souls and what you bought with them.
+      if (before && before.purse != null && d.purse !== null && before.purse < (d.before + d.purse) / 2) d.later ||= r.buys.findLast((b) => b.at === before.at && b.seen && !r.drops.some((o) => o.id === b.id && o !== d && d.at - o.at <= 15))?.id || null;
+      if (g.purse !== null && g.purse >= d.before) d.back = true;
       if (g.did !== 'busy') d.busy = false;
       g.maybe.forEach((id) => d.maybe.add(id));
     }
@@ -84,7 +87,7 @@ export function review(looks, day) {
         if (!seen) r.byHand.push({ t: x.t, id, what: 'added' });
         const drop = r.drops.at(-1);
         if (drop && drop.id === null && x.at - drop.at <= 15) drop.later = id; // a full look found it
-        r.buys.push({ t: x.t, id, seen, advised: next, followed: next === id, part: !!next && next !== id && inside(next).has(id) });
+        r.buys.push({ t: x.t, at: x.at, id, seen, advised: next, followed: next === id, part: !!next && next !== id && inside(next).has(id) });
       }
       // Parts of an upgrade leave the list with the purchase.
       for (const id of was.filter((o) => D.items[o] && !owned.includes(o))) if (!told.includes(itemName(id)) && !owned.some((o) => inside(o).has(id))) r.byHand.push({ t: x.t, id, what: 'taken off' });
@@ -198,7 +201,7 @@ export function print(name, looks, bad, running, real) {
   if (r.drops.length) {
     const lost = r.drops.filter((d) => d.id === null), names = (ids) => [...ids].slice(0, 3).map(itemName).join(', ');
     say(`Drops in your souls between two looks: ${r.drops.length}, ${r.drops.length - lost.length} seen as a purchase at once${lost.length ? '. The others:' : ''}`);
-    top(lost, 10, (d) => `${d.t} ${num(d.before)} to ${d.purse === null ? 'not readable' : num(d.purse)}: ${d.later ? `a full look then found ${itemName(d.later)}` : d.busy ? 'the app was busy' : d.dead ? 'no item, you were dead' : 'no item'}${!d.later && d.maybe.size ? ` (hard to read, maybe ${names(d.maybe)})` : ''}`);
+    top(lost, 10, (d) => `${d.t} ${num(d.before)} to ${d.purse === null ? 'not readable' : num(d.purse)}: ${d.later ? `a full look found ${itemName(d.later)}` : d.back ? 'your souls were back at once, so nothing was bought' : d.busy ? 'the app was busy' : d.dead ? 'no item, you were dead' : 'no item'}${!d.later && !d.back && d.maybe.size ? ` (hard to read, maybe ${names(d.maybe)})` : ''}`);
   }
   say(`Changed by hand (F8, F9 or a click): ${r.byHand.length}`);
   top(r.byHand, 12, (b) => `${b.t} ${itemName(b.id)} ${b.what}`);

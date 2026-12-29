@@ -48,3 +48,13 @@ test('the match review compares only with your own item bar, and counts deaths a
   const q = review([look(0), look(5), look(10, { left: side(null), items: [b] }), look(15, { dead: true, damage: { gun: 1, spirit: 9 }, items: [b] }), look(20, { owned: [a, b], items: [a, b], says: ['Saw you buy Extra Spirit'] })]);
   assert.deepEqual([q.checked, q.right, q.deaths.length, q.buys.length, q.buys[0].followed, q.byHand.length], [3, 3, 1, 1, true, 0]);
 });
+test('the match review does not call a purchase missed when the look before saw it, or when your souls came right back', () => {
+  const [a, b] = [id('Grit'), id('Spirit Resilience')], g = (o) => ({ t: '00:00:16', drop: 1, before: 3627, purse: 437, items: [a, b], maybe: [id('Stalker')], shop: false, did: null, ...o });
+  const look = (n, o) => ({ t: `00:00:${String(n).padStart(2, '0')}`, at: n, left: [], right: [], items: [a], maybe: [], purse: 3627, me: 76, dead: false, shop: true, says: [], owned: [a], problems: [], build: 1, ...o });
+  const have = { items: [a, b], owned: [a, b], purse: 437 }, told = { ...have, says: ['Saw you buy Spirit Resilience'] }, drop = (...looks) => review(looks).drops[0];
+  assert.equal(drop(look(10), look(15, told), look(20, { ...have, glances: [g()] })).later, b, 'the shop hid your souls, so the drop came after the purchase');
+  assert.equal(drop(look(10), look(15), look(20, { purse: 437, glances: [g()] })).later, null, 'nothing was seen');
+  assert.equal(drop(look(10, told), look(15, { ...have, purse: 3627 }), look(20, { ...have, glances: [g()] })).later, null, 'that was another purchase');
+  const wrong = drop(look(10), look(15), look(20, { glances: [g({ purse: 3 }), g({ purse: 3640 })] })); assert.equal(wrong.back, true); assert.equal(wrong.later, null);
+  assert.equal(drop(look(10), look(15), look(20, { purse: 437, glances: [g(), g({ purse: 447 })] })).back, false);
+});
