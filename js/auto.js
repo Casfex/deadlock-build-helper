@@ -778,7 +778,8 @@
       if (!newest() || (again && !wanted) || app.state().build !== from) return; // another build in the meantime is a choice, so it stays
       if (again && app.state().build.heroId !== heroId) { loadBuild(heroId, items, false, null); return; } // that hero has no build here yet, so take a public one
       if (again) { bad = 'Your build in the game is not public, so this one stays. Pick another with Change build.'; show(); setTimeout(() => { bad = ''; show(); }, 20000); return; }
-      bad = 'You play ' + name + ', but no build could be loaded. Pick one with Change build.'; show();
+      app.noBuild(heroId);
+      bad = 'You play ' + name + ', but no build could be loaded' + (app.waiting() ? ' yet.' : '. Pick one with Change build.'); show();
       setTimeout(() => { bad = ''; show(); if (on && app.state().build === from && !app.lookups.open()) loadBuild(heroId, items, false, wanted); }, 20000);
     }));
   }

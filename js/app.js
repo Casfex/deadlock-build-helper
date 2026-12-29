@@ -343,6 +343,7 @@
   let state, undoStack = [], lastText = '', result = null, askNew = false, news = '', notice = '';
   let savedBuilds = [];
   let waiting = false; // desktop app: no match seen yet, so the saved one stays out of view
+  let missing = null; // id of the hero you play while no build for that hero could be loaded
 
   function boot() {
     const text = read(KEY);
@@ -424,7 +425,7 @@
     catch (e) { console.error(e); coming = null; }
     dropOldLine(); renderTop(); renderNext(); renderLast(); renderAlts(); renderEnemies(); renderProblems(); renderBroker(); renderPlay(); renderSkills(); renderOverview(); renderNotice(); paintPurse();
     const p = result && result.next, sellId = p && slots().sell;
-    const say = waiting ? 'No match yet.' : (prefix || lastText ? (prefix || lastText) + '. ' : '') +
+    const say = waiting ? $('next').querySelector('h2').textContent + '.' : (prefix || lastText ? (prefix || lastText) + '. ' : '') +
       (p ? 'Buy next: ' + item(p.itemId).name + ', ' + num(p.pay) + ' souls. ' + (sellId && item(sellId) ? 'Sell ' + item(sellId).name + ' first. ' : '') + (targetOf(item(p.itemId)) ? 'Put it on ' + targetOf(item(p.itemId)).name + '. ' : '') + p.reason
         : (($('next').querySelector('h2') || {}).textContent || '') + '.');
     if (say !== announced) { announced = say; $('live').textContent = say; }
@@ -460,7 +461,7 @@
     if (waiting) {
       $('top').className = 'top';
       refill($('top'), h('button', { type: 'button', class: 'who', 'data-k': 'change', on: { click: openBuilds } },
-        h('span', { class: 'who-text' }, h('strong', {}, 'No build yet'), h('span', { class: 'who-line' }, 'Waiting for a match')),
+        h('span', { class: 'who-text' }, h('strong', {}, 'No build yet'), h('span', { class: 'who-line' }, missing ? 'You play ' + hero(missing).name : 'Waiting for a match')),
         h('span', { class: 'who-change' }, h('span', {}, 'Pick'), icon('swap'))));
       return;
     }
@@ -508,8 +509,8 @@
     const box = $('next');
     if (waiting) {
       shownPick = null;
-      refill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No match yet'),
-        h('p', {}, 'Start Deadlock. Your hero and build show up here by themselves once the match is on screen.'),
+      refill(box, h('div', { class: 'card empty' }, h('h2', {}, missing ? 'No build for ' + hero(missing).name + ' yet' : 'No match yet'),
+        h('p', {}, missing ? 'The app saw your match, but could not load a build. Check your internet. It keeps trying by itself.' : 'Start Deadlock. Your hero and build show up here by themselves once the match is on screen.'),
         h('div', { class: 'choices' },
           h('button', { type: 'button', class: 'btn', 'data-k': 'pick-build', on: { click: openBuilds } }, 'Pick a build now'),
           h('button', { type: 'button', class: 'btn', 'data-k': 'last-match', on: { click: () => wait(false) } }, 'Open the last match'))));
@@ -982,7 +983,7 @@
   function openBuilds() {
     const d = $('dlg-build');
     let timer = 0, ctrl = null;
-    const heroSel = h('select', { id: 'b-hero' }, Object.values(DATA.heroes).sort(byName).map((x) => h('option', { value: x.id, selected: x.id === state.build.heroId }, x.name)));
+    const heroSel = h('select', { id: 'b-hero' }, Object.values(DATA.heroes).sort(byName).map((x) => h('option', { value: x.id, selected: x.id === ((waiting && missing) || state.build.heroId) }, x.name)));
     const q = h('input', { type: 'search', id: 'b-name', placeholder: 'Any name', autocomplete: 'off', maxlength: 80 });
     const sort = h('select', { id: 'b-sort' }, h('option', { value: 'weekly_favorites' }, 'Popular this week'), h('option', { value: 'updated_at' }, 'Newest first'), h('option', { value: 'favorites' }, 'Most liked ever'));
     const results = h('div', { class: 'results' });
@@ -1133,6 +1134,8 @@
     setKillers(list) { if (list.join() !== killers.join()) { killers = list; renderEnemies(); } },
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     waiting: () => waiting, wait,
+    /** You play this hero, but no build could be loaded. Only shown while there is nothing else to show. */
+    noBuild(heroId) { if (missing !== heroId) { missing = heroId; if (waiting) render(); } },
     /** What the page advises now, for the match log. */
     advised: () => result,
     /** What the app sees of the match, before it changes your items. Keeps the last known numbers while something cannot be read. */
