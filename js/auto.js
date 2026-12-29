@@ -339,8 +339,8 @@
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
       // Without the top bar it is your own bar when the shop is open, or when your souls and the items of your list are in view.
-      // The screens at the end of a match can look like the shop, but without your souls and without a single item of yours.
-      const plain = !visible && m.me !== null && (r.purse != null ? r.shop || isOwn(r.items, state) : r.shop && (state.owned.length < 3 || state.owned.some((id) => r.items.includes(id))));
+      // The screens at the end of a match can look like the shop, but without your souls and without a single item of yours, or an upgrade of one.
+      const plain = !visible && m.me !== null && (r.purse != null ? r.shop || isOwn(r.items, state) : r.shop && (state.owned.length < 3 || r.items.some((x) => DATA.items[x] && [x, ...inside(x)].some((id) => state.owned.includes(id)))));
       if ((alive || plain) && !wrongHero) {
         const there = r.items.filter((id) => DATA.items[id]);
         m.bar = there; m.dim = !visible && m.fell; // the shop shows your own bar, but you can still be dead when it closes
@@ -420,6 +420,7 @@
           // Selling gives souls back, and an upgrade uses its parts. Otherwise the icon is probably dark while it recharges.
           const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4 && p - m.purses[i - 1] <= sale);
           const usedUp = there.some((x) => inside(x).has(id));
+          if (usedUp && state.owned.includes(id) && m.missing.get(id) < 15) continue; // not sold: it goes when the upgrade in view counts as bought
           if (!packed && m.missing.get(id) < (m.purses.length < 2 || back || usedUp || replaced(id) ? GONE : 15)) continue;
           m.missing.delete(id); m.auto.delete(id); m.ignored.delete(id); m.carried.owned.delete(id);
           if (state.owned.includes(id)) { state = ENGINE.sell(state, id); says.push('No longer in your item bar: ' + DATA.items[id].name); }

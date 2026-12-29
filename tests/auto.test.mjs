@@ -584,3 +584,8 @@ test('with twelve items of your list in view a thirteenth is gone at once', () =
   s = run(t, s, { ...at(ids.slice(2)), maybe: [ids[1]] }, 1).s; assert.equal(s.owned.length, 13, 'eleven in view say nothing');
   s = run(t, s, at(ids.slice(1)), 1).s; assert.deepEqual(s.sold, [ids[0]]);
 });
+test('upgrades of what you own are proof of your own bar, also without the top bar and your souls', () => {
+  const own = ['Extra Charge', 'Mystic Burst', 'Extra Spirit'], up = ['Rapid Recharge', 'Tankbuster', 'Improved Spirit'], shop = (items) => ({ ...look({ items }), left: [], right: [], enemy: null, shop: true, purse: null });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), { ...look({ items: own }), purse: 2000 }, 8); assert.equal(s.owned.length, 3);
+  s = run(t, s, shop(up), 6).s; assert.deepEqual(new Set(s.owned), new Set(up.map(item))); assert.deepEqual(s.sold, []);
+});
