@@ -152,15 +152,17 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
                 reading = see_now(&eyes, &mut camera);
             }
         }
-        away |= reading.is_none();
+        let here = reading.is_some();
+        away |= !here;
         // Only with the game in front: after a crash the log still ends in the lobby.
-        if let (true, Some(place)) = (reading.is_some(), log.look()) { let _ = app.emit("lobby", place); }
+        if let (true, Some(place)) = (here, log.look()) { let _ = app.emit("lobby", place); }
         let _ = app.emit("reading", reading); // null while Deadlock is not in front
         // Until the next full look: only your souls, twice a second. When they drop you probably bought something, so look at the items at once.
         for _ in 0..8 {
             std::thread::sleep(Duration::from_millis(500));
             if !watch_state().on { break; }
             let Some(bar) = camera.grab_bar() else { continue };
+            if !here { break; } // you just came back to the game: a full look at once
             let purse = eyes.souls_left(&bar);
             let dropped = drops.next(purse);
             // The open shop often hides your souls. Then only the items can tell that you bought something.
