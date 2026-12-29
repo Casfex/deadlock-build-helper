@@ -650,3 +650,10 @@ test('a section with a deadline does not become the core of a build while there 
   const b = E.normalizeBuild({ hero_build: { hero_build_id: 5, hero_id: 1, name: 'x', details: { mod_categories: [cat('If sub 18 mins', 42), cat('Counters', 30)] } } }, data);
   assert.deepEqual(b.sections.map((s) => [s.role, s.until]), [['situational', 18], ['core', undefined]]);
 });
+
+test('"pick 1" in the title of a main section counts, whatever the description says', () => {
+  const max = (name, description) => E.normalizeBuild({ hero_build: { hero_build_id: 5, hero_id: 1, name: 'x', details: { mod_categories: [{ name, description, optional: false, mods: [{ ability_id: 20 }, { ability_id: 21 }] }] } } }, data).sections[0].max;
+  for (const note of ['', 'buy in order', 'Both are good here, and which one you want depends a lot on who you are playing against.']) assert.equal(max('Pick 1', note), 1);
+  assert.equal(max('Core', 'L-R, buy 1 extra when you need it'), null);
+  assert.equal(max('Core L-R, buy 1 extra', ''), null);
+});

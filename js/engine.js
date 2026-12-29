@@ -781,8 +781,11 @@
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);
     const limits = limitsOf(text, name, items.length);
-    // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section.
-    if (role === 'core' && (ordered || note.length > 80)) limits.max = null;
+    // "L-R, buy 1 extra ..." on a main section is a side remark, not a limit on the whole section. "Pick 1" in the title does count.
+    if (role === 'core' && (ordered || note.length > 80)) {
+      const title = said.original ? said.parse : name;
+      limits.max = /\b(?:extra|more)\b/i.test(title) ? null : limitsOf(title, name, items.length).max;
+    }
     const label = { core: 'core', counter: 'counter', situational: 'optional' }[role];
     const fallback = `${phase[0].toUpperCase()}${phase.slice(1)} ${label} items`;
     const original = [said.original, told.original].filter(Boolean).join(' | ');
