@@ -121,6 +121,8 @@ test('of two builds that are being looked up, only the one asked for last is use
   assert.equal(second(), true); assert.equal(n.open(), false);
   const third = n.ask(), fourth = n.ask();
   assert.equal(fourth(), true); assert.equal(third(), false);  // the other way around
+  const slow = n.ask();
+  assert.equal(slow(true), true); assert.equal(slow(), true);  // only looking does not use it up
   const fifth = n.ask(); n.drop();
   assert.equal(fifth(), false);
 });

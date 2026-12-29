@@ -157,11 +157,12 @@
     return { ...ENGINE.newState(build), enemies: state.enemies.filter((e) => e.heroId !== build.heroId) };
   }
 
-  /** Of several questions that are still out, only the newest one counts. ask() gives a function for when the answer is in: true when it is still wanted. */
+  /** Of several questions that are still out, only the newest one counts. ask() gives a function for when the answer is in: true when it is still wanted.
+   *  With true it only looks: a better answer is still to come. */
   function makeNewest() {
     let out = null;
     return {
-      ask() { const mine = out = {}; return () => { const wanted = out === mine; if (wanted) out = null; return wanted; }; },
+      ask() { const mine = out = {}; return (more) => { const wanted = out === mine; if (wanted && !more) out = null; return wanted; }; },
       open: () => out !== null, drop() { out = null; }
     };
   }
@@ -1058,8 +1059,14 @@
   });
 
   /** A build for the hero the app sees you play: one you chose before, or a popular one that fits your items. */
-  const STANDARD = 1000;
-  async function buildFor(heroId, items, fresh, gameBuild) {
+  const STANDARD = 1000, SLOW = 3000; // ms the website may take before you get a saved build to go on with
+  const savedFor = (heroId) => savedBuilds.concat(DATA.defaultBuild).find((b) => b.heroId === heroId);
+  /** soon(build) = called with your saved build when the website is slow. The real answer still follows. */
+  async function buildFor(heroId, items, fresh, gameBuild, soon) {
+    const known = soon && !fresh && savedFor(heroId), timer = known ? setTimeout(() => soon(known), SLOW) : 0;
+    try { return await lookUp(heroId, items, fresh, gameBuild); } finally { clearTimeout(timer); }
+  }
+  async function lookUp(heroId, items, fresh, gameBuild) {
     // The build you last used in the game itself comes first, unless it is a standard one of the game (those have a low number).
     if (gameBuild >= STANDARD) {
       const have = savedBuilds.concat(DATA.defaultBuild).find((b) => b.id === gameBuild && b.heroId === heroId);
@@ -1076,7 +1083,7 @@
       const top = await g.DBH_TABS.best(heroId).catch(() => null);
       if (top && fitOf(top.build, items, DATA) >= items.length / 2) return top.build;
     }
-    const known = !fresh && savedBuilds.concat(DATA.defaultBuild).find((b) => b.heroId === heroId);
+    const known = !fresh && savedFor(heroId);
     if (known) return known;
     const p = new URLSearchParams({ hero_id: heroId, limit: '30', only_latest: 'true', sort_by: 'weekly_favorites', sort_direction: 'desc' });
     const res = await fetch(API + '?' + p, { signal: AbortSignal.timeout(15000) });

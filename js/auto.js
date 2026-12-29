@@ -746,15 +746,21 @@
   const inGame = (heroId) => last[DATA.heroes[heroId].code] || null;
   function followGame(out) {
     const id = out.me && out.me === out.state.build.heroId && !out.state.byHand ? inGame(out.me) : null;
-    if (!id || id === out.state.build.id || id === tried) return;
+    if (!id || id === out.state.build.id || id === tried || app.lookups.open()) return;
     tried = id; // once: a private build cannot be found online
     loadBuild(out.me, [], true, id);
   }
 
   let picked = null; // id of a build the app chose, not you
   function loadBuild(heroId, items, again, wanted) {
-    const name = DATA.heroes[heroId].name, from = app.state().build, newest = app.lookups.ask();
-    app.buildFor(heroId, items, again, wanted).then((build) => {
+    const name = DATA.heroes[heroId].name, newest = app.lookups.ask();
+    let from = app.state().build;
+    const soon = (build) => { // the website is slow: a saved build until it answers
+      if (!newest(true) || app.busy() || app.state().build !== from || build.id === from.id) return;
+      app.useBuild(build, true);
+      from = app.state().build;
+    };
+    app.buildFor(heroId, items, again, wanted, soon).then((build) => {
       if (!newest() || app.busy() || app.state().build !== from || build.id === from.id) return;
       app.useBuild(build, true);
       picked = again || build.id === wanted ? null : build.id;
