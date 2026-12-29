@@ -129,7 +129,8 @@
         if (ring) say = ((out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
         if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
-        if (!out.dead && pattern && c.deaths.length) all.push({ kind: 'danger', text: `${pattern} and you carry ${num(purse)} souls: shop first, then fight.` });
+        // What to buy comes first: a warning alone does not tell you what to do. The urgent line already says it.
+        if (!out.dead && !urgent && pattern) all.push({ kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
         else if (!out.dead && !urgent) all.push({ kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.
