@@ -130,7 +130,7 @@
         if (!out.dead && (news || urgent) && c.rings < TIMES && (!c.rings || (urgent && (!c.urged || (!late && now - c.rungAt >= REMIND))))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
         // While you are dead you cannot do anything else, and the shop opens.
         if (out.dead && !c.diedAt) { ring = news; c.diedAt = true; }
-        const words = !news ? '' : (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
+        const words = (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
         if (ring) say = ((out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
         if (out.dead) all.push({ kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });

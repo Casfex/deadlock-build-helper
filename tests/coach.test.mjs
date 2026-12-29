@@ -95,7 +95,7 @@ test('one goal from your last matches, and how you did', () => {
 });
 test('only a counter or a sale gets a sound at once', () => {
   const say = (n, next) => { const go = setup(), all = []; for (let i = 0; i < n; i++) { const x = go(1, { purse: 3300 }, {}, { ...NEXT, ...next }); if (x.ring) all.push(x.say); } return all; };
-  assert.deepEqual(say(20, { against: null }), ['Shop now.'], 'no sound at all before it is urgent'); assert.match(setup()(3, { purse: 3300 }, {}, { ...NEXT, against: null }).message.text, /^Go shop now/, 'the line is there');
+  assert.deepEqual(say(20, { against: null }), ['Shop now. Buy Metal Skin.'], 'no sound at all before it is urgent, and then it says what to buy'); assert.match(setup()(3, { purse: 3300 }, {}, { ...NEXT, against: null }).message.text, /^Go shop now/, 'the line is there');
 });
 test('the practice range gives nothing', () => assert.deepEqual(setup()(3, { other: true, purse: 9000 }).message, null));
 test('a report says what to do better', () => {
