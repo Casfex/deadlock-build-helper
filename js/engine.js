@@ -720,18 +720,23 @@
   const OPTIONAL = /\bsituation|\boption|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
   const CORE = /\bcore\b/i;
 
+  const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?: it| this| them)?\W*$)/i;
+  const THESE_IF = /^(?:only )?(?:get|buy|take|pick)(?: (?:these|this|them|it|one|some))?(?: only)? (?:if|vs|versus|against)\b/i; // "get these if they are fed"
+
   function roleOf(optional, name, note) {
     if (optional === true) return COUNTER.test(`${name} ${note}`) ? 'counter' : 'situational';
     if (CORE.test(name)) return 'core';
     if (COUNTER.test(name)) return 'counter';
-    if (OPTIONAL.test(name)) return 'situational';
-    // Long notes on a main section often mention counters in passing, so only trust short ones.
-    if (note.length <= 60 && COUNTER.test(note)) return 'counter';
-    if (/^(?:only |buy )*(?:if need|only if|if u need|if you need|optional|situational)/i.test(note)) return 'situational';
+    // "If your lane is comfortable, go left to right" is a main section too.
+    if (OPTIONAL.test(isOrdered(name) ? name.replace(/\bif\b/gi, ' ') : name)) return 'situational';
+    if (ONLY_IF.test(note)) return 'situational';
+    // Notes on a main section often mention counters in passing ("Mid game: choose armor"). So only trust a short one, and only when the title does not already say
+    // that this is a part of the match or a row to buy in order.
+    if (note.length <= 60 && COUNTER.test(note) && (THESE_IF.test(note) || (!phaseFromName(name) && !isOrdered(`${name} | ${note}`)))) return 'counter';
     return 'core';
   }
 
-  const LR = String.raw`(?:\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→|to)?\s*(?:the\s+)?right\b)`;
+  const LR = String.raw`(?:\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
   const IS_LR = new RegExp(LR, 'i');
   const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
   const NO_ORDER = /\b(?:no|any|not in|without)\s+(?:(?:a|an|fixed|particular|specific|strict|set|real|certain)\s+)*order|\border (?:does ?n[o']?t|does not|doesnt) matter|\bpref\w* order|\border interchangeable|\bflexible\b/i;

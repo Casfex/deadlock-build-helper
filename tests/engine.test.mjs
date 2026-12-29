@@ -657,3 +657,11 @@ test('"pick 1" in the title of a main section counts, whatever the description s
   assert.equal(max('Core', 'L-R, buy 1 extra when you need it'), null);
   assert.equal(max('Core L-R, buy 1 extra', ''), null);
 });
+
+test('normalizeBuild: a note in passing does not turn a main part into counters', () => {
+  const role = (name, note = '', optional = false) => norm([cat(name, [20, 21], note, optional), cat('Core', [1])]).sections[0].role;
+  for (const [name, note] of [['Mid Game', 'Choose Armors'], ['Late part', 'L-R. Plated Armor or Witchmail, look at the match'], ['Row 1', 'Left to right. Anti heal can wait'], ['1 Buy from left -> to right', 'If u need heal buy it earlier.'], ['If your lane is comfortable, go left to right.', '']]) assert.equal(role(name, note), 'core', name);
+  for (const [name, note] of [['Mid', 'get these if they are fed'], ['Safe items', 'vs Lash and Paradox'], ['If the enemy heals', ''], ['Survival', 'L-R']]) assert.equal(role(name, note), 'counter', name);
+  for (const [name, note] of [['Mid', 'Situational'], ['Mid', 'if needed'], ['Late Options, L-R', ''], ['If lane is hard', '']]) assert.equal(role(name, note), 'situational', name);
+  assert.equal(role('Mid Game', 'Choose Armors', true), 'counter');
+});
