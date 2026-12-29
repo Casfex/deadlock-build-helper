@@ -11,7 +11,7 @@
   const LEAST = 200; // less damage than this kills nobody: something else was read as a damage report
   const CALM = 107; // looks alive without dying, about 8 minutes, after which what killed you before no longer counts
   const SLACK = 0.04; // keeps a hero from flipping between two levels
-  const HOLD = 4;     // readings in a row before an enemy gets another level: from 10,000 souls on the game shows whole thousands, which jump over a limit and back
+  const HOLD = 4;     // readings of his souls in a row before an enemy gets another level: from 10,000 souls on the game shows whole thousands, which jump over a limit and back
 
   const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened
 
@@ -319,8 +319,11 @@
           const mine = (now.find((x) => x.hero === id) || {}).souls;
           if (m.manual.has(id) || !average || !mine) return e;
           const next = level(mine, average, e.fed) || (farAhead(mine, yours, theirs, e.fed) ? 1 : 0);
-          m.turn.set(id, next === e.fed ? 0 : (m.turn.get(id) || 0) + 1);
-          const fed = m.turn.get(id) >= HOLD ? next : e.fed;
+          const at = m.slots.findIndex((s) => s.hero === id);
+          if (visible && r.left.concat(r.right)[at].souls > 0) m.turn.set(id, [...(m.turn.get(id) || []), next].slice(-HOLD)); // a number from before says nothing new
+          // The last looks all have to be on the same side, and the level is one that each of them supports.
+          const last = m.turn.get(id) || [], sure = last.length === HOLD;
+          const fed = sure && last.every((n) => n > e.fed) ? Math.min(...last) : sure && last.every((n) => n < e.fed) ? Math.max(...last) : e.fed;
           m.fed.set(id, fed);
           if (fed > e.fed) says.push(DATA.heroes[id].name + (fed === 2 ? ' is very fed' : ' is getting strong'));
           return fed === e.fed ? e : { ...e, fed };

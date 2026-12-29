@@ -589,3 +589,11 @@ test('upgrades of what you own are proof of your own bar, also without the top b
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), { ...look({ items: own }), purse: 2000 }, 8); assert.equal(s.owned.length, 3);
   s = run(t, s, shop(up), 6).s; assert.deepEqual(new Set(s.owned), new Set(up.map(item))); assert.deepEqual(s.sold, []);
 });
+test('only looks in which the souls of an enemy were read count for a new level, and each has to support that level', () => {
+  const t = makeTracker(DATA, ENGINE), hidden = { ...look(), left: [], right: [], enemy: null }; let { s } = run(t, start(), look());
+  const seven = (souls) => look({ souls: { Seven: souls } }), blind = () => { const r = seven(9.8); r.right[5].souls = null; return r; };
+  s = run(t, s, seven(9.8), 2).s; s = run(t, s, hidden, 6).s; s = run(t, s, blind(), 6).s; assert.equal(s.enemies[5].fed, 0, 'an old number says nothing new');
+  s = run(t, s, seven(9.8), 4).s; assert.equal(s.enemies[5].fed, 1);
+  const u = makeTracker(DATA, ENGINE); s = run(u, start(), look()).s; s = run(u, s, seven(9.8), 4).s; s = run(u, s, seven(14), 2).s; assert.equal(s.enemies[5].fed, 1, 'one look of very fed is not enough for very fed');
+  s = run(u, s, seven(14), 4).s; assert.equal(s.enemies[5].fed, 2);
+});
