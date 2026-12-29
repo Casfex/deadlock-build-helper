@@ -419,11 +419,11 @@
         const packed = there.length === 12 && there.every((id) => state.owned.includes(id)); // all 12 places hold an item of your list: any other one is gone
         for (const id of new Set([...m.auto, ...m.ignored, ...carried])) {
           if (there.includes(id) || r.maybe.includes(id) || !there.length) { m.missing.delete(id); continue; }
-          m.missing.set(id, (m.missing.get(id) || 0) + 1);
           // Selling gives souls back, and an upgrade uses its parts. Otherwise the icon is probably dark while it recharges.
           const back = m.purses.some((p, i) => i && p - m.purses[i - 1] >= DATA.items[id].cost * 0.4 && p - m.purses[i - 1] <= sale);
-          const usedUp = there.some((x) => inside(x).has(id));
-          if (usedUp && state.owned.includes(id) && m.missing.get(id) < 15) continue; // not sold: it goes when the upgrade in view counts as bought
+          const into = there.filter((x) => inside(x).has(id)), usedUp = into.length > 0;
+          if (into.some((x) => !m.ignored.has(x)) && state.owned.includes(id)) { m.missing.delete(id); continue; } // not sold: it goes when the upgrade in view counts as bought
+          m.missing.set(id, (m.missing.get(id) || 0) + 1);
           if (!packed && m.missing.get(id) < (m.purses.length < 2 || back || usedUp || replaced(id) ? GONE : 15)) continue;
           m.missing.delete(id); m.auto.delete(id); m.ignored.delete(id); m.carried.owned.delete(id);
           if (state.owned.includes(id)) { state = ENGINE.sell(state, id); says.push('No longer in your item bar: ' + DATA.items[id].name); }
