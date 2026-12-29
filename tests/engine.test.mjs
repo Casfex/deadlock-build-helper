@@ -674,3 +674,9 @@ test('normalizeBuild: which part of the match', () => {
   assert.equal(phase('Early Game', [40]), 'late');
   assert.equal(phase('Early Game', [1, 2, 10, 20, 40]), 'early');
 });
+
+test('normalizeBuild: what you should not buy is left out', () => {
+  const names = (name, note = '') => norm([cat(name, [20], note, true), cat('Core', [1])]).sections.map((s) => s.name);
+  for (const [name, note] of [['never ever ever buy.'], ["Don't buy"], ['', '절대로 가지 않는 아이템 NEVER BUY']]) assert.deepEqual(names(name, note), ['Core'], name + note);
+  for (const [name, note] of [['DO NOT EVER BUY THIS FOR YOUR 1'], ['Late', 'if you need shift - dont buy surge of power'], ['Ignore', 'Item Shelf']]) assert.equal(names(name, note).length, 2, name + note);
+});

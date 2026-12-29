@@ -778,7 +778,10 @@
 
   function normalizeSection(cat, data) {
     if (!cat || typeof cat !== 'object') return null;
-    if (/\b(?:do not|don'?t|never) buy\b/i.test(cleanText(cat.name, 200).replace(/’/g, "'"))) return null;
+    // "Do not buy", "never ever buy". Not "never ever buy this for your 1": that is about where to put it. And not a shelf the author says to ignore:
+    // that holds the answers to rare enemies, and without it the counters get worse.
+    const asIs = [cat.name, cat.description].map((t) => cleanText(t, 200).replace(/’/g, "'"));
+    if (/\b(?:do not|don'?t|never)(?: ever)* buy\b(?!.*\bfor your\b)/i.test(asIs[0]) || asIs.some((t) => /^\W*(?:do not|don'?t|never)(?: ever)* buy\W*$|\bnever buy\W*$/i.test(t))) return null;
     const mods = list(cat.mods).map((m) => Number(m && typeof m === 'object' ? m.ability_id : m));
     const items = [...new Set(mods)].filter((id) => usable(itemOf(data, id)));
     if (!items.length) return null;
