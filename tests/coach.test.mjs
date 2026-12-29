@@ -27,14 +27,14 @@ test('walking around with enough souls gets urgent, until you buy something', ()
 });
 test('when you die with enough souls it says once to open the shop', () => {
   const go = setup(); go(9, {}); const x = go(6, { purse: 3300, dead: true });
-  assert.match(x.message.text, /^Open the shop while you are dead: buy Metal Skin/); assert.equal(x.rings.length, 1); assert.equal(x.urgent, false);
+  assert.match(x.message.text, /^Open the shop: buy Metal Skin/); assert.equal(x.rings.length, 1); assert.equal(x.urgent, false);
   assert.equal(setup()(6, { purse: 900, dead: true }).message, null);
 });
 test('repeated deaths to the same damage and many souls give a warning', () => {
   const go = setup();
   for (const spirit of [700, 800]) { go(9, {}); go(4, { dead: true }, { damage: { gun: 100, spirit } }); }
   go(9, {});
-  assert.match(go(3, { purse: 3500 }).message.text, /^Shop first: buy Metal Skin\. Your last 2 deaths were mostly spirit damage and you carry 3,500 souls\.$/);
+  assert.match(go(3, { purse: 3500 }).message.text, /^Shop first: buy Metal Skin\. Your last 2 deaths were mostly spirit damage\.$/);
   const late = go(12, { purse: 3500 }); assert.equal(late.message.kind, 'urgent'); assert.deepEqual(late.tips, [], 'not the same advice twice');
   const again = go(80, {}); assert.deepEqual(again.report.deaths, ['spirit', 'spirit']);
 });
@@ -70,10 +70,10 @@ test('one order at a time: the chance on the map first, then the shop', () => {
   assert.equal(setup()(3, at({ purse: 2800, away: 2 })).tips.length, 0); assert.match(setup()(3, at({ away: 2, dead: true })).message.text, /^Open the shop/);
 });
 test('a line that can wait does not cover what is urgent', () => {
-  const go = setup(), a = go(1, { minute: 25, purse: 5000 }), b = go(2, { minute: 25, purse: 5000 }); assert.equal(a.rings.length, 1); assert.equal(b.message.kind, 'urgent'); assert.match(b.tips[0], /^From now on a death costs more/);
+  const go = setup(), a = go(1, { minute: 25, purse: 5000 }), b = go(2, { minute: 25, purse: 5000 }); assert.equal(a.rings.length, 1); assert.equal(b.message.kind, 'urgent'); assert.match(b.tips[0], /^Dying costs more/);
   const w = setup(); w(1, { minute: 24, purse: 5000 }); const c = w(3, { minute: 25, purse: 5000 }); assert.equal(c.rings.length, 1); assert.deepEqual(c.tips, [], 'only the shop');
   assert.equal(w(2, { minute: 25, purse: 5000 }, { shop: true }).rings.length, 0, 'not in the shop');
-  const d = w(1, { minute: 26 }); assert.equal(d.say, 'Dying costs more from now on. Stay with your team.'); assert.match(d.message.text, /^From now on/);
+  const d = w(1, { minute: 26 }); assert.equal(d.say, 'Dying costs more from now on. Stay with your team.'); assert.match(d.message.text, /^Dying costs more/);
 });
 test('the tip to buy damage first does not go against the item that is advised', () => {
   const plan = { minute: 7, part: 1, kind: 'items', text: 'Damage first.', say: 'Buy damage items first.' }, item = (slot) => ({ ...NEXT, id: Object.values(D.items).find((i) => i.slot === slot).id });
@@ -146,7 +146,7 @@ test('the shop alert says what to sell first', () => {
   const next = { ...NEXT, sell: 'Healing Rite' }, text = (o) => setup()(3, { purse: 3300, ...o }, {}, next).message.text;
   assert.match(text({}), /^Go shop now: sell Healing Rite, then buy Metal Skin\. You carry 3,300 souls\.$/);
   assert.match(text({ souls: 30000 }), /^When you pass the shop, sell Healing Rite, then buy Metal Skin\./);
-  assert.match(text({ dead: true }), /^Open the shop while you are dead: sell Healing Rite, then buy Metal Skin\./);
+  assert.match(text({ dead: true }), /^Open the shop: sell Healing Rite, then buy Metal Skin\./);
 });
 test('damaged saved results are fetched again', () => {
   const good = { at: 5, rows: [] };
@@ -196,7 +196,7 @@ test('an urgent shop alert that waited for the enemies who were down still comes
 });
 test('a shop alert that said all it had to say does not hold back the warning at minute 25 or your own tip', () => {
   const quiet = { ...NEXT, against: null }, rich = { minute: 25, purse: 7000, souls: 30000 }, go = setup(), a = go(4, { ...rich, minute: 24 }, {}, quiet); assert.match(a.message.text, /^Shop now/); assert.equal(a.rings.length, 1, 'first only the shop');
-  const b = go(8, rich, {}, quiet); assert.equal(b.rings.length, 1); assert.match(b.message.text, /^From now on|^Dying costs more/); assert.match(b.tips[0], /^Shop now/);
+  const b = go(8, rich, {}, quiet); assert.equal(b.rings.length, 1); assert.match(b.message.text, /^Dying costs more/); assert.match(b.tips[0], /^Shop now/);
   assert.match(go(12, rich, {}, quiet).message.text, /^Shop now/, 'and then the shop again');
   const plan = { minute: 12, part: 1, kind: 'deaths', text: 'Stay close.', say: 'Stay close.' }, w = setup(); w(1, { minute: 5 });
   assert.equal(w(20, { minute: 11, purse: 5000, plan }, {}, quiet).rings.length, 2); assert.equal(w(16, { minute: 12, purse: 5000, plan }, {}, quiet).say, '', 'its last sound is still to come');
@@ -205,7 +205,7 @@ test('a shop alert that said all it had to say does not hold back the warning at
 test('after a purchase the line about that item goes at once, other lines stay', () => {
   const go = setup(), a = go(3, { purse: 3300 }); assert.match(a.message.text, /Metal Skin/); assert.deepEqual(a.after, { message: null, tips: [] });
   assert.equal(setup()(3, { purse: 2800 }).after.message, null, 'also when you nearly have the souls');
-  const b = setup(); b(1, { minute: 24 }); const c = b(1, { minute: 25, purse: 3300 }); assert.match(c.message.text, /^From now on|^Dying/); b(1, { minute: 25, purse: 3300 });
+  const b = setup(); b(1, { minute: 24 }); const c = b(1, { minute: 25, purse: 3300 }); assert.match(c.message.text, /^Dying costs more/); b(1, { minute: 25, purse: 3300 });
   const d = b(1, { minute: 25, purse: 3300 }); assert.match(d.tips[0], /Metal Skin/); assert.deepEqual(d.after, { message: d.message, tips: [] });
 });
 test('while you lie dead with the top bar hidden, nothing is said for the living', () => {

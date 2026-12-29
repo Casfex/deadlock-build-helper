@@ -140,10 +140,10 @@
         }
         const words = (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
         if (ring) say = ((dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
-        if (dead) all.push({ item: true, kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
+        if (dead) all.push({ item: true, kind: 'shop', text: `Open the shop: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ item: true, kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         // What to buy comes first: a warning alone does not tell you what to do. The urgent line already says it.
-        if (!dead && !urgent && pattern && !late) all.push({ item: true, kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
+        if (!dead && !urgent && pattern && !late) all.push({ item: true, kind: 'danger', text: `Shop first: ${buy}. ${pattern}.` });
         else if (!dead && !urgent) all.push({ item: true, kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.
@@ -160,7 +160,7 @@
       const fits = !out.plan || out.plan.kind !== 'items' || !next || (DATA.items[next.id] || {}).slot !== 'vitality';
       if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
       if (c.dearAt === null && !busy && !ring && minute >= DEAR && minute < DEAR + 5 && !dead) { c.dearAt = now; ring = true; say = 'Dying costs more from now on. Stay with your team.'; }
-      if (!dead && c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
+      if (!dead && c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'Dying costs more from now on: over a minute out of the game. Stay with your team.' });
       if (!dead && c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
