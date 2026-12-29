@@ -740,7 +740,7 @@ mod tests {
         let (w, h) = (BAR.0 as usize / 2, BAR.1 as usize / 2);
         for (sky, ground) in [([190.0, 160.0, 125.0], [75.0, 45.0, 15.0]), ([150.0, 150.0, 150.0], [40.0, 40.0, 40.0]), ([90.0, 70.0, 50.0], [20.0, 12.0, 5.0])] {
             for at in 8..26 {
-                let world = |k: usize| { let (x, row) = ((k % w) as f32, (k / w + 41 - 80) % 41); let line = at as f32 + (x / 13.0).sin() * 3.0; if (row as f32) < line { sky } else { ground } };
+                let world = |k: usize| { let (x, row) = ((k % w) as f32, (k / w + 2) % 41); let line = at as f32 + (x / 13.0).sin() * 3.0; if (row as f32) < line { sky } else { ground } };
                 let bar = Img { w, h, px: (0..w * h).map(world).collect() };
                 let (_, seen, ..) = eyes.item_bar(&bar, 80.5);
                 assert!(seen.is_empty(), "{:?} at {at}", seen.iter().map(|i| label(*i)).collect::<Vec<_>>());
