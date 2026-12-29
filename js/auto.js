@@ -621,10 +621,12 @@
   try { voice = localStorage.getItem('dbh-voice') !== 'no'; } catch { /* storage blocked */ }
   const voices = () => (speech ? speech.getVoices() : []);
   function hush() { clearTimeout(later); if (speech) speech.cancel(); }
-  /** Says it after the sound. A new sentence takes the place of one that is still going. */
+  let spokeAt = 0; // when the last sentence was given
+  /** Says it after the sound. An urgent sentence takes the place of one that is still going, another one waits for it. After ten seconds nothing can still be going. */
   function speak(text, urgent) {
-    hush();
+    if (urgent || Date.now() - spokeAt > 10000) hush();
     if (!sound || !voice || !text || !speech) return;
+    spokeAt = Date.now();
     later = setTimeout(() => {
       const own = g.DBH_COACH.pickVoice(voices());
       if (!own) return;
@@ -644,7 +646,7 @@
   voiceButton.addEventListener('click', () => {
     voice = !voice;
     try { localStorage.setItem('dbh-voice', voice ? 'yes' : 'no'); } catch { /* storage blocked */ }
-    showVoice(); speak('Shop now. Buy Extra Health.');
+    showVoice(); hush(); speak('Shop now. Buy Extra Health.');
   });
   if (speech) speech.addEventListener('voiceschanged', showVoice); // the list comes in late
   showVoice();

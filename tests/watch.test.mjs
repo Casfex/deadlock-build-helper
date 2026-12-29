@@ -41,3 +41,10 @@ test('a build that is found while you have a window of the app open comes in whe
   p.g.open = false; await p.wait(2000); assert.equal(p.g.state.build, found);
   const q = page(), late = choose(q, 7000), mine = build(8000); q.g.open = true; late.yes(found); await q.wait(3000); q.app.lookups.drop(); q.g.state = { ...q.g.state, build: mine }; q.g.open = false; await q.wait(5000); assert.equal(q.g.state.build, mine, 'your own choice in that window goes first');
 });
+test('a sentence that can wait lets the one before it finish, an urgent one does not', async () => {
+  let heard = {}; const p = page({ makeCoach: () => ({ step: () => heard }) }), r = { left: [], right: [], enemy: null, items: [], maybe: [], shop: false, purse: null, damage: null };
+  const say = async (say, urgent, ms) => { heard = { ring: true, urgent, say }; p.emit('reading', r); await p.wait(ms); };
+  await say('One.', true, 3000); p.spoken.length = 0;
+  await say('Two.', false, 3000); await say('Three.', true, 3000); assert.deepEqual(p.spoken, ['Two.', '(cut)', 'Three.']);
+  p.spoken.length = 0; await p.wait(60000); await say('Four.', false, 1000); assert.deepEqual(p.spoken, ['(cut)', 'Four.'], 'a voice that got stuck starts again');
+});
