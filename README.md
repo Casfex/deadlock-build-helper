@@ -83,7 +83,7 @@ How it watches: about every 4 seconds, and only while Deadlock is the window in 
 | Bottom left | Every look | Your items, your open slots and your unspent souls |
 | Right edge | Each look, except in the shop | The damage report: gun or spirit, and which heroes |
 
-It compares them with the hero and item pictures in your own Deadlock folder (skin mods included). It also reads a few files: which build you
+It compares them with the hero and item pictures in your own Deadlock folder (skin mods included; a skin you add while the app runs counts as soon as you are back in the game). It also reads a few files: which build you
 last used, and the game's `console.log`. The pictures never leave your computer, and only the damage report, and sometimes the top bar, are saved (see the match log below).
 It does not read the game's memory, change game files, or press anything in the game.
 "Stop watching" turns it off.
@@ -139,6 +139,7 @@ It also follows what the author writes above a part: "at least 1" or "always 1" 
 When all slots are full and no swap in the build makes you stronger, it says to keep your items. Both made no measurable difference in win chance on earlier days (0.00 +- 0.01).
 After that test it also learned to follow "left to right" in a build and a few mistakes were taken out; on earlier days that made no measurable difference (-0.08 +- 0.10).
 Later the middle and late part of a build were opened sooner (at 3,200 and 9,600 souls spent instead of 6,400 and 19,200) and more days were added to learn from. Calculated the same way on 15 to 18 December, 1,200 players: +0.41 +- 0.14 points together. The sooner parts alone gave +0.27 +- 0.11 there and +0.18 +- 0.11 on 19 to 27 December. The table in the app was then learned on all these days, so no days are left to test that one on.
+In the choice between counters the enemies now weigh more than how good an item always is: in two matches with the same build 45% of the counters are the same instead of 75%, with just as much win chance (+0.02 +- 0.07). An item is no longer sold for one that costs the same or less, and an item that hardly anybody buys no longer holds up the rest of a left to right part.
 Nobody has played matches with it to compare yet. Better players may also buy other items for reasons these numbers cannot see.
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
