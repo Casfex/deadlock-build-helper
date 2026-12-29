@@ -9,7 +9,7 @@
 
   /** The newest big update, when the scores are from before it; the start of the last two weeks when they are just old; otherwise null. */
   function since(made, updates, now) {
-    const last = Math.max(0, ...updates.map((d) => Date.parse(d) / 1000).filter((t) => t <= now));
+    const last = Math.max(0, ...(Array.isArray(updates) ? updates : []).map((d) => Date.parse(d) / 1000).filter((t) => t <= now));
     if (last > made) return { from: Math.max(last, now - 14 * DAY), update: last };
     return now - made > OLD ? { from: now - 14 * DAY, update: null } : null;
   }
@@ -47,7 +47,11 @@
     if (!stored[hero] || now - (tried[hero] || 0) < 3600) return;
     tried[hero] = now;
     try {
-      if (!kept.updates || now - kept.asked > DAY) { kept.updates = await get('patches/big-days'); kept.asked = now; save(); }
+      if (!Array.isArray(kept.updates) || now - kept.asked > DAY) {
+        const days = await get('patches/big-days');
+        if (!Array.isArray(days)) throw new Error('no list of updates'); // never keep an answer that can not be read
+        kept.updates = days; kept.asked = now; save();
+      }
       const old = since(K.made, kept.updates, now);
       if (!old) return;
       let mine = kept.heroes[hero];

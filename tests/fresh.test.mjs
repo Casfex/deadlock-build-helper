@@ -17,3 +17,6 @@ test('a general shift in the numbers changes nothing between items', () => {
   const { own } = F.blend({ 1: 1, 2: -1 }, [1, 2].map((i) => ({ item_id: i, wpa: (i === 1 ? 1 : -1) + 5, standard_error: 0.3, purchases: 1000 })), { 1: 1, 2: 1 });
   assert.deepEqual(own, { 1: 1, 2: -1 });
 });
+test('an unreadable list of updates is the same as none', () => {
+  for (const x of [{ error: 'busy' }, 'busy', null]) assert.equal(F.since(now - 5 * DAY, x, now), null);
+});

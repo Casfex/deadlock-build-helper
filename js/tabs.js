@@ -10,8 +10,12 @@
   const KEEP = 20, KEY = 'dbh.reports.v1', KEY_STATS = 'dbh.buildstats.v3';
   const SPREAD = 5; // about how far the kills in one match lie from the average, to tell luck from a real difference
 
+  /** Only rows with real numbers: one without would make the average, and with it every score, unknown. */
+  const sound = (rows, more = []) => (Array.isArray(rows) ? rows : []).filter((r) => r && ['wins', 'matches', ...more].every((k) => Number.isFinite(r[k]) && r[k] >= 0) && r.matches > 0 && r.wins <= r.matches);
+
   /** Best builds first. score = the win rate pulled towards the average of the hero, more so with fewer matches. */
-  function rank(rows, least = LEAST) {
+  function rank(found, least = LEAST) {
+    const rows = sound(found);
     const all = rows.reduce((n, r) => [n[0] + r.wins, n[1] + r.matches], [0, 0]);
     if (!all[1]) return { average: null, list: [] };
     const average = all[0] / all[1];
@@ -23,7 +27,8 @@
     return { average: average * 100, list };
   }
   /** Most kills first, with the same weight for builds with few matches. score = the average number of kills in a match. */
-  function rankKills(rows, least = LEAST) {
+  function rankKills(found, least = LEAST) {
+    const rows = sound(found, ['kills', 'deaths']);
     const all = rows.reduce((n, r) => [n[0] + r.kills, n[1] + r.matches], [0, 0]);
     if (!all[1]) return { average: null, list: [] };
     const average = all[0] / all[1];
@@ -38,7 +43,7 @@
   /** From when results of a hero count: the last time the game changed that hero (data/patches.js), or a big update newer than that file. */
   function sinceFor(heroId, patches, updates, now) {
     const own = ((patches || { heroes: {} }).heroes[heroId] || [now - DAYS * DAY])[0];
-    const big = Math.max(0, ...(updates || []).map((d) => Date.parse(d) / 1000).filter((x) => x <= now && x > ((patches || {}).made || now)));
+    const big = Math.max(0, ...(Array.isArray(updates) ? updates : []).map((d) => Date.parse(d) / 1000).filter((x) => x <= now && x > ((patches || {}).made || now)));
     return Math.floor(Math.max(own, big));
   }
   /** Saved results that can be read; anything damaged is left out and fetched again. */
@@ -81,8 +86,11 @@
     save(KEY_STATS, Object.fromEntries(Object.entries(kept).filter(([, v]) => now - v.at < DAY)));
     return rows;
   }
-  const fetchRows = async (heroId, from, signal) => (await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30&include_performance=true`, signal)).filter((r) => r.hero_id === heroId)
-      .map((r) => ({ hero_build_id: r.hero_build_id, wins: r.wins, matches: r.matches, kills: r.total_kills || 0, deaths: r.total_deaths || 0 }));
+  const fetchRows = async (heroId, from, signal) => {
+    const rows = await get(`${STATS}?hero_ids=${heroId}&min_unix_timestamp=${from}&min_matches=30&include_performance=true`, signal);
+    if (!Array.isArray(rows)) throw new Error('no list of results'); // so it is asked again, and not kept for a day
+    return sound(rows).filter((r) => r.hero_id === heroId).map((r) => ({ hero_build_id: r.hero_build_id, wins: r.wins, matches: r.matches, kills: r.total_kills, deaths: r.total_deaths }));
+  };
   /** The build, null when it is not public, or { failed } when the website did not answer. */
   async function build(heroId, id, signal) {
     let list;

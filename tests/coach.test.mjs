@@ -171,3 +171,11 @@ test('only an English voice on this computer speaks', () => {
 
 test('heroes you know: seen in a report or said by you, also after the report is gone', () => {
 });
+
+test('a row without real numbers does not spoil the ranking of the others', () => {
+  const good = [{ hero_build_id: 1, wins: 400, matches: 1000, kills: 5000, deaths: 1 }, { hero_build_id: 2, wins: 800, matches: 1000, kills: 9000, deaths: 1 }], bad = [{ hero_build_id: 3, matches: 500 }, { hero_build_id: 4, wins: null, matches: 900 }, { hero_build_id: 5, wins: 900, matches: 500 }, null];
+  for (const f of [rank, rankKills]) { assert.deepEqual(f([...bad, ...good]), f(good)); assert.equal(f([...bad, ...good]).list[0].id, 2); assert.deepEqual(f({ error: 1 }).list, []); }
+});
+test('an unreadable list of updates is the same as none', () => {
+  for (const x of [{ error: 'busy' }, 'busy', 5, null]) assert.equal(sinceFor(1, { made: 100, heroes: { 1: [50] } }, x, 2e9), 50);
+});
