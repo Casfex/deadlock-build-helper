@@ -150,9 +150,11 @@
     if (!shown.length) throw new Error('nothing');
     fill(box, h('ol', { class: 'builds' }, shown.map((x, i) => row(x.r, x.b, true, x.heroId, i + 1))));
   }
+  /** The build you use now, or null: without a match the page says there is none yet, and the one of the last match can be picked like any other. */
+  const inUse = () => (app.waiting() ? null : app.state().build);
   /** One build in a list. place = its number in the ranking of all heroes, which also shows the hero. */
   function row(r, b, kills, heroId, place) {
-    const now = r.id === app.state().build.id, from = new Date(since(heroId) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    const mine = inUse(), now = !!mine && r.id === mine.id, from = new Date(since(heroId) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
     return h('li', { class: now ? 'on' : '' },
       h('div', { class: 'build-win' }, h('strong', { class: !r.sure ? '' : r.diff > 0 ? 'up' : 'down' }, r.score.toFixed(1)), h('span', {}, kills ? 'kill score' : 'score')),
       place && heroPic(hero(heroId)),
@@ -175,7 +177,7 @@
       !all && h('div', { class: 'fields' }, h('label', { for: key }, 'Hero'), pick), box);
     try {
       if (all) { await showEveryone(box, mine); return; }
-      const rows = await results(heroId, mine.signal), { average, list } = (kills ? rankKills : rank)(rows), current = app.state().build.id;
+      const rows = await results(heroId, mine.signal), { average, list } = (kills ? rankKills : rank)(rows), yours = inUse(), current = yours && yours.id;
       const top = list.slice(0, 8), used = list.find((r) => r.id === current);
       if (used && !top.includes(used)) top.push(used);
       const answers = await Promise.all(top.map(async (r) => ({ r, b: await build(heroId, r.id, mine.signal) })));
@@ -184,7 +186,7 @@
       if (missed.length && !found.some((x) => x.b)) throw missed[0].b.failed; // not one build came through: say so, with Try again
       const shown = found.filter((x) => x.b || x.r.id === current);
       if (!shown.length) { fill(box, h('p', {}, 'Not enough matches with a public build for this hero.')); return; }
-      fill(box, h('p', {}, (kills ? `${hero(heroId).name} gets ${average.toFixed(1)} kills a match and wins ${rank(rows).average.toFixed(1)}% on average. ` : `${hero(heroId).name} wins ${average.toFixed(1)}% on average. `) + (heroId !== app.state().build.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
+      fill(box, h('p', {}, (kills ? `${hero(heroId).name} gets ${average.toFixed(1)} kills a match and wins ${rank(rows).average.toFixed(1)}% on average. ` : `${hero(heroId).name} wins ${average.toFixed(1)}% on average. `) + (!yours || heroId !== yours.heroId ? '' : used ? `Your build is number ${list.indexOf(used) + 1} of ${list.length}.` : 'Your build has too few matches to compare.')),
         h('ol', { class: 'builds' }, shown.map(({ r, b }) => row(r, b, kills, heroId))),
         missed.length > 0 && [h('p', {}, `${missed.length} of ${top.length} builds could not be loaded.`), again(heroId)]);
     } catch (e) {
