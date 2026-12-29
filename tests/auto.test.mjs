@@ -576,3 +576,11 @@ test('a sold item leaves the list quickly, also when padlocks passed for empty s
   s = run(t, s, at(swap, 6, 2), 6).s; assert.ok(s.owned.includes(item('Extra Charge')), 'a dark icon can pass for an empty slot');
   s = run(t, s, at(swap, 5, 3), 4).s; assert.ok(!s.owned.includes(item('Extra Charge'))); assert.ok(s.owned.includes(item('Extra Health')));
 });
+test('with twelve items of your list in view a thirteenth is gone at once', () => {
+  const t = makeTracker(DATA, ENGINE), ids = Object.values(DATA.items).filter((i) => !i.components?.length && i.tier < 5).slice(0, 13).map((i) => i.id);
+  const at = (items) => ({ ...look(), items, purse: 2000, free: 12 - items.length, locked: 0 });
+  let { s } = run(t, start(), at(ids.slice(0, 12)), 8); assert.equal(s.owned.length, 12);
+  s = ENGINE.buy(s, ids[12], DATA); // tapped, while the first one was sold for it
+  s = run(t, s, { ...at(ids.slice(2)), maybe: [ids[1]] }, 1).s; assert.equal(s.owned.length, 13, 'eleven in view say nothing');
+  s = run(t, s, at(ids.slice(1)), 1).s; assert.deepEqual(s.sold, [ids[0]]);
+});
