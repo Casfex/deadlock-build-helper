@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { withBuild, makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas, ofHero } = require('../js/app.js');
+const { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas, ofHero } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -140,4 +140,14 @@ test('another build keeps your items during a match, and starts clean before one
 test('only builds of the hero you asked for are offered, each once', () => {
   const x = (id, heroId) => ({ build: { id, heroId } });
   assert.deepEqual(ofHero([x(1, 14), null, x(2, 7), x(1, 14), x(3, 14)], 14).map((f) => f.build.id), [1, 3]);
+});
+
+test('a part of the page is only drawn again when it changed', () => {
+  const same = makeDrawn(), card = (cls, name) => `<article class="card core${cls}"><h3>${name}</h3></article>`;
+  assert.equal(same('next', card(' fresh', 'Extra Spirit')), false, 'the first time');
+  assert.equal(same('next', card('', 'Extra Spirit')), true, 'the same item, no longer new');
+  assert.equal(same('alts', card('', 'Extra Spirit')), false, 'every part has its own memory');
+  assert.equal(same('next', card(' fresh', 'Healbane')), false, 'another item');
+  assert.equal(same('next', card(' fresh', 'Extra Spirit')), false, 'and back again');
+  assert.equal(same('alts', ''), false, 'emptied');
 });

@@ -169,7 +169,19 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker, ofHero };
+  /** Remembers what each part of the page was drawn from. True when the new content is the same, so what is there can stay.
+   *  "fresh" only plays the animation of a new card, so it is no difference. */
+  function makeDrawn() {
+    const last = new Map();
+    return (id, html) => {
+      const now = html.replace(' fresh"', '"');
+      if (last.get(id) === now) return true;
+      last.set(id, now);
+      return false;
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker, ofHero };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -291,6 +303,14 @@
     const key = a && el.contains(a) ? a.getAttribute('data-k') : null;
     el.replaceChildren(...kids.flat(3).filter(Boolean));
     if (key) refocus(key);
+  }
+  /** fill() for the parts of the match page, which are drawn again after every change. The same content stays where it is: a new button
+   *  under the mouse would lose a click that is halfway. Only for controls that read `state` when you click them. */
+  const drawn = makeDrawn();
+  function refill(el, ...kids) {
+    const box = document.createElement('div');
+    box.append(...kids.flat(3).filter(Boolean));
+    if (!drawn(el.id, box.innerHTML)) fill(el, ...box.childNodes);
   }
 
   /* ---------- parts that open and close ---------- */
@@ -439,7 +459,7 @@
   function renderTop() {
     if (waiting) {
       $('top').className = 'top';
-      fill($('top'), h('button', { type: 'button', class: 'who', 'data-k': 'change', on: { click: openBuilds } },
+      refill($('top'), h('button', { type: 'button', class: 'who', 'data-k': 'change', on: { click: openBuilds } },
         h('span', { class: 'who-text' }, h('strong', {}, 'No build yet'), h('span', { class: 'who-line' }, 'Waiting for a match')),
         h('span', { class: 'who-change' }, h('span', {}, 'Pick'), icon('swap'))));
       return;
@@ -453,7 +473,7 @@
       }, label, current && h('span', { class: 'now' }, 'now'));
     };
     $('top').className = 'top' + (phaseOpen ? ' show-phase' : '') + (askNew ? ' asking' : '');
-    fill($('top'),
+    refill($('top'),
       h('button', { type: 'button', class: 'who', 'data-k': 'change', title: state.build.original || state.build.name, 'aria-label': 'Change build. Now: ' + state.build.name + ', ' + hr.name, on: { click: openBuilds } },
         heroPic(hr),
         h('span', { class: 'who-text' },
@@ -488,7 +508,7 @@
     const box = $('next');
     if (waiting) {
       shownPick = null;
-      fill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No match yet'),
+      refill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No match yet'),
         h('p', {}, 'Start Deadlock. Your hero and build show up here by themselves once the match is on screen.'),
         h('div', { class: 'choices' },
           h('button', { type: 'button', class: 'btn', 'data-k': 'pick-build', on: { click: openBuilds } }, 'Pick a build now'),
@@ -496,7 +516,7 @@
       return;
     }
     if (!result) {
-      fill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No advice right now'),
+      refill(box, h('div', { class: 'card empty' }, h('h2', {}, 'No advice right now'),
         h('p', {}, 'Something in this match confused the helper. Undo the last step, or pick another build.')));
       return;
     }
@@ -512,7 +532,7 @@
         : left ? ['Nothing you need right now', (left === 1 ? '1 item is' : left + ' items are') + ' left in this build, for when an enemy becomes a problem. Mark who is strong or what hurts you.']
           : skipped ? ['Nothing left except what you skipped', 'Bring the skipped items back, or tap any item in the build below.']
             : ['Build finished', 'You have had everything in this build. Tap any item below if you buy more.'];
-      fill(box, h('div', { class: 'card empty' }, h('h2', {}, title), h('p', {}, text),
+      refill(box, h('div', { class: 'card empty' }, h('h2', {}, title), h('p', {}, text),
         !isOpen('overview') && h('button', { type: 'button', class: 'btn', 'data-k': 'show-build', on: { click: () => { setOpen('overview', true); render(); $('overview').scrollIntoView(); focusKey('overview'); } } }, 'Show the whole build'),
         skipped ? h('button', { type: 'button', class: 'btn big', 'data-k': 'unskip', on: { click: pickTap(() => act('Brought back skipped items', { ...state, skipped: [] })) } }, 'Bring back ' + skipped + ' skipped') : null));
       shownPick = null;
@@ -527,7 +547,7 @@
     if (p.pay < it.cost) extra.push('Upgrade: the full price is ' + num(it.cost) + '.');
     if (it.active && !whenOf(it)) extra.push('You have to press a key to use it.');
     const more = [!whenOf(it) && !repeats(p.reason, it.desc) && h('p', { class: 'desc' }, it.desc), extra.length > 0 && h('p', { class: 'extra' }, extra.join(' '))].filter(Boolean);
-    fill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
+    refill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
         h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
@@ -558,7 +578,7 @@
 
   function renderLast() {
     const next = result && result.next ? item(result.next.itemId).name : null;
-    fill($('last'),
+    refill($('last'),
       h('p', {}, h('span', { class: 'last-text' }, lastText || 'Tap Bought when you buy an item in the game.'),
         next && h('a', { class: 'last-next', href: '#next' }, 'Next: ' + next)),
       h('button', { type: 'button', class: 'btn', 'data-k': 'other-item', title: 'Bought an item not in this build', 'aria-label': 'Bought an item not in this build', on: { click: openShop } }, icon('bag'), 'Other item'),
@@ -568,11 +588,11 @@
   let altOpen = 0; // the tile whose reason is shown
   function renderAlts() {
     const alts = (result && result.alternatives || []).slice(0, 3);
-    if (!alts.length) { fill($('alts')); return; }
+    if (!alts.length) { refill($('alts')); return; }
     const why = alts.find((p) => p.itemId === altOpen);
     const sellOf = (p) => (p.sell ? 'Sell ' + item(p.sell).name + ' first' : p.room ? 'Sell something first' : '');
     const sellWhy = (p) => (p.room === 'active' ? 'You can have only ' + p.limit + ' active items.' : allFull(p.limit));
-    fill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
+    refill($('alts'), h('h2', { class: 'head' }, 'Or one of these'),
       h('ul', { class: 'alts' }, alts.map((p) => {
         const it = item(p.itemId), on = p === why;
         return h('li', { class: 'alt ' + p.kind + (on ? ' on' : ''), 'data-pay': p.pay },
@@ -593,7 +613,7 @@
 
   function renderEnemies() {
     const list = state.enemies, lanes = isOpen('lanes');
-    fill($('enemies'),
+    refill($('enemies'),
       h('div', { class: 'headrow' }, h('h2', { class: 'head', id: 'enemies-h' }, 'Enemies'),
         list.length ? [h('button', { type: 'button', class: 'btn', 'data-k': 'lanes', 'aria-expanded': lanes, on: { click: () => { setOpen('lanes', !lanes); renderEnemies(); } } }, 'My lane', icon('down')),
           h('button', { type: 'button', class: 'btn', 'data-k': 'edit-enemies', on: { click: openEnemies } }, 'Edit team')] : null),
@@ -620,7 +640,7 @@
     for (const t of (result && result.threats) || []) info[t.key] = t;
     const why = Object.fromEntries(THREATS.map((k) => [k, hurtWhy(info[k], !!state.problems[k], died.includes(k), (id) => hero(id).name)]));
     const now = THREATS.filter((k) => why[k]).sort((a, b) => ((info[b] || {}).score || 0) - ((info[a] || {}).score || 0));
-    fill($('problems'), fold('problems', 'problems', foldHead('hurt', 'problems-h', 'What is hurting you', now.map(threatLabel).join(', ') || 'Nothing stands out yet'),
+    refill($('problems'), fold('problems', 'problems', foldHead('hurt', 'problems-h', 'What is hurting you', now.map(threatLabel).join(', ') || 'Nothing stands out yet'),
       h('p', { class: 'hint' }, 'Filled in from strong enemies and from what killed you. Tap one only when the app misses something.'),
       h('div', { class: 'problems' }, THREATS.map((k) => {
         const on = !!state.problems[k], label = threatLabel(k), covered = info[k] && info[k].covered;
@@ -813,7 +833,7 @@
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
     const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
     const phaseNow = result ? result.phase : null, all = [...inBuild].filter(item);
-    fill($('overview'), bestLine(), copyBuild(), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
+    refill($('overview'), bestLine(), copyBuild(), fold('overview', 'overview', foldHead('layers', 'overview-h', 'The whole build', all.filter((i) => state.owned.includes(i) || used.has(i)).length + ' of ' + all.length + ' items'),
       h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
       outside.length ? h('section', { class: 'part outside' },
         h('h3', {}, 'Not in this build'),
