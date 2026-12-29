@@ -112,13 +112,25 @@ const HOLLIDAY = ['Extra Charge', 'Battle Vest', 'Recharging Rush', 'Rapid Recha
 const holly = (sections, owned) => { let s = E.newState({ id: 1, name: 'x', heroId: 14, source: 'online', sections }); for (const n of owned) s = E.buy(s, byName(n), D); return s; };
 
 test('all slots full and nothing better: keep your items', () => {
-  const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Crippling Headshot'])], full), slots: 12 };
+  const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Counterspell'])], full), slots: 12 };
   assert.equal(s.owned.length, 12);
   const x = see(s, at(2040, { purse: 6400, foes: [] }));
   assert.equal(x.hold, true); assert.equal(x.next, null); assert.equal(x.slots.sell, null); assert.ok(x.alternatives.length <= 3);
   // With a free slot there is nothing to give up, so then it does not hold.
   const free = { ...s, owned: s.owned.slice(1) };
   assert.ok(!see(free, at(2040, { purse: 6400, foes: [] })).hold);
+});
+
+test('all slots full and souls to spare: swap a cheap item for a dear one of the build', () => {
+  const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Crippling Headshot'])], full), slots: 12 }, x = see(s, at(2040, { purse: 6400, foes: [] }));
+  assert.equal(x.next.itemId, byName('Crippling Headshot')); assert.ok(D.items[x.slots.sell].cost <= 1600, D.items[x.slots.sell].name);
+});
+
+test('an item with a deadline is not started when you can only just pay it in time, and then stays', () => {
+  const s = holly([part('Core', 'core', 'mid', ['Titanic Magazine', 'Crippling Headshot']), part('get 1 if sub 18 mins', 'situational', 'mid', ['Glass Cannon'], { max: 1, until: 18 })], []), gun = byName('Glass Cannon');
+  // With every soul already in your purse only the clock counts: a minute before the end is too late to start, but what was promised stays.
+  assert.ok(plan(s, at(960, { purse: 6400 })).plan.includes(gun)); assert.ok(!plan(s, at(1020, { purse: 6400 })).plan.includes(gun));
+  assert.ok(plan({ ...s, plan: [gun] }, at(1020, { purse: 6400 })).plan.includes(gun));
 });
 
 test('"at least 1" is bought at its moment in every part of the match, and once is enough', () => {

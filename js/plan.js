@@ -174,7 +174,10 @@
           if (!stays && !asks && !inTime && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
           let value = n.value + from(rest(i), t);
           for (const p of uses) value -= from(rest(p), t);
-          if (sold >= 0) value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
+          if (sold >= 0) {
+            value -= from(rest(sold), t) + cost[sold] / 2 * loss * left[Math.floor(t)];
+            if (cost[sold] <= CHEAP && own0.length >= 12) value += (cost[i] - back - cost[sold]) / 1000 * IDLE * left[Math.floor(t)];
+          }
           out.push({ up: n, i, uses, x, t, value, sold, spent: n.spent + cost[i] - back, counters: n.counters + (counter ? 1 : 0), count: n.count + 1, row: counter ? n.row + 1 : 0, first: n.up ? n.first : i, asked: n.up ? n.asked : asks ? asks.at : -1, own: null });
         } };
         if (must.length) pass(true);
