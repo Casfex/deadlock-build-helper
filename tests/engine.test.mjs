@@ -671,6 +671,9 @@ test('normalizeBuild: which part of the match', () => {
   assert.equal(phase('Late lane green spikes', [10, 11, 12]), 'early');
   assert.equal(phase('Late Game', [10, 11, 12]), 'late');
   assert.equal(phase('After lane', [40, 41, 20]), 'late');
+  for (const t of ['After lane', 'POST-LANE', 'Core post laning spikes', 'Pós lane', 'После лайна', '对线期后', 'Post-Lane/Mid']) assert.equal(phase(t, [10, 11, 20]), 'mid', t);
+  for (const t of ['Lane / Post-Lane', 'End of lane', 'Lane', 'Лайн', '对线期', 'Early, sell after lane']) assert.equal(phase(t, [10, 11, 20]), 'early', t);
+  assert.equal(phase('After lane, late', [10, 11, 20]), 'late');
   assert.equal(phase('Early Game', [40]), 'late');
   assert.equal(phase('Early Game', [1, 2, 10, 20, 40]), 'early');
 });

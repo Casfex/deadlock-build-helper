@@ -690,14 +690,18 @@
       .replace(/_+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim(), n);
   }
 
+  // "After lane" is over when the lane is: the middle part, unless the title names another one. "Sell after lane" says when to sell, not when to buy.
+  const AFTER_LANE = /\b(?:after|post|p[oó]s)[ -]+(?:the )?(?:lan(?:e|es|ing)|line)\b(?: phase)?/gi;
+
   function phaseFromName(title) {
-    const name = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
+    const lane = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
+    const name = /\bsell\b/i.test(lane) ? lane : lane.replace(AFTER_LANE, ' ');
     const found = [
       ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i],
       ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i],
       ['late', /\blate(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfinal/i],
     ].map(([phase, re]) => ({ phase, at: name.search(re) })).filter((f) => f.at >= 0);
-    return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : null;
+    return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : name !== lane ? 'after' : null;
   }
 
   // Minutes in a title or a short note: "0-9 min", "after 20:00", "30+ min" say which part of the match; "before 10:00", "if sub 18 mins" also until when.
@@ -795,7 +799,8 @@
     const name = short(said.text, 60), note = short(told.text, 300);
     const text = `${said.original ? said.parse : name} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
     const time = timeOf(note.length <= 80 ? `${name} | ${note}` : name);
-    const titled = phaseFromName(name) || time.phase, phase = titled && !(titled === 'early' && total(data, items) / items.length >= NOT_EARLY) ? titled : phaseFromCost(items, data);
+    const titled = phaseFromName(name) || time.phase, dear = total(data, items) / items.length >= NOT_EARLY;
+    const phase = titled === 'after' ? (dear ? 'late' : 'mid') : titled && !(titled === 'early' && dear) ? titled : phaseFromCost(items, data);
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);
     const limits = limitsOf(text, name, items.length);
