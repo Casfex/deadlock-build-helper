@@ -613,7 +613,7 @@
   try { sound = localStorage.getItem('dbh-sound') !== 'no'; } catch { /* storage blocked */ }
   const soundButton = document.createElement('button');
   soundButton.type = 'button'; soundButton.className = 'btn';
-  soundButton.title = 'A short sound when you have enough souls for the next item, and a longer one when you keep walking around with them.';
+  soundButton.title = 'A short sound for a counter you can buy, something to sell first, players who are down, or a tip. A longer one when you should shop now.';
   box.insertBefore(soundButton, logButton);
   const voiceButton = document.createElement('button'), speech = g.speechSynthesis;
   voiceButton.type = 'button'; voiceButton.className = 'btn';
