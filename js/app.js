@@ -784,13 +784,15 @@
       h('span', { role: 'status' }, done && (copied.ok ? 'Copied. ' + how : 'Could not copy. Try again.')));
   }
 
-  /** Why this build, or which one does better. Looked up once per hero. */
+  /** Why this build, or which one does better. Looked up once per hero, and again when the website did not answer. */
   let advised = { heroId: null, pick: null };
   function bestLine() {
     const heroId = state.build.heroId;
     if (advised.heroId !== heroId && !waiting && g.DBH_TABS) {
       advised = { heroId, pick: null };
-      g.DBH_TABS.best(heroId).then((pick) => { if (advised.heroId === heroId) { advised.pick = pick; renderOverview(); } }, () => {});
+      const mine = advised;
+      g.DBH_TABS.best(heroId).then((pick) => { if (advised === mine) { mine.pick = pick; renderOverview(); } },
+        () => setTimeout(() => { if (advised === mine) { advised = { heroId: null, pick: null }; renderOverview(); } }, 600000)); // offline or busy: again in ten minutes
     }
     const { pick } = advised;
     if (!pick || advised.heroId !== heroId) return null;
