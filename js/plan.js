@@ -130,7 +130,7 @@
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
           const asks = must.find((s) => s.its.includes(i));
-          if (only && !asks && i !== keep) continue;
+          if (only && !asks) continue; // not even the promised item goes before what the build asks for now
           if (OWN[i] || SUB[i] || SOLD[i] || !room(i)) continue;
           const counter = !core[i], stays = i === keep;
           const inTime = timed.some((s) => s.its.includes(i) && s.until > at); // "get 1 if sub 18 mins": only when it is worth it, but nothing holds it back

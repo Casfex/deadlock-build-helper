@@ -159,3 +159,9 @@ test('the reason never names another item to sell than the advice does', () => {
   assert.ok(!other.next.reason.includes(D.items[own.slots.sell].name)); assert.equal(other.slots.sell, out);
   assert.equal(same.next.reason, own.next.reason);
 });
+
+test('what the build asks for now goes before the promised item', () => {
+  const core = part('Core', 'core', 'mid', HOLLIDAY), ask = part('Mid options (at least 2)', 'situational', 'mid', ['Counterspell', 'Veil Walker', 'Metal Skin'], { min: 2 });
+  const s = holly([core, ask], HOLLIDAY.slice(0, 7));
+  for (const promised of HOLLIDAY.slice(7)) assert.ok(ask.items.includes(see({ ...s, plan: [byName(promised)] }, at(900)).next.itemId), promised);
+});
