@@ -136,3 +136,10 @@ test('"only before minute 18" is over after minute 18', () => {
   assert.ok(!plan(s, at(1100, { purse: 6400 })).plan.includes(gun));
   assert.ok(!plan(s, at(1000, { purse: 0 })).plan.includes(gun), 'can not be paid in time');
 });
+
+test('after the deadline in a title the engine does not bring the item back either', () => {
+  const list = HOLLIDAY.slice(0, 7), s = holly([part('Core', 'core', 'early', list), part('If sub 18 mins', 'situational', 'early', ['Glass Cannon'], { min: 1, until: 18 })], list), gun = byName('Glass Cannon');
+  assert.equal(see(s, at(900, { purse: 6400 })).next.itemId, gun);
+  const x = see(s, at(1500, { purse: 6400 }));
+  assert.ok(![x.next, ...x.alternatives].some((p) => p && p.itemId === gun));
+});

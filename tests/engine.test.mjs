@@ -644,3 +644,9 @@ test('the order of the build stays, also when a later item does better on this h
   const build = { id: 7, name: 'T', heroId: 1, sections: [sec('Mid', 'mid', 'core', [20, 21, 22], { ordered: false }), sec('Late', 'late', 'core', [42, 41], { ordered: true })] };
   for (const own of [{}, { 41: 5 }, { 22: 5 }]) assert.equal(E.recommend({ ...E.newState(build), owned: [5, 40] }, data, { threats: {}, heroes: {}, own: { 1: own } }).next.itemId, 20);
 });
+
+test('a section with a deadline does not become the core of a build while there is another one', () => {
+  const cat = (name, id) => ({ name, description: '', optional: true, mods: [{ ability_id: id }] });
+  const b = E.normalizeBuild({ hero_build: { hero_build_id: 5, hero_id: 1, name: 'x', details: { mod_categories: [cat('If sub 18 mins', 42), cat('Counters', 30)] } } }, data);
+  assert.deepEqual(b.sections.map((s) => [s.role, s.until]), [['situational', 18], ['core', undefined]]);
+});

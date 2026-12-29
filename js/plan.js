@@ -210,6 +210,8 @@
    *  A phase you picked by hand keeps the advice of the engine. So does a problem without any answer among your items yet, when you marked it yourself or
    *  when it is spirit damage: against gun damage buying the answer first did not win more. marked = the problems the damage report marked. */
   function overlay(plan, state, data, knowledge, ENGINE, result, match, marked = []) {
+    // The engine has no clock: once the deadline of a section is over, it has to advise again without that section.
+    if (match && result && state.build.sections.some((s) => s.until && s.role !== 'core' && match.sec >= s.until * 60)) result = ENGINE.recommend({ ...state, sec: match.sec }, data, knowledge);
     if (!match || !result || state.phase !== 'auto') return result;
     const treeOf = (id, all = new Set()) => { all.add(id); for (const c of (data.items[id] || {}).components || []) if (!all.has(c)) treeOf(c, all); return all; };
     // What you passed by several times (letGo of the engine) waits until the next phase, unless nothing else is left.

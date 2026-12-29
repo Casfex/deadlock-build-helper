@@ -4,6 +4,7 @@
 //   history: [{ itemId, consumed: [itemId], skipped: bool }]   one entry per buy, oldest first; undoBuy removes it
 //   advice: { id, at, seen }   what is advised now, how many buys there were when that started, and how many at the last look
 //   later: [{ id, phase }]   advice you passed by: not first again in that phase (see letGo)
+//   sec: the second of the match, when it is known (js/plan.js): then a section with a deadline closes in time
 // The history tells undoBuy which components to give back and whether the item was skipped before, and tells recommend
 // whether the last buys were counters. Saved states without it still work: undo then only removes the item, and
 // the order of the owned items counts as the order of buying.
@@ -366,7 +367,8 @@
     const open = (id) => !passed.has(id) && !s.skipped.includes(id);
     // An owned upgrade of a section item counts for that section too.
     const takenFrom = (sec, from) => new Set(from.filter((o) => [...treeOf(data, o)].some((id) => sec.items.includes(id)))).size;
-    const hasRoom = (sec) => sec.max === null || takenFrom(sec, sec.role === 'core' ? gone : s.owned) < sec.max;
+    const over = (sec) => sec.role !== 'core' && sec.until !== null && s.sec >= sec.until * 60; // "if sub 18 mins"
+    const hasRoom = (sec) => !over(sec) && (sec.max === null || takenFrom(sec, sec.role === 'core' ? gone : s.owned) < sec.max);
 
     ctx.coreStatus = (inPhase) => {
       const group = sections.filter((sec) => sec.role === 'core' && sec.items.length && inPhase(sec.phase));
@@ -792,9 +794,11 @@
   // A build needs something to follow. If the author marked everything optional, promote the most general sections.
   function ensureCore(sections) {
     if (!sections.length || sections.some((s) => s.role === 'core')) return sections;
-    const situational = sections.filter((s) => s.role === 'situational');
+    // Never one with a deadline, when there is anything else.
+    const lasting = sections.some((s) => !s.until) ? sections.filter((s) => !s.until) : sections;
+    const situational = lasting.filter((s) => s.role === 'situational');
     const plain = situational.filter((s) => !OPTIONAL.test(s.name));
-    const firstPerPhase = PHASES.map((p) => sections.find((s) => s.phase === p)).filter(Boolean);
+    const firstPerPhase = PHASES.map((p) => lasting.find((s) => s.phase === p)).filter(Boolean);
     const chosen = [plain, situational, firstPerPhase].find((group) => group.length);
     return sections.map((s) => (chosen.includes(s) ? { ...s, role: 'core' } : s));
   }
