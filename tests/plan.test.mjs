@@ -124,6 +124,9 @@ test('all slots full and nothing better: keep your items', () => {
 test('all slots full and souls to spare: swap a cheap item for a dear one of the build', () => {
   const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', [...full, 'Crippling Headshot'])], full), slots: 12 }, x = see(s, at(2040, { purse: 6400, foes: [] }));
   assert.equal(x.next.itemId, byName('Crippling Headshot')); assert.ok(D.items[x.slots.sell].cost <= 1600, D.items[x.slots.sell].name);
+  assert.equal(see(s, at(2040, { purse: 3000, foes: [] })).next.itemId, x.next.itemId, 'the same goal while you save for it');
+  // Just after the sale the advice is still the same item.
+  const sold = { ...E.sell(s, x.slots.sell), plan: x.plan }; assert.equal(see(sold, at(2040, { purse: 6400 + D.items[x.slots.sell].cost / 2, foes: [] })).next.itemId, x.next.itemId);
 });
 
 test('an item with a deadline is not started when you can only just pay it in time, and then stays', () => {
@@ -131,6 +134,8 @@ test('an item with a deadline is not started when you can only just pay it in ti
   // With every soul already in your purse only the clock counts: a minute before the end is too late to start, but what was promised stays.
   assert.ok(plan(s, at(960, { purse: 6400 })).plan.includes(gun)); assert.ok(!plan(s, at(1020, { purse: 6400 })).plan.includes(gun));
   assert.ok(plan({ ...s, plan: [gun] }, at(1020, { purse: 6400 })).plan.includes(gun));
+  const ask = holly([part('Core', 'core', 'mid', ['Titanic Magazine', 'Crippling Headshot']), part('Get at least 1 if sub 18 mins', 'situational', 'mid', ['Glass Cannon'], { min: 1, until: 18 })], []);
+  assert.equal(plan(ask, at(1020, { purse: 6400 })).id, gun, 'what the build asks for goes on until the end');
 });
 
 test('"at least 1" is bought at its moment in every part of the match, and once is enough', () => {
