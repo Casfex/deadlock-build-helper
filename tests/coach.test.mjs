@@ -62,6 +62,13 @@ test('several dead enemies give a moment for an objective', () => {
   const go = setup(); assert.equal(go(4, at(12000, { away: 2 })).rings.length, 1, 'one sound per moment');
   go(1, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 0, 'and not two shortly after each other'); go(20, at(12000)); assert.equal(go(1, at(12000, { away: 2 })).rings.length, 1);
 });
+test('one order at a time: the chance on the map first, then the shop', () => {
+  const at = (o) => ({ teamLead: 1, pace: { mine: 13000, average: 13000 }, purse: 3300, ...o }), go = setup(); go(1, at());
+  const a = go(4, at({ away: 2 })); assert.match(a.message.text, /^2 enemies are down/); assert.deepEqual(a.tips, []); assert.equal(a.rings.length, 1);
+  const b = go(3, at()); assert.match(b.message.text, /^Go shop now/); assert.deepEqual(b.rings, [0], 'the sound for the shop comes right after it');
+  const c = setup(); assert.equal(c(2, at({ away: 2 }), { shop: true }).message, null, 'in the shop you finish first'); assert.equal(c(1, at({ away: 2 })).rings.length, 1, 'still down when you leave');
+  assert.equal(setup()(3, at({ purse: 2800, away: 2 })).tips.length, 0); assert.match(setup()(3, at({ away: 2, dead: true })).message.text, /^Open the shop/);
+});
 test('short-handed late in the match: stay away', () => {
   const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
   const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);

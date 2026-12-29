@@ -117,7 +117,10 @@
       const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
       const pattern = usual[1] >= 2 && usual[1] > known.length / 2 ? // half is no pattern: the other half can be the other kind
         (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
-      if (c.can >= 2 && !r.shop && purse >= WORTH) {
+      if (out.pace) c.stage = Math.max(c.stage, STAGES.filter((v) => out.pace.average >= v).length);
+      // One order at a time. Enemies are back within a minute and the shop stays, so shopping waits, also its sound. In the shop it is the other way around: finish there first.
+      const at = r.shop ? null : moment(out, now), take = !!at && at.kind === 'power';
+      if (c.can >= 2 && !r.shop && !take && purse >= WORTH) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
         const late = out.souls >= LATE, waited = now - c.since;
         urgent = !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
@@ -138,9 +141,7 @@
       // Nearly enough: no sound, only time to plan the way to the shop.
       const short = next && purse !== null ? next.pay - purse : 0;
       c.near = short > 0 && short <= NEAR && next.pay >= WORTH && out.souls < LATE ? c.near + 1 : 0;
-      if (c.near >= 2 && !out.dead && !r.shop) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
-      if (out.pace) c.stage = Math.max(c.stage, STAGES.filter((v) => out.pace.average >= v).length);
-      const at = moment(out, now);
+      if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       // Your own weak spot, a minute before it starts, and once that a death costs more from here on.
