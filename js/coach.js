@@ -12,6 +12,7 @@
   const STAGES = [8900, 17800];       // average souls at minute 12 and 20
   const BACK = 3;                    // looks alive before another death can count
   const EDGE = 2, QUIET = 90;         // so many more down on one side than on the other is a moment; seconds between two sounds for it
+  const SETTLE = 20;                  // seconds an urgent alert has the line for itself after its last sound
   const NEAR = 500;                   // this many souls short: about one wave, so plan the shop visit now
   const BROKER = 60;                  // seconds the line about a free Broker item stays
   // From minute 25 a death keeps you out for over a minute and costs 4 points of win chance, against 13 seconds and 2.7 points at minute 6 to 9 (84,000 matches, sim/pace/cost.mjs).
@@ -147,7 +148,9 @@
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent, or while you are in the shop.
-      const busy = urgent || !!at || !!r.shop, slow = (line) => (busy ? all.push(line) : all.unshift(line));
+      // An urgent alert that has no sound left gave its message: after that it does not hold them back for minutes.
+      const told = c.urged && (late || c.rings >= TIMES) && now - c.rungAt >= SETTLE;
+      const busy = (urgent && !told) || !!at || !!r.shop, slow = (line) => (busy ? all.push(line) : all.unshift(line));
       // "Buy damage items first" waits while the advice itself is a defence item.
       const fits = !out.plan || out.plan.kind !== 'items' || !next || (DATA.items[next.id] || {}).slot !== 'vitality';
       if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
