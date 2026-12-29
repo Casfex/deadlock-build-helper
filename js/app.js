@@ -780,7 +780,7 @@
     const b = state.build, open = b.source === 'online' && b.id > 0, done = copied && copied.id === b.id;
     const how = open ? 'In the game: Builds (B), Build Browser, Public. Paste the number in the search box and press Enter.' : 'In the game: Builds (B), Build Browser, Create new Build, then the first small button after the i: Paste Build, and Save Changes.';
     return h('div', { class: 'copy-build' },
-      h('button', { type: 'button', class: 'btn', 'data-k': 'copy-build', on: { click: async () => { const text = gameText(b); copied = { id: b.id, ok: !!text && await toClipboard(text) }; renderOverview(); } } }, open ? 'Copy the build number' : 'Copy for the game'),
+      h('button', { type: 'button', class: 'btn', 'data-k': 'copy-build', on: { click: async () => { const now = state.build, text = gameText(now); copied = { id: now.id, ok: !!text && await toClipboard(text) }; renderOverview(); } } }, open ? 'Copy the build number' : 'Copy for the game'),
       h('span', { role: 'status' }, done && (copied.ok ? 'Copied. ' + how : 'Could not copy. Try again.')));
   }
 
