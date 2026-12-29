@@ -144,11 +144,12 @@
       if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
-      // Your own weak spot, a minute before it starts, and once that a death costs more from here on.
-      if (out.plan && c.tipAt === null && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = `${out.plan.say} ${say}`.trim(); }
-      if (c.dearAt === null && minute >= DEAR && minute < DEAR + 5 && !out.dead) { c.dearAt = now; ring = true; say = `Dying costs more from now on. Stay with your team. ${say}`.trim(); }
-      if (c.dearAt !== null && now - c.dearAt < TELL) all.unshift({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
-      if (c.tipAt !== null && now - c.tipAt < TELL) all.unshift({ kind: 'power', text: out.plan ? out.plan.text : '' });
+      // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent.
+      const busy = urgent || !!at, slow = (line) => (busy ? all.push(line) : all.unshift(line));
+      if (out.plan && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
+      if (c.dearAt === null && !busy && !ring && minute >= DEAR && minute < DEAR + 5 && !out.dead) { c.dearAt = now; ring = true; say = 'Dying costs more from now on. Stay with your team.'; }
+      if (c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
+      if (c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       return { message: all[0] || null, tips: all.slice(1, 3).map((x) => x.text), ring, urgent: ring && urgent, say, status: status(out), report: report() };

@@ -69,6 +69,11 @@ test('one order at a time: the chance on the map first, then the shop', () => {
   const c = setup(); assert.equal(c(2, at({ away: 2 }), { shop: true }).message, null, 'in the shop you finish first'); assert.equal(c(1, at({ away: 2 })).rings.length, 1, 'still down when you leave');
   assert.equal(setup()(3, at({ purse: 2800, away: 2 })).tips.length, 0); assert.match(setup()(3, at({ away: 2, dead: true })).message.text, /^Open the shop/);
 });
+test('a line that can wait does not cover what is urgent', () => {
+  const go = setup(), a = go(1, { minute: 25, purse: 5000 }), b = go(2, { minute: 25, purse: 5000 }); assert.equal(a.rings.length, 1); assert.equal(b.message.kind, 'urgent'); assert.match(b.tips[0], /^From now on a death costs more/);
+  const w = setup(); w(1, { minute: 24, purse: 5000 }); const c = w(3, { minute: 25, purse: 5000 }); assert.equal(c.rings.length, 1); assert.deepEqual(c.tips, [], 'only the shop');
+  const d = w(1, { minute: 26 }); assert.equal(d.say, 'Dying costs more from now on. Stay with your team.'); assert.match(d.message.text, /^From now on/);
+});
 test('short-handed late in the match: stay away', () => {
   const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
   const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
