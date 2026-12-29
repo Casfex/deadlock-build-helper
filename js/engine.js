@@ -725,7 +725,7 @@
   const NOT_EARLY = 4400; // a part whose items cost this much on average is no early part, whatever its title says ("After lane", or a title of the game that was never changed)
 
   const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdef(?:en[sc]|esa)|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
-  const OPTIONAL = /\bsitua(?:tion|cion|tiv)|\bop(?:tion|cion|[cç][oõ]es)|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
+  const OPTIONAL = /\bsitua(?:tion|cion|tiv|[cç][oõ]es)|(?:\b|early|mid|late)op(?:tion|cion|[cç][oõ]es)|^opt\b|^(?:only )?(?:buy|get|pick|take)(?: \w+)? (?:when|as) needed$|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
   const CORE = /\bcore\b/i;
 
   const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?:,? (?!(?:get|buy|take|pick|sell|skip|go|swap|use|don'?t|do|it'?s|prioriti\w+|rush|upgrade|start|build|focus|consider|delay|move(?!\s*speed)|replace|keep|then|just)\b)[\w'/&+-]+){0,6}(?:,? (?:get|buy|take|pick) (?:these|this|them|one|some))?\W*$)/i; // only a condition: "if you need shift - don't buy ..." is advice within a main part
