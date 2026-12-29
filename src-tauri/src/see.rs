@@ -10,6 +10,7 @@ pub const BAR: (f32, f32) = (528.0, 340.0); // bottom left corner
 const LEFT: f32 = 80.0; // centre of the first portrait of each team inside the top strip
 const RIGHT: f32 = 1054.6;
 const STEP: f32 = 117.0;
+const BAND: usize = 11; // how much lower the top bar sits while you watch a teammate
 const CARD: usize = 46; // half size
 const ITEM: usize = 36;
 const FACE: usize = 48; // the small portrait in the damage report, in a picture from report::scaled
@@ -338,10 +339,17 @@ impl Eyes {
     /// `top` and `bar` can have any size; they show the areas TOP and BAR.
     pub fn look(&self, top: &Img, bar: &Img) -> Reading {
         let mut r = Reading { covered: self.covered.clone(), ..Default::default() };
-        let full = top.resized(TOP.0 as usize, TOP.1 as usize);
+        let mut full = top.resized(TOP.0 as usize, TOP.1 as usize);
+        let watching = has_band(&full);
+        if watching {
+            full.px.drain(..BAND * full.w);
+            full.px.resize(full.w * full.h, [0.0; 3]);
+        }
         let half = full.resized(full.w / 2, full.h / 2);
         let side = |start: f32| -> Vec<Player> { (0..6).map(|i| self.player(&full, &half, start + STEP * i as f32)).collect() };
-        let (left, right) = (side(LEFT), side(RIGHT));
+        let (mut left, mut right) = (side(LEFT), side(RIGHT));
+        // The mark is on the teammate you watch then, never on you.
+        if watching { left.iter_mut().chain(&mut right).for_each(|p| p.me = false); }
         // Fewer than four portraits means the bar is hidden, for example by the shop. A dead player counts too, or the bar would seem gone after a big fight.
         if left.iter().chain(&right).filter(|p| p.hero.is_some() || p.dead).count() >= 4 {
             let red = |start: f32| -> usize { (0..6).map(|i| red_bar(&full, start + STEP * i as f32)).sum() };
@@ -563,6 +571,14 @@ fn is_me(im: &Img, cx: f32) -> bool {
     let near = |a: [f32; 3], b: [f32; 3], d: f32| (0..3).all(|c| (a[c] - b[c]).abs() < d);
     let corners = [spot(-46.0, 5), spot(44.0, 5), spot(-46.0, 20), spot(44.0, 20)];
     [[212.0, 136.0, 12.0], [78.0, 120.0, 196.0]].iter().any(|team| corners.iter().all(|c| near(*c, *team, 32.0)))
+}
+
+/// While you watch a teammate, the game draws an even band in the colour of the team along the top edge, and everything in the top bar sits lower.
+fn has_band(im: &Img) -> bool {
+    let first = im.at(0, 0);
+    let even = |p: &[f32; 3]| (0..3).all(|c| (p[c] - first[c]).abs() < 8.0);
+    let (low, high) = (first[0].min(first[1]).min(first[2]), first[0].max(first[1]).max(first[2]));
+    high - low > 60.0 && im.px[..(BAND - 2) * im.w].iter().all(even) // a black or grey screen is no band
 }
 
 /// Dead: the portrait is grey, with the seconds until the player is back in orange over it. This needs no known face, so it also works with a skin.
@@ -909,6 +925,37 @@ mod tests {
         }
         let shop = eyes.look(&{ let mut t = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] }; paste(&mut t, &png("b_shop_top"), 987); t }, &bar("b_items_shop"));
         if !shop.left.is_empty() { wrong.push("players seen while the shop covers them".into()); }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// While you are dead and watch a teammate, a band in the colour of the team pushes the top bar down. The mark is then on that teammate.
+    #[test]
+    fn reads_the_top_bar_below_the_band() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let eyes = Eyes::open(&citadel, &h, &i).unwrap();
+        let bar = Img { w: 528, h: 340, px: vec![[20.0; 3]; 528 * 340] };
+        let mut wrong = Vec::new();
+        for set in ["a", "c", "d"] {
+            if !Path::new(&format!("tests/pictures/{set}_team.png")).exists() { continue; }
+            let mut top = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] };
+            paste(&mut top, &png(&format!("{set}_team")), 2);
+            paste(&mut top, &png(&format!("{set}_enemy")), 987);
+            for colour in [[213.0, 136.0, 13.0], [78.0, 120.0, 196.0]] {
+                let mut px = vec![colour; 1720 * 11];
+                px.extend(&top.px[..1720 * 165]);
+                let low = Img { w: 1720, h: 176, px };
+                for h in [176, 132] { // the bar of a screen 1440 and 1080 high
+                    let (r, plain) = (eyes.look(&low.resized(1720 * h / 176, h), &bar), eyes.look(&top.resized(1720 * h / 176, h), &bar));
+                    let seen = |r: &Reading| r.left.iter().chain(&r.right).map(|p| (p.hero.map(label), p.dead)).collect::<Vec<_>>();
+                    if seen(&r) != seen(&plain) || r.enemy != plain.enemy { wrong.push(format!("{set} {h} {:?} {:?}", seen(&r), r.enemy)); }
+                    for (n, (a, b)) in r.left.iter().chain(&r.right).zip(plain.left.iter().chain(&plain.right)).enumerate() {
+                        if a.souls != b.souls { wrong.push(format!("{set} {h} souls {n}: {:?}, was {:?}", a.souls, b.souls)); }
+                        if a.me { wrong.push(format!("{set} {h} me {n}")); }
+                    }
+                }
+            }
+        }
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
