@@ -165,3 +165,9 @@ test('what the build asks for now goes before the promised item', () => {
   const s = holly([core, ask], HOLLIDAY.slice(0, 7));
   for (const promised of HOLLIDAY.slice(7)) assert.ok(ask.items.includes(see({ ...s, plan: [byName(promised)] }, at(900)).next.itemId), promised);
 });
+
+test('"at least 1" in the late part also counts in a build without late core items', () => {
+  const s = holly([part('Core', 'core', 'mid', HOLLIDAY), part('Late (at least 1)', 'situational', 'late', ['Counterspell', 'Veil Walker'], { min: 1 })], HOLLIDAY.slice(0, 9)), late = ['Counterspell', 'Veil Walker'].map(byName);
+  assert.ok(late.includes(see(s, at(1500)).next.itemId));
+  assert.ok(late.includes(E.recommend({ ...s, owned: HOLLIDAY.slice(0, 11).map(byName) }, D, K).next.itemId));
+});

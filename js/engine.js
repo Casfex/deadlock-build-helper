@@ -548,10 +548,11 @@
       }
     }
 
-    // Sections beside the core that ask for a minimum: once that part of the match is over, or the core is done. The late ones after two late core items.
+    // Sections beside the core that ask for a minimum: once that part of the match is over, or the core is done. The late ones after two late core items, or all of them when the build has fewer.
     const lateCore = sections.filter((sec) => sec.role === 'core' && sec.phase === 'late');
     const lateBought = new Set(lateCore.flatMap((sec) => gone.filter((o) => [...treeOf(data, o)].some((id) => sec.items.includes(id))))).size;
-    const due = (sec) => (sec.phase === 'late' ? phase === 'late' && (lateBought >= 2 || !corePicks.length) : PHASES.indexOf(sec.phase) < now || (sec.phase === phase && !corePicks.length));
+    const lateNeeded = Math.min(2, new Set(lateCore.flatMap((sec) => sec.items)).size);
+    const due = (sec) => (sec.phase === 'late' ? phase === 'late' && (lateBought >= lateNeeded || !corePicks.length) : PHASES.indexOf(sec.phase) < now || (sec.phase === phase && !corePicks.length));
     const wanted = sections.filter((sec) => sec.role !== 'core' && sec.min > 0 && due(sec) && takenFrom(sec, gone) < sec.min && hasRoom(sec))
         .flatMap((sec) => {
           const free = sec.items.filter((id) => open(id) && fits(id));

@@ -11,7 +11,7 @@
   const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
   const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
   const DEAR = 3200, DEAR_FROM = 12000; // a counter above this only from so many souls spent, while core items are left
-  const ASK = [3200, 12000]; // souls spent from which a section that asks for a minimum gets it: early, mid. Late: after two late core items
+  const ASK = [3200, 12000]; // souls spent from which a section that asks for a minimum gets it: early, mid. Late: after two late core items, or all of them when the build has fewer
   const SOON = 240; // or this many seconds before the time in its title is over
   const RARE = 3, KNOWN = 20; // leaves out what fewer than 3% of the players of your hero own then; what more of them own gets up to one point extra
   const MID = 3200, LATE = 9600, ACTIVES = 4, DEAREST = 6400;
@@ -68,6 +68,7 @@
         }
         sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its, at, until: !isCore && s.until ? s.until * 60 : Infinity });
       });
+      const lateNeeded = Math.min(2, new Set(sections.flatMap((s) => (s.core && s.phase === 2 ? s.its : []))).size); // core items of the late part before its minimums count
       const timed = sections.filter((s) => s.until < Infinity);
       const limits = sections.filter((s) => s.max), taken = (s, own) => own.filter((o) => s.its.includes(o) || tree[o].some((p) => s.its.includes(p))).length;
       const known = (list) => (list || []).map((id) => ix.get(id)).filter((i) => i !== undefined);
@@ -125,7 +126,7 @@
         for (const i of cands) if (core[i] && !OWN[i] && !SUB[i] && !SOLD[i] && room(i)) { coreLeft = true; first = Math.min(first, corePhase[i]); }
         const phase = phaseAt(n.spent), upTo = Math.max(phase, first === 9 ? 2 : first);
         // Sections beside the core that ask for a minimum, when their moment is there: then the choice is only which item of that section.
-        const due = (s) => !s.core && s.min && at < s.until && (at >= s.until - SOON || (s.phase < 2 ? n.spent >= ASK[s.phase] : phase === 2 && (!coreLeft || sections.reduce((a, x) => a + (x.core && x.phase === 2 ? taken(x, own) : 0), 0) >= 2)))
+        const due = (s) => !s.core && s.min && at < s.until && (at >= s.until - SOON || (s.phase < 2 ? n.spent >= ASK[s.phase] : phase === 2 && (!coreLeft || sections.reduce((a, x) => a + (x.core && x.phase === 2 ? taken(x, own) : 0), 0) >= lateNeeded)))
           && taken(s, [...own, ...sold0, ...gone]) < s.min;
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
