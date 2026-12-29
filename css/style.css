@@ -558,6 +558,7 @@ dialog .chip.owned { background: #eeeee8; }
 @media (max-width: 400px) {
   .who-change span { display: none; }
   .who-text strong { font-size: 15px; }
+  .who-line { gap: 5px; font-size: 12px; }
   .phase-btn .ico { display: none; }
   .bar .btn { padding: 0 9px; min-width: 40px; }
   .coach { padding: 0 10px; gap: 9px; }
@@ -573,8 +574,10 @@ dialog .chip.owned { background: #eeeee8; }
   .band h2 { font-size: 18px; }
   .kind { font-size: 13px; padding: 0 7px; }
   .btn.skip { min-width: 78px; }
+  .sellfirst { gap: 8px; padding-left: 8px; }
+  .sellfirst .btn { padding: 0 8px; }
   .alts { gap: 5px; }
-  .alt-info { grid-template-columns: 32px minmax(0, 1fr); gap: 4px 6px; padding: 6px 5px; }
+  .alt-info { grid-template-columns: 32px minmax(0, 1fr); gap: 4px 3px; padding: 6px 4px; }
   .alt-info .pic { width: 32px; height: 32px; }
   .alt-info strong { font-size: 14px; }
   .alt-meta { font-size: 13px; }
