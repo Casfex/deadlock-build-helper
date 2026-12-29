@@ -129,6 +129,11 @@
         // Sections beside the core that ask for a minimum, when their moment is there: then the choice is only which item of that section.
         const due = (s) => !s.core && s.min && at < s.until && (at >= s.until - SOON || (s.phase < 2 ? n.spent >= ASK[s.phase] : phase === 2 && (!coreLeft || sections.reduce((a, x) => a + (x.core && x.phase === 2 ? taken(x, own) : 0), 0) >= lateNeeded)))
           && taken(s, [...own, ...sold0, ...gone]) < s.min;
+        const usesOf = (i) => tree[i].filter((p) => OWN[p] && !(SUB[p] && tree[i].some((q) => OWN[q] && tree[q].includes(p)))); // a part of a part you own stays
+        const never = (o) => { // hardly anybody owns it by the time you can pay it
+          const t = Math.max(n.t, when(n.x + cost[o] - usesOf(o).reduce((sum, p) => sum + cost[p], 0)));
+          return rare && (t >= STEPS || T.use[(h * NA + soon(Math.floor(t))) * NI + o] < rare);
+        };
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
           const asks = must.find((s) => s.its.includes(i));
@@ -143,8 +148,8 @@
             if (counter && enough && !asks && !inTime) continue;
           }
           // "Left to right" in the title of a core part. An item that is left out because hardly anybody owns it does not hold up the ones after it.
-          if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o) && !(rare && T.use[(h * NA + soon(Math.floor(n.t))) * NI + o] < rare)))) continue;
-          const uses = tree[i].filter((p) => OWN[p] && !(SUB[p] && tree[i].some((q) => OWN[q] && tree[q].includes(p)))); // a part of a part you own stays
+          if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o) && !never(o)))) continue;
+          const uses = usesOf(i);
           let back = 0, used = 0, usedActive = 0, sold = -1;
           for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
           let x = n.x + cost[i] - back, t = when(x);

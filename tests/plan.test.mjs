@@ -216,3 +216,11 @@ test('"left to right": an item hardly anybody owns does not hold up the ones aft
     assert.equal(plan(s, at(600)).id, items[1]);
   }
 });
+
+test('"left to right" is only let go for an item that hardly anybody owns by the time you can pay it', () => {
+  const id = (name) => T.items.find((x) => D.items[x].name === name), next = id('Rapid Rounds');
+  for (const name of ['Quicksilver Reload', 'Battle Vest']) for (const sec of [150, 210]) {
+    const s = E.newState({ ...build, heroId: 1, sections: [{ name: 'Core, left to right', role: 'core', phase: 'early', ordered: true, max: null, min: 0, note: '', items: [id(name), next] }] });
+    assert.equal(plan(s, at(sec, { purse: 0, foes: [] })).id, id(name), name + ' at ' + sec);
+  }
+});
