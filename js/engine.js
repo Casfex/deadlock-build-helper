@@ -319,7 +319,7 @@
     if (used.length) {
       const pay = payFor(ctx.data, id, ctx.owned);
       const from = itemOf(ctx.data, used[0]).name;
-      return fit(`Upgrades your ${from}, so you only pay ${pay} more souls.`, 'Upgrades something you own, so it costs less.');
+      return fit(`Upgrades your ${from}, so you only pay ${Number(pay).toLocaleString('en-US')} more souls.`, 'Upgrades something you own, so it costs less.');
     }
     const step = PHASES.indexOf(section.phase) - PHASES.indexOf(ctx.phase);
     if (c.missed) {
