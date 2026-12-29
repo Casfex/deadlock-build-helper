@@ -146,7 +146,9 @@
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent.
       const busy = urgent || !!at, slow = (line) => (busy ? all.push(line) : all.unshift(line));
-      if (out.plan && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
+      // "Buy damage items first" waits while the advice itself is a defence item.
+      const fits = !out.plan || out.plan.kind !== 'items' || !next || (DATA.items[next.id] || {}).slot !== 'vitality';
+      if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
       if (c.dearAt === null && !busy && !ring && minute >= DEAR && minute < DEAR + 5 && !out.dead) { c.dearAt = now; ring = true; say = 'Dying costs more from now on. Stay with your team.'; }
       if (c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
       if (c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });

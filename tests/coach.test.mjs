@@ -74,6 +74,11 @@ test('a line that can wait does not cover what is urgent', () => {
   const w = setup(); w(1, { minute: 24, purse: 5000 }); const c = w(3, { minute: 25, purse: 5000 }); assert.equal(c.rings.length, 1); assert.deepEqual(c.tips, [], 'only the shop');
   const d = w(1, { minute: 26 }); assert.equal(d.say, 'Dying costs more from now on. Stay with your team.'); assert.match(d.message.text, /^From now on/);
 });
+test('the tip to buy damage first does not go against the item that is advised', () => {
+  const plan = { minute: 7, part: 1, kind: 'items', text: 'Damage first.', say: 'Buy damage items first.' }, item = (slot) => ({ ...NEXT, id: Object.values(D.items).find((i) => i.slot === slot).id });
+  const go = setup(); assert.equal(go(3, { minute: 7, plan }, {}, item('vitality')).rings.length, 0); assert.equal(go(1, { minute: 8, plan }, {}, item('weapon')).say, 'Buy damage items first.');
+  assert.equal(setup()(1, { minute: 7, plan: { ...plan, kind: 'deaths' } }, {}, item('vitality')).rings.length, 1);
+});
 test('short-handed late in the match: stay away', () => {
   const at = (average) => ({ teamLead: 1, pace: { mine: average, average }, lost: 2 });
   const a = setup()(1, at(20000)); assert.equal(a.message.text, '2 teammates are down. Do not fight until they are back.'); assert.equal(a.message.kind, 'danger'); assert.match(a.say, /^2 teammates down/);
