@@ -189,3 +189,18 @@ test('other enemies ask for other counters', () => {
   for (let i = 0; i + 6 <= heroes.length; i++) first.add(plan(s, at(1200, { purse: 3200, foes: heroes.slice(i, i + 6) })).id);
   assert.ok(first.size >= 3, 'only ' + first.size + ' different counters');
 });
+
+test('a swap the look-ahead refuses does not come back through the engine', () => {
+  const answer = byName('Spirit Shielding'), seven = Number(Object.keys(D.heroes).find((h) => D.heroes[h].name === 'Seven'));
+  const nine = [byName('Melee Charge'), ...T.items.filter((id) => D.items[id].cost === 1600 && !D.items[id].active && !(D.items[id].components || []).length && !['Spirit Shielding', 'Melee Charge'].includes(D.items[id].name)).slice(0, 8)];
+  const sections = [{ ...part('Core', 'core', 'early', []), items: nine }, { ...part('Counters', 'counter', 'early', []), items: [answer] }], team = [seven, 1, 2, 3, 4, 6];
+  let engine = 0;
+  for (const heroId of T.heroes) for (const problems of [{}, { spirit: true }]) {
+    const s = { ...E.newState({ ...build, heroId, sections }), owned: nine, slots: 9, problems, history: nine.map((itemId) => ({ itemId, consumed: [], skipped: false })), enemies: team.map((h) => ({ heroId: h, fed: h === seven ? 2 : 0, lane: h === seven })) };
+    const own = E.recommend(s, D, K), x = see(s, at(900, { purse: 3000, foes: team }));
+    if (own.slots.sell && D.items[own.slots.sell].cost === D.items[own.next.itemId].cost) engine++;
+    for (const [id, sell] of [[x.next && x.next.itemId, x.slots.sell], ...x.alternatives.map((p) => [p.itemId, p.sell])]) if (sell) assert.ok(D.items[sell].cost < D.items[id].cost, D.items[sell].name + ' for ' + D.items[id].name);
+    assert.equal(!!x.hold, !x.next);
+  }
+  assert.ok(engine > 0, 'the engine alone should want the swap');
+});

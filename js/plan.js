@@ -210,6 +210,17 @@
 
   const short = (text, max) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text);
 
+  /** The advice of the engine without swaps the look-ahead would refuse: selling for something that costs the same or less, or selling what you bought just now. */
+  function fairSwaps(state, data, result) {
+    const cost = (id) => (data.items[id] || { cost: 0 }).cost, recent = (state.history || []).slice(-2).map((x) => x.itemId);
+    const fair = (id, sell) => !sell || (cost(sell) < cost(id) && !recent.includes(sell));
+    const alternatives = result.alternatives.filter((p) => fair(p.itemId, p.sell));
+    if (!result.next || fair(result.next.itemId, result.slots.sell)) return alternatives.length < result.alternatives.length ? { ...result, alternatives } : result;
+    const next = alternatives.shift() || null, slots = { ...result.slots, sell: next ? next.sell || null : null };
+    if (!next || next.room !== 'active') delete slots.active;
+    return { ...result, next, alternatives, slots };
+  }
+
   /** The advice of js/engine.js (result) with the look-ahead on top. match = { sec, souls, purse, mean, foes }, null while the app does not watch a match.
    *  A phase you picked by hand keeps the advice of the engine. So does a problem without any answer among your items yet, when you marked it yourself or
    *  when it is spirit damage: against gun damage buying the answer first did not win more. marked = the problems the damage report marked. */
@@ -217,6 +228,9 @@
     // The engine has no clock: once the deadline of a section is over, it has to advise again without that section.
     if (match && result && state.build.sections.some((s) => s.until && s.role !== 'core' && match.sec >= s.until * 60)) result = ENGINE.recommend({ ...state, sec: match.sec }, data, knowledge);
     if (!match || !result || state.phase !== 'auto') return result;
+    const wanted = result.next;
+    result = fairSwaps(state, data, result);
+    const refused = wanted && wanted !== result.next;
     const treeOf = (id, all = new Set()) => { all.add(id); for (const c of (data.items[id] || {}).components || []) if (!all.has(c)) treeOf(c, all); return all; };
     // What you passed by several times (letGo of the engine) waits until the next phase, unless nothing else is left.
     const answersTo = (key) => { const good = ((knowledge.threats || {})[key] || {}).items || []; return state.owned.filter((id) => data.items[id] && [...treeOf(id)].some((x) => good.includes(x))); };
@@ -225,7 +239,7 @@
     const st = { ...state, slots: result.slots.max, actives: ENGINE.activeLimit(knowledge), keep };
     const later = (state.later || []).filter((x) => x.phase === result.phase).map((x) => x.id), was = result.next;
     const without = later.length ? plan({ ...st, skipped: [...(state.skipped || []), ...later] }, match) : null, q = without && without.id ? without : plan(st, match);
-    if (!q) return result;
+    if (!q) return refused && !was && result.slots.used >= result.slots.max ? { ...result, hold: true } : result;
     if (was && was.threat && (state.problems || {})[was.threat] && (was.threat === 'spirit' || !marked.includes(was.threat))) {
       const good = ((knowledge.threats || {})[was.threat] || {}).items || [], answers = (x) => [...treeOf(x)].some((id) => good.includes(id));
       if (!(q.id && answers(q.id)) && !answersTo(was.threat).length) return result;
