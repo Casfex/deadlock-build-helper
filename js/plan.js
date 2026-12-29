@@ -130,8 +130,24 @@
         const due = (s) => !s.core && s.min && at < s.until && (at >= s.until - SOON || (s.phase < 2 ? n.spent >= ASK[s.phase] : phase === 2 && (!coreLeft || sections.reduce((a, x) => a + (x.core && x.phase === 2 ? taken(x, own) : 0), 0) >= lateNeeded)))
           && taken(s, [...own, ...sold0, ...gone]) < s.min;
         const usesOf = (i) => tree[i].filter((p) => OWN[p] && !(SUB[p] && tree[i].some((q) => OWN[q] && tree[q].includes(p)))); // a part of a part you own stays
+        /** What buying i takes: the parts it uses, what has to be sold for it (-1 = nothing), and when you can pay it. full = nothing can make room. */
+        const deal = (i) => {
+          const uses = usesOf(i);
+          let back = 0, used = 0, usedActive = 0, sold = -1;
+          for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
+          let x = n.x + cost[i] - back, t = when(x);
+          const tooActive = act[i] && actives - usedActive >= most;
+          if (tooActive || own.length - used >= slotsAt(t, !n.up)) {
+            if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
+            // Never for something that costs the same or less, and never what you bought just now: both only throw souls away.
+            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o) && cost[o] < cost[i] && !bought.slice(-2).includes(o));
+            if (!spare) return { uses, back, sold, x, t, full: true };
+            sold = spare[1]; x -= cost[sold] / 2; t = when(x);
+          }
+          return { uses, back, sold, x, t, full: false };
+        };
         const never = (o) => { // hardly anybody owns it by the time you can pay it
-          const t = Math.max(n.t, when(n.x + cost[o] - usesOf(o).reduce((sum, p) => sum + cost[p], 0)));
+          const t = Math.max(n.t, deal(o).t);
           return rare && (t >= STEPS || T.use[(h * NA + soon(Math.floor(t))) * NI + o] < rare);
         };
         const must = asking ? sections.filter(due) : [], had = out.length;
@@ -149,20 +165,9 @@
           }
           // "Left to right" in the title of a core part. An item that is left out because hardly anybody owns it does not hold up the ones after it.
           if (!stays && sections.some((s) => s.ordered && s.its.includes(i) && s.its.some((o) => o !== i && s.its.indexOf(o) < s.its.indexOf(i) && !OWN[o] && !SUB[o] && !SOLD[o] && !banned.has(o) && !never(o)))) continue;
-          const uses = usesOf(i);
-          let back = 0, used = 0, usedActive = 0, sold = -1;
-          for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
-          let x = n.x + cost[i] - back, t = when(x);
-          const tooActive = act[i] && actives - usedActive >= most;
-          if (tooActive || own.length - used >= slotsAt(t, !n.up)) {
-            if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
-            // Never for something that costs the same or less, and never what you bought just now: both only throw souls away.
-            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o) && cost[o] < cost[i] && !bought.slice(-2).includes(o));
-            if (!spare) continue;
-            sold = spare[1]; x -= cost[sold] / 2; t = when(x);
-          }
-          if (t >= STEPS) continue;
-          t = Math.max(t, n.t);
+          const { uses, back, sold, x, full, t: can } = deal(i);
+          if (full || can >= STEPS) continue;
+          const t = Math.max(can, n.t);
           if (timed.length && !sections.some((s) => s.its.includes(i) && s.until > now + t * STEP)) continue; // too late by the time you can pay it
           if (!stays && !asks && !inTime && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
           let value = n.value + from(rest(i), t);
