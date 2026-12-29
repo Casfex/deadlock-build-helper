@@ -622,3 +622,10 @@ test('one low number while the others cannot be read is not a new match', () => 
   let o = run(t, s, at(4, 1), 5); assert.ok(!o.says.includes('New match'), o.says.join()); assert.deepEqual(o.s.owned, [item('Extra Charge')]);
   o = run(t, o.s, at(0.6, 9), 3); assert.ok(o.says.includes('New match'), 'nearly everybody is back to a small number');
 });
+test('a damage report that grows while it stays on screen is one death, also when your portrait can be read', () => {
+  const t = makeTracker(DATA, ENGINE), hit = (gun) => ({ ...look(), damage: { gun, spirit: 200 }, by: [[hero('Seven'), gun + 200]] });
+  let { s } = run(t, start(), look(), 6); s = run(t, s, hit(800), 3).s;
+  let o = run(t, s, hit(1100), 1); assert.deepEqual(o.says, []);
+  s = run(t, o.s, look(), 3).s; // back in the match: the next report is another death
+  o = run(t, s, hit(600), 1); assert.ok(o.says.some((x) => x.startsWith('Seven did most of the damage')), o.says.join()); assert.ok(o.says.some((x) => x.startsWith('You died')));
+});

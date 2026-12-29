@@ -453,7 +453,7 @@
       }
       // The first look can come before the last hits are in the report. As long as you are not back, a changed report is the same death.
       const more = !!(r.damage && !again && !died && m.up === 0 && m.deaths.length && !r.shop);
-      if (!died && !more) { if (alive) m.up++; } else {
+      if (!died && !more) { if (alive && !r.damage) m.up++; } else { // with the report still there you are not back yet
         m.up = 0;
         const gun = r.damage.gun / (r.damage.gun + r.damage.spirit);
         const before = killers();
