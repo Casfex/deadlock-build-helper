@@ -104,7 +104,8 @@
       };
       const from = (r, t) => { if (t >= STEPS) return 0; const k = Math.floor(t); return r[k] + (r[k + 1] - r[k]) * (t - k); };
       const loss = SELL_COST / Math.max(2000, c.mean), slotsNow = st.slots || 9, most = st.actives || ACTIVES, keeps = known(st.keep);
-      const slotsAt = (t) => (t < 1 ? slotsNow : Math.max(slotsNow, Math.min(12, 9 + Math.floor((c.souls + income[Math.min(STEPS, Math.floor(t))]) / 9000))));
+      // The purchase you are told to do now counts with the slots that are open now: nobody can be sure when the next one opens.
+      const slotsAt = (t, first) => (first || t < 1 ? slotsNow : Math.max(slotsNow, Math.min(12, 9 + Math.floor((c.souls + income[Math.min(STEPS, Math.floor(t))]) / 9000))));
 
       const bought = known((st.history || []).map((x) => x.itemId));
       let row = 0;
@@ -146,7 +147,7 @@
           for (const p of uses) { back += cost[p]; used++; if (act[p]) usedActive++; }
           let x = n.x + cost[i] - back, t = when(x);
           const tooActive = act[i] && actives - usedActive >= most;
-          if (tooActive || own.length - used >= slotsAt(t)) {
+          if (tooActive || own.length - used >= slotsAt(t, !n.up)) {
             if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
             const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o));
             if (!spare) continue;

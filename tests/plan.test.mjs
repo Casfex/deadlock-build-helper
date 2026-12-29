@@ -143,3 +143,10 @@ test('after the deadline in a title the engine does not bring the item back eith
   const x = see(s, at(1500, { purse: 6400 }));
   assert.ok(![x.next, ...x.alternatives].some((p) => p && p.itemId === gun));
 });
+
+test('the first purchase never counts on a slot that still has to open', () => {
+  const nine = T.items.filter((id) => D.items[id].cost === 1600 && !(D.items[id].components || []).length).slice(0, 9);
+  const s = { ...E.newState(build), owned: nine, slots: 9, history: nine.map((itemId) => ({ itemId, consumed: [], skipped: false })) };
+  const q = plan(s, at(900, { souls: 13500, purse: 500 }));
+  assert.ok(E.buy(q.sell ? E.sell(s, q.sell) : s, q.id, D).owned.length <= 9);
+});
