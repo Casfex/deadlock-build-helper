@@ -597,3 +597,11 @@ test('only looks in which the souls of an enemy were read count for a new level,
   const u = makeTracker(DATA, ENGINE); s = run(u, start(), look()).s; s = run(u, s, seven(9.8), 4).s; s = run(u, s, seven(14), 2).s; assert.equal(s.enemies[5].fed, 1, 'one look of very fed is not enough for very fed');
   s = run(u, s, seven(14), 4).s; assert.equal(s.enemies[5].fed, 2);
 });
+test('after a death you are down until you are seen back, also while the top bar is hidden', () => {
+  const own = ['Extra Charge', 'Mystic Burst', 'Extra Spirit'], hidden = { left: [], right: [], enemy: null }, t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), { ...look({ items: own }), purse: 2000 }, 8);
+  const see = (r) => { const o = t.step(r, s); s = o.state; return o.down; };
+  assert.equal(see({ ...look({ items: own }), ...hidden, purse: 2000 }), false); assert.equal(see({ ...look({ items: own }), purse: 2000, damage: { gun: 500, spirit: 100 } }), true);
+  assert.equal(see({ ...look(), ...hidden, purse: null }), true); assert.equal(see({ ...look({ items: own }), ...hidden, shop: true, purse: 2000 }), true, 'the shop opens while you are dead');
+  assert.equal(see({ ...look({ items: own }), ...hidden, purse: 2000 }), false, 'your own souls and items on the screen of the game');
+  assert.equal(see({ ...look({ items: own }), purse: 2000 }), false);
+});

@@ -53,7 +53,7 @@
 
     /** More players down on one side: take something, or stay away. { text, say, kind, fresh } or null. */
     function moment(out, now) { // before minute 12 without a sound: a guardian gives little
-      const p = out.pace, more = out.dead || !p || p.average < FROM ? 0 : (out.away || 0) - (out.lost || 0);
+      const p = out.pace, more = out.dead || out.down || !p || p.average < FROM ? 0 : (out.away || 0) - (out.lost || 0);
       const side = more >= EDGE ? 1 : more <= -EDGE && c.stage === 2 ? -1 : 0, fresh = side !== 0 && c.stage > 0 && side !== c.moment && now - c.momentAt >= QUIET;
       c.moment = side;
       if (fresh) c.momentAt = now;
@@ -73,6 +73,7 @@
       if (out.says.includes('New match') || others || now - c.last > 20 * 60) reset(now);
       if (foes.length >= 4) c.foes = foes;
       const passed = Math.min(10, now - c.last), purse = out.purse;
+      const dead = !!(out.dead || out.down); // down = nobody saw you come back yet: the game hides the top bar for most of the time you lie dead
       c.last = now;
       if (out.me) { c.heroId = out.me; c.build = out.state.build.name; }
       if (out.lead) c.lead = out.lead;
@@ -106,12 +107,12 @@
       c.owned = owned.slice();
 
       const can = !!next && purse !== null && purse >= next.pay;
-      if (!out.dead && next && purse !== null) { c.watched += passed; if (can) c.waited += passed; c.most = Math.max(c.most, purse); }
+      if (!dead && next && purse !== null) { c.watched += passed; if (can) c.waited += passed; c.most = Math.max(c.most, purse); }
       c.can = can ? c.can + 1 : 0;
       // How long you walk around with enough souls. Another advice in between does not start it again, a purchase does.
       if (!next || (purse !== null && !can)) c.since = null;
       if (c.since === null) { c.rings = 0; c.rungAt = -Infinity; c.urged = c.held = false; if (can) c.since = now; }
-      if (!out.dead) c.diedAt = false;
+      if (!dead) c.diedAt = false;
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
       let ring = false, urgent = false, say = '';
@@ -122,29 +123,33 @@
       // One order at a time. Enemies are back within a minute and the shop stays, so shopping waits, also its sound. In the shop it is the other way around: finish there first.
       const at = r.shop ? null : moment(out, now), take = !!at && at.kind === 'power';
       const late = out.souls >= LATE, waited = c.since === null ? 0 : now - c.since, ready = c.can >= 2 && !r.shop && purse >= WORTH;
-      const due = ready && !out.dead && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE);
+      const much = ready && (late ? purse >= TOO_MUCH : waited >= WAITED || purse >= next.pay + SPARE), due = much && !dead;
       if (due && !c.urged) c.held = true; // this alert still comes, and stays for a minute, also when it is late in the match by then
       if (ready && !take) {
         const what = next.name + (next.on ? ` (put it on ${next.on})` : ''), buy = next.sell ? `sell ${next.sell}, then buy ${what}` : `buy ${what}`;
-        urgent = due || (!out.dead && c.held && (!c.urged || now - c.rungAt < TELL));
+        urgent = due || (!dead && c.held && (!c.urged || now - c.rungAt < TELL));
         // One sound when you can pay, one when it gets urgent, and one more later. Only a counter, or something to sell first, is worth a sound at once:
         // following the order of the build gave no measurable gain. The rest waits until it is urgent.
         const news = !!next.against || !!next.sell;
-        if (!out.dead && (news || urgent) && c.rings < TIMES && (!c.rings || (urgent && (!c.urged || (!late && now - c.rungAt >= REMIND))))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
+        const again = c.rings < TIMES && (!c.urged || (!late && now - c.rungAt >= REMIND));
+        if (!dead && (news || urgent) && c.rings < TIMES && (!c.rings || (urgent && again))) { ring = true; c.rings++; c.rungAt = now; c.urged = urgent; }
         // While you are dead you cannot do anything else, and the shop opens.
-        if (out.dead && !c.diedAt) { ring = news; c.diedAt = true; }
+        if (dead && !c.diedAt) {
+          c.diedAt = true; ring = news || (much && again);
+          if (much && ring) { c.rings++; c.rungAt = now; c.urged = true; }
+        }
         const words = (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
-        if (ring) say = ((out.dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
-        if (out.dead) all.push({ item: true, kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
+        if (ring) say = ((dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
+        if (dead) all.push({ item: true, kind: 'shop', text: `Open the shop while you are dead: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ item: true, kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
         // What to buy comes first: a warning alone does not tell you what to do. The urgent line already says it.
-        if (!out.dead && !urgent && pattern && !late) all.push({ item: true, kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
-        else if (!out.dead && !urgent) all.push({ item: true, kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
+        if (!dead && !urgent && pattern && !late) all.push({ item: true, kind: 'danger', text: `Shop first: ${buy}. ${pattern} and you carry ${num(purse)} souls.` });
+        else if (!dead && !urgent) all.push({ item: true, kind: 'shop', text: late ? `${next.sell ? 'When you pass the shop, ' + buy : `You can buy ${what} when you pass the shop`}. You carry ${num(purse)} souls.` : `Go shop now: ${next.sell ? buy : 'you can buy ' + what}. You carry ${num(purse)} souls.` });
       }
       // Nearly enough: no sound, only time to plan the way to the shop.
       const short = next && purse !== null ? next.pay - purse : 0;
       c.near = short > 0 && short <= NEAR && next.pay >= WORTH && out.souls < LATE ? c.near + 1 : 0;
-      if (c.near >= 2 && !out.dead && !r.shop && !take) all.push({ item: true, kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
+      if (c.near >= 2 && !dead && !r.shop && !take) all.push({ item: true, kind: 'shop', text: `${num(short)} souls to go for ${next.name}. Finish this wave, then shop.` });
       if (at) all.unshift({ kind: at.kind, text: at.text });
       if (at && at.fresh) { ring = true; say = `${at.say} ${say}`.trim(); }
       // Your own weak spot, a minute before it starts, and once that a death costs more from here on. These can wait a little: not while something else is urgent, or while you are in the shop.
@@ -153,12 +158,12 @@
       const busy = (urgent && !told) || !!at || !!r.shop, slow = (line) => (busy ? all.push(line) : all.unshift(line));
       // "Buy damage items first" waits while the advice itself is a defence item.
       const fits = !out.plan || out.plan.kind !== 'items' || !next || (DATA.items[next.id] || {}).slot !== 'vitality';
-      if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !out.dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
-      if (c.dearAt === null && !busy && !ring && minute >= DEAR && minute < DEAR + 5 && !out.dead) { c.dearAt = now; ring = true; say = 'Dying costs more from now on. Stay with your team.'; }
-      if (c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
-      if (c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });
+      if (out.plan && fits && c.tipAt === null && !busy && !ring && minute >= out.plan.minute && minute < out.plan.minute + 3 && !dead) { c.tipAt = now; c.told = { part: out.plan.part, kind: out.plan.kind }; ring = true; say = out.plan.say; }
+      if (c.dearAt === null && !busy && !ring && minute >= DEAR && minute < DEAR + 5 && !dead) { c.dearAt = now; ring = true; say = 'Dying costs more from now on. Stay with your team.'; }
+      if (!dead && c.dearAt !== null && now - c.dearAt < TELL) slow({ kind: 'danger', text: 'From now on a death costs more: over a minute out of the game and about 4 points of win chance. Stay with your team.' });
+      if (!dead && c.tipAt !== null && now - c.tipAt < TELL) slow({ kind: 'power', text: out.plan ? out.plan.text : '' });
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
-      if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${out.dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
+      if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       const top = (list) => ({ message: list[0] || null, tips: list.slice(1, 3).map((x) => x.text) });
       return { ...top(all), after: top(all.filter((x) => !x.item)), ring, urgent: ring && urgent, say, status: status(out), report: report() };
     }

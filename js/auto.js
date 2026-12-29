@@ -481,7 +481,7 @@
       const mine = m.me === null ? null : m.slots[m.me].hero;
       const hero = mine && mine !== state.build.heroId && m.asked !== mine ? mine : null;
       if (hero) m.asked = hero;
-      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), lost: lost(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), mean: everybody(), death: m.lastDeath, dead, alive: !!alive && !dead, killers: killers(), hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
+      return { state, says, hero, me: mine, foes: now.length, purse: m.purse, lead: lead(), teamLead: teamLead(), pace: pace(), away: away(), lost: lost(), souls: m.me === null ? 0 : Math.round(souls(m.me) * 1000), mean: everybody(), death: m.lastDeath, dead, down: dead || (!visible && m.fell && !!(r.purse == null || r.shop || r.damage)), alive: !!alive && !dead, killers: killers(), hurt: Object.keys(m.hurt).filter((k) => m.hurt[k] === true), unknown: m.side ? m.slots.filter((s) => !s.hero).length + (m.blind ? 1 : 0) : 0 };
     }
 
     /** The watcher starts again and counts the drops in your souls from one. */
