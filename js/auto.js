@@ -277,8 +277,8 @@
 
       // A new match: the enemy team is different, or everybody is back to a small number of souls.
       const known = foes();
-      const frame = median(r.left.concat(r.right).map((p) => p.souls).filter((s) => s > 0));
-      if (visible && frame) {
+      const read = r.left.concat(r.right).map((p) => p.souls).filter((s) => s > 0), frame = median(read);
+      if (visible && read.length >= FULL) { // a few numbers say nothing about everybody
         m.low = m.peak > 3 && frame < m.peak * 0.5 ? m.low + 1 : 0;
         if (!m.low) m.peak = Math.max(m.peak, frame);
       }

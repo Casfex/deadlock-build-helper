@@ -616,3 +616,9 @@ test('after a death you are down until you are seen back, also while the top bar
   assert.equal(see({ ...look({ items: own }), purse: 2000, damage: { gun: 100, spirit: 700 } }), true); assert.equal(see({ ...clear, purse: null }), true);
   see(clear); see({ ...clear, purse: null }); see(clear); see(clear); assert.equal(see({ ...clear, purse: null }), false);
 });
+test('one low number while the others cannot be read is not a new match', () => {
+  const t = makeTracker(DATA, ENGINE), at = (souls, known = 12) => { const r = look({ items: ['Extra Charge'], all: souls }); r.left.concat(r.right).forEach((p, i) => { if (i >= known) p.souls = null; }); return r; };
+  let { s } = run(t, start(), at(10), 8); assert.deepEqual(s.owned, [item('Extra Charge')]);
+  let o = run(t, s, at(4, 1), 5); assert.ok(!o.says.includes('New match'), o.says.join()); assert.deepEqual(o.s.owned, [item('Extra Charge')]);
+  o = run(t, o.s, at(0.6, 9), 3); assert.ok(o.says.includes('New match'), 'nearly everybody is back to a small number');
+});
