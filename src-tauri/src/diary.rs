@@ -1,7 +1,7 @@
 //! The match log: one folder per match next to the app, with what the app saw and advised, and the damage report when you die.
 //! Everything stays on this computer.
 use crate::see::Img;
-use std::{fs, io::Write, path::{Path, PathBuf}};
+use std::{fs, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
 
 const KEEP: usize = 100; // matches with their text log, about half a megabyte each
 const PICTURES: usize = 10; // matches that also keep their pictures
@@ -31,7 +31,7 @@ fn tidy(root: &Path) {
         let dir = root.join(name);
         for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let n = f.file_name().to_string_lossy().into_owned();
-            if n == "log.jsonl" && i >= KEEP || n == "top.png" || n.starts_with("death-") && n.ends_with(".png") { let _ = fs::remove_file(f.path()); }
+            if n == "log.jsonl" && i >= KEEP || n == "top.png" || n.strip_prefix("death-").and_then(|x| x.strip_suffix(".png")).is_some_and(|x| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit())) { let _ = fs::remove_file(f.path()); }
         }
         if i >= KEEP { let _ = fs::remove_dir(dir); } // stays when anything else is in it
     }
@@ -39,8 +39,12 @@ fn tidy(root: &Path) {
 
 pub fn line(root: &Path, name: &str, text: &str) -> Result<(), String> {
     let path = folder(root, name)?.join("log.jsonl");
-    let mut f = fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| e.to_string())?;
-    f.write_all(format!("{}\n", text.replace(['\n', '\r'], " ")).as_bytes()).map_err(|e| e.to_string())
+    let mut f = fs::OpenOptions::new().create(true).read(true).append(true).open(path).map_err(|e| e.to_string())?;
+    // A line that was cut off, for example when the computer went down, must not spoil the next one.
+    let mut last = [b'\n'];
+    if f.seek(SeekFrom::End(-1)).is_ok() { let _ = f.read_exact(&mut last); }
+    let start = if last[0] == b'\n' { "" } else { "\n" };
+    f.write_all(format!("{start}{}\n", text.replace(['\n', '\r'], " ")).as_bytes()).map_err(|e| e.to_string())
 }
 
 pub fn picture(root: &Path, name: &str, number: u16, im: &Img) -> Result<(), String> {
@@ -69,12 +73,15 @@ mod tests {
             line(&root, &name(i), "{}").unwrap();
             picture(&root, &name(i), 1, &dot).unwrap();
             top(&root, &name(i), &dot).unwrap();
-            if i == 0 { fs::write(root.join(name(0)).join("mine.txt"), "keep").unwrap(); }
+            if i == 0 { for mine in ["mine.txt", "death-mine.png"] { fs::write(root.join(name(0)).join(mine), "keep").unwrap(); } }
         }
         picture(&root, &name(103), 1, &Img { w: 2, h: 1, px: vec![[255.0, 0.0, 10.4], [0.0; 3]] }).unwrap();
         assert_eq!(fs::read_to_string(root.join(name(103)).join("log.jsonl")).unwrap(), "{\"a\": 1}\n{}\n");
         assert_eq!(image::open(root.join(name(103)).join("death-01.png")).unwrap().to_rgb8().get_pixel(0, 0).0, [255, 0, 10]);
-        assert!(root.join(name(0)).join("mine.txt").exists() && !root.join(name(0)).join("log.jsonl").exists());
+        fs::write(root.join(name(102)).join("log.jsonl"), "{}\n{\"a\":").unwrap(); // cut off halfway
+        line(&root, &name(102), "{\"b\":2}").unwrap();
+        assert_eq!(fs::read_to_string(root.join(name(102)).join("log.jsonl")).unwrap(), "{}\n{\"a\":\n{\"b\":2}\n");
+        assert!(root.join(name(0)).join("death-mine.png").exists() && root.join(name(0)).join("mine.txt").exists() && !root.join(name(0)).join("log.jsonl").exists());
         // The newest 100 keep their log, and only the newest 10 their pictures.
         for i in 1..104 {
             let has = |file: &str| root.join(name(i)).join(file).exists();
