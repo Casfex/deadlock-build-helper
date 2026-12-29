@@ -12,7 +12,7 @@ mod screen;
 mod report;
 mod see;
 
-use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::Duration};
+use std::{sync::Mutex, time::Duration};
 
 use tauri::{http::Response, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
@@ -30,9 +30,28 @@ fn set_pinned(window: WebviewWindow, pinned: bool) -> Result<(), String> {
     window.set_always_on_top(pinned).map_err(|e| e.to_string())
 }
 
-/// Whether the player wants the app to watch the game, and whether the watcher already runs.
-static WATCH: AtomicBool = AtomicBool::new(false);
-static RUNNING: AtomicBool = AtomicBool::new(false);
+/// Whether the player wants the app to watch the game, and whether the watcher already runs. Both under one lock: a watcher that is about
+/// to stop and a player who switches watching on again cannot miss each other.
+#[derive(Default)]
+struct Watch { on: bool, running: bool }
+static WATCH: Mutex<Watch> = Mutex::new(Watch { on: false, running: false });
+
+impl Watch {
+    /// True when a watcher must be started.
+    fn switch(&mut self, on: bool) -> bool {
+        self.on = on;
+        let start = on && !self.running;
+        self.running |= on;
+        start
+    }
+    /// For the watcher: may it go on? After false it must stop, and a new one can start.
+    fn go_on(&mut self) -> bool {
+        self.running = self.on;
+        self.on
+    }
+}
+
+fn watch_state() -> std::sync::MutexGuard<'static, Watch> { WATCH.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// The last copy of the damage report area. Written to disk only when the page says it was your own death.
 static LAST_REPORT: Mutex<Option<see::Img>> = Mutex::new(None);
@@ -59,13 +78,14 @@ fn log_picture(game: String, number: u16) -> Result<bool, String> {
 
 #[tauri::command]
 fn watch(app: tauri::AppHandle, on: bool, heroes: Vec<see::Named>, items: Vec<see::Named>) {
-    WATCH.store(on, Ordering::SeqCst);
-    if on && !RUNNING.swap(true, Ordering::SeqCst) {
+    if watch_state().switch(on) {
         std::thread::spawn(move || {
-            if let Err(why) = keep_watching(&app, &heroes, &items) {
+            // Also after a crash of the watcher the page must hear it, so that "Try again" works.
+            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| keep_watching(&app, &heroes, &items)));
+            if let Err(why) = end.unwrap_or_else(|_| Err("something went wrong while reading the screen".into())) {
+                *watch_state() = Watch::default();
                 let _ = app.emit("watch-failed", why);
             }
-            RUNNING.store(false, Ordering::SeqCst);
         });
     }
 }
@@ -118,7 +138,7 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
     let mut log = lobby::Log::new(citadel.join("console.log"));
     let mut drops = Drops::default();
     let mut camera = screen::Camera::default();
-    while WATCH.load(Ordering::SeqCst) {
+    while watch_state().go_on() {
         if let Some(list) = steam.as_deref().and_then(builds::last_used) {
             let _ = app.emit("last-builds", list);
         }
@@ -129,7 +149,7 @@ fn keep_watching(app: &tauri::AppHandle, heroes: &[see::Named], items: &[see::Na
         // Until the next full look: only your souls, twice a second. When they drop you probably bought something, so look at the items at once.
         for _ in 0..8 {
             std::thread::sleep(Duration::from_millis(500));
-            if !WATCH.load(Ordering::SeqCst) { break; }
+            if !watch_state().on { break; }
             let Some(bar) = camera.grab_bar() else { continue };
             let purse = eyes.souls_left(&bar);
             let dropped = drops.next(purse);
@@ -213,7 +233,20 @@ fn look_once() {
 
 #[cfg(test)]
 mod tests {
-    use super::Drops;
+    use super::{Drops, Watch};
+
+    /// Off and on again at any moment: there is always exactly one watcher as long as watching is on.
+    #[test]
+    fn switching_off_and_on_never_loses_the_watcher() {
+        let mut w = Watch::default();
+        assert!(w.switch(true) && !w.switch(true) && w.go_on());
+        // On again before the watcher noticed: the old one goes on.
+        assert!(!w.switch(false) && !w.switch(true) && w.go_on());
+        // On again right after it noticed: before, nobody watched after this.
+        w.switch(false);
+        assert!(!w.go_on());
+        assert!(w.switch(true) && w.go_on());
+    }
 
     #[test]
     fn a_drop_in_souls_asks_for_a_few_looks() {
