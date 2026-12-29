@@ -695,7 +695,7 @@ test('normalizeBuild: a condition keeps a part optional, also in a title that go
   assert.deepEqual(one('If sub 18 mins L-R'), ['situational', 18]);
   assert.deepEqual(one('If sub 18 mins, buy left to right'), ['situational', 18]);
   assert.equal(one('If lane is hard L-R'), 'situational'); assert.equal(one('Mid L-R, buy if needed'), 'situational');
-  assert.equal(one('Mid L-R, but only if ahead'), 'situational'); assert.equal(one('Mid (L-R, only if ahead)'), 'situational'); assert.equal(one('Mid game', 'If you need move speed'), 'situational'); assert.equal(one('Mid L-R, rush boots if behind'), 'core');
+  assert.equal(one('Mid L-R, but only if ahead'), 'situational'); assert.equal(one('Mid (L-R, only if ahead)'), 'situational'); assert.equal(one('Mid (L-R, sell boots only if full)'), 'core'); assert.equal(one('Mid game', 'If you need move speed'), 'situational'); assert.equal(one('Mid L-R, rush boots if behind'), 'core');
   assert.equal(one('Mid game L-R, swap order if behind'), 'core'); assert.equal(one('Mid game', 'If you need sustain, prioritize lifesteal'), 'core');
   for (const note of ['If you need healing reduction', 'If you need healing reduction, buy these', 'if u need it']) assert.equal(one('Mid game', note), 'situational', note);
   for (const note of ["if you need shift - don't buy surge of power", 'If needed get unstoppable after LS.', 'If u need heal buy it earlier.']) assert.equal(one('Mid game', note), 'core', note);
