@@ -104,6 +104,7 @@ export function review(looks, day) {
     }
 
     // Souls you carried while you could already buy the advised item.
+    if (!x.advice?.item) stopWait(x.at); // nothing advised any more: bought, or all slots full
     if (!x.dead) {
       r.alive++;
       if (x.purse == null) r.unread++;
@@ -114,7 +115,7 @@ export function review(looks, day) {
         if (!can || (wait && wait.id !== x.advice.item)) stopWait(x.at);
         if (can && !wait) wait = { t: x.t, at: x.at, id: x.advice.item, purse: x.purse };
         if (wait) wait.purse = Math.max(wait.purse, x.purse);
-      } else stopWait(x.at); // nothing advised any more: bought, or all slots full
+      }
     }
     // The shop advice when nothing fits: was it clear what had to go?
     if (x.advice?.sell && x.advice.sell !== before?.advice?.sell) r.full.push({ t: x.t, item: x.advice.item, sell: x.advice.sell });
