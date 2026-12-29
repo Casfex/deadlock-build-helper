@@ -2,7 +2,7 @@
 //! These are screenshots: the game's memory, files and input are never touched.
 use crate::{duplicate::{Area, Duplicate}, report, see::{Img, BAR, TOP}};
 use std::time::{Duration, Instant};
-use windows::Win32::Graphics::{Dxgi::DXGI_ERROR_ACCESS_LOST, Gdi::HMONITOR};
+use windows::Win32::Graphics::{Dxgi::{DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT}, Gdi::HMONITOR};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -71,6 +71,8 @@ impl Camera {
             match screen.take(areas) {
                 Ok(p) => { self.screen = Some(screen); self.failed = None; return Some(p); }
                 Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {}
+                // Nothing moved, for example while the game loads. The copier is fine: opening another takes a third of a second.
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => { self.screen = Some(screen); return None; }
                 Err(_) => break,
             }
         }
