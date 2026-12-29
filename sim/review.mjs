@@ -234,8 +234,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dir = path.join(ROOT, 'app', 'matches'), offline = process.argv.includes('--offline'), arg = process.argv.slice(2).find((a) => a !== '--offline');
   const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => fs.existsSync(path.join(dir, f, 'log.jsonl'))).sort() : [];
   const load = (folder) => ({ folder, file: path.join(folder, 'log.jsonl'), ...read(path.join(folder, 'log.jsonl')) });
+  const ELSE = 'The app saves them in a folder "matches" next to its exe. Give the path of one match in there.';
   const length = (m) => (m.looks.length ? m.looks.at(-1).at - m.looks[0].at : 0);
   if (arg === '--list') {
+    if (!all.length) console.log(`No match logs in ${dir}. ${ELSE}`);
     for (const f of all) { const m = load(path.join(dir, f)), me = m.looks.findLast((x) => x.me)?.me; console.log(`${f}  ${long(length(m))}  ${me ? heroName(me) : 'hero not recognised'}`); }
   } else {
     let m = null;
@@ -248,7 +250,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.log(`Skipped ${f}: only ${long(length(m))}.`);
       m = null;
     }
-    if (!m || !m.looks.length) { console.error('No match log found' + (arg ? ' for "' + arg + '"' : '') + '. See: node sim/review.mjs --list'); process.exit(1); }
+    if (!m || !m.looks.length) { console.error('No match log found' + (arg ? ' for "' + arg + '"' : '') + `. ${all.length ? 'See: node sim/review.mjs --list' : `There are no match logs in ${dir}. ${ELSE}`}`); process.exit(1); }
     const name = path.basename(m.folder);
     let real = null;
     if (!offline) {

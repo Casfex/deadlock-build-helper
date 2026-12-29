@@ -146,6 +146,8 @@ Nobody has played matches with it to compare yet. Better players may also buy ot
 
 After a match, `node sim/review.mjs` reports how well the app followed it. It also looks the match up at deadlock-api.com and compares what you really bought
 with what the app saw. That sends only your hero and the time of the match; `--offline` leaves it out. Not every match can be found there. In Claude Code: `/match-review`.
+It looks in `app/matches` in this folder, so it finds your matches by itself when you copy the exe to a folder `app` here. Is the app somewhere else? Give it the folder of one match:
+`node sim/review.mjs "src-tauri/target/release/matches/2026-12-25 01.30.00"`.
 
 ## How it is made
 The app is a small Rust program with a web page inside, held together by [Tauri 2](https://tauri.app). The Rust part looks at the screen,

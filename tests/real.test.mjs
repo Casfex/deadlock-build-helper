@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { compare, find, fits, held, zero } from '../sim/real.mjs';
 import { isMine } from '../sim/review.mjs';
@@ -73,4 +78,15 @@ test('only the match with both teams is taken, and only hero and time are sent',
   assert.match((await find(looks, DAY, async () => ({ ok: false, status: 429 }))).why, /429/);
   const swap = { left: [...LEFT.slice(0, 5), RIGHT[0]], right: RIGHT };
   assert.ok(fits(m, swap), 'one hero read wrong'); assert.ok(!fits(m, { left: [...LEFT.slice(0, 4), ...RIGHT.slice(0, 2)], right: RIGHT })); assert.ok(!fits(m, { left: LEFT, right: [null, null, null, null, null, null] }));
+});
+
+test('a fresh copy without logs in app/matches: the review says where the logs are', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbh-review-')), root = fileURLToPath(new URL('..', import.meta.url));
+  try {
+    for (const f of ['js', 'data', 'sim']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+    for (const args of [[], ['--list']]) {
+      const r = spawnSync(process.execPath, [path.join(dir, 'sim/review.mjs'), '--offline', ...args], { encoding: 'utf8' });
+      assert.match(r.stdout + r.stderr, /next to its exe/, args.join(' '));
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
