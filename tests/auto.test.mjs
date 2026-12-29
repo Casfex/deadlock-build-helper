@@ -28,10 +28,20 @@ test('finds the enemy team without a tap', () => {
 test('a rich enemy becomes strong or very fed, and the advice turns into a counter', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
   assert.equal(ENGINE.recommend(s, DATA, KNOW).next.kind, 'core');
-  s = run(t, s, look({ souls: { Seven: 9.8 } })).s; assert.equal(s.enemies[5].fed, 1);
-  s = run(t, s, look({ souls: { Seven: 13 } })).s; assert.equal(s.enemies[5].fed, 2);
+  s = run(t, s, look({ souls: { Seven: 9.8 } }), 5).s; assert.equal(s.enemies[5].fed, 1);
+  s = run(t, s, look({ souls: { Seven: 13 } }), 5).s; assert.equal(s.enemies[5].fed, 2);
   assert.equal(ENGINE.recommend(s, DATA, KNOW).next.kind, 'counter');
-  s = run(t, s, look()).s; assert.equal(s.enemies[5].fed, 0);
+  s = run(t, s, look(), 5).s; assert.equal(s.enemies[5].fed, 0);
+});
+test('a number that jumps over the limit and back, or is read wrong twice, does not make an enemy strong', () => {
+  const t = makeTracker(DATA, ENGINE), at = (seven) => { const r = look({ all: 19 }); r.right[5].souls = seven; return r; };
+  let { s } = run(t, start(), at(19)); const says = [];
+  const see = (seven, n) => { const o = run(t, s, at(seven), n); s = o.s; says.push(...o.says); };
+  see(49, 2); see(19, 4); // 19 read as 49
+  for (let i = 0; i < 4; i++) { see(23, 3); see(19, 3); }
+  assert.ok(!says.some((x) => /strong|fed/.test(x)), says.join()); assert.equal(s.enemies[5].fed, 0);
+  see(23, 5); assert.equal(s.enemies[5].fed, 1); // it lasts
+  see(19, 3); assert.equal(s.enemies[5].fed, 1); see(19, 2); assert.equal(s.enemies[5].fed, 0);
 });
 test('one wrong number or face changes nothing', () => {
   const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
@@ -254,7 +264,7 @@ test('a report without the top bar counts only with the face of an enemy in it, 
   assert.deepEqual(go({ shop: true }), [false, false]);
 });
 test('an effect over a portrait does not turn an enemy into another hero', () => {
-  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look({ souls: { Ivy: 13 } }); s = run(t, s, r).s; assert.equal(s.enemies[1].fed, 2);
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look()); const r = look({ souls: { Ivy: 13 } }); s = run(t, s, r, 5).s; assert.equal(s.enemies[1].fed, 2);
   r.right[1] = { hero: hero('Abrams'), souls: null, me: false }; s = run(t, s, r, 20).s;
   assert.deepEqual(s.enemies.map((e) => [e.heroId, e.fed]), FOES.map((f) => [hero(f), f === 'Ivy' ? 2 : 0]));
   r.right[1].souls = 13; s = run(t, s, r, 3).s; assert.equal(s.enemies[1].heroId, hero('Abrams'), 'with souls to read it was wrong before');
@@ -327,15 +337,15 @@ test('a build for the hero of a teammate does not make you that teammate', () =>
 
 test('undoing a purchase does not bring back an old level of an enemy', () => {
   const t = makeTracker(DATA, ENGINE), rich = look({ souls: { Seven: 13 } });
-  let s = run(t, start(), rich).s; assert.equal(s.enemies[5].fed, 2);
+  let s = run(t, start(), rich, 6).s; assert.equal(s.enemies[5].fed, 2);
   // You tap Bought, then Seven becomes normal by itself.
   let undo = [{ text: 'Seven is very fed', state: { ...s, enemies: s.enemies.map((e) => ({ ...e, fed: 0 })) } }, { text: 'Bought Extra Spirit', state: s }];
   s = ENGINE.buy(s, item('Extra Spirit'), DATA);
-  const after = run(t, s, look({ items: ['Extra Spirit'] }), 4).s; assert.equal(after.enemies[5].fed, 0);
+  const after = run(t, s, look({ items: ['Extra Spirit'] }), 5).s; assert.equal(after.enemies[5].fed, 0);
   undo = keepLevels(undo, s, after);
   assert.deepEqual(undo.map((u) => u.state.enemies[5].fed), [0, 0]);
   s = run(t, undo.pop().state, look(), 4).s; assert.equal(s.enemies[5].fed, 0);
-  assert.equal(run(t, s, rich, 4).s.enemies[5].fed, 2, 'the app still follows this enemy');
+  assert.equal(run(t, s, rich, 5).s.enemies[5].fed, 2, 'the app still follows this enemy');
 });
 test('keepLevels stops at the step where the level itself changed', () => {
   const at = (fed) => ({ enemies: [{ heroId: 1, fed }] }), steps = [at(2), at(1), at(2)].map((state) => ({ text: '', state }));
@@ -347,7 +357,7 @@ test('undoing your own choice for an enemy gives that enemy back to the app', ()
   const t = makeTracker(DATA, ENGINE), before = run(t, start(), look()).s;
   const mine = { ...before, enemies: before.enemies.map((e, i) => (i === 5 ? { ...e, fed: 1 } : e)) };
   assert.equal(run(t, mine, look(), 4).s.enemies[5].fed, 1);
-  assert.equal(run(t, before, look({ souls: { Seven: 13 } }), 4).s.enemies[5].fed, 2);
+  assert.equal(run(t, before, look({ souls: { Seven: 13 } }), 5).s.enemies[5].fed, 2);
 });
 test('New match pressed by accident during a match: your items come back', () => {
   const t = makeTracker(DATA, ENGINE), bar = look({ items: ['Headshot Booster', 'Extra Health', 'Sprint Boots'] });

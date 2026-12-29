@@ -10,6 +10,7 @@
   const HIT = 0.4, DEATHS = 3; // an enemy who did this much of the damage in two of your last deaths is the one who kills you
   const CALM = 107; // looks alive without dying, about 8 minutes, after which what killed you before no longer counts
   const SLACK = 0.04; // keeps a hero from flipping between two levels
+  const HOLD = 4;     // readings in a row before an enemy gets another level: from 10,000 souls on the game shows whole thousands, which jump over a limit and back
 
   const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened
 
@@ -33,7 +34,7 @@
       m = {
         full: false, bare: 0, slots: Array.from({ length: 12 }, () => ({ hero: null, next: null, count: 0, souls: [] })),
         side: null, sideNext: null, sideCount: 0, me: null, peak: 0, low: 0, asked: null,
-        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, off: false, fell: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
+        fed: new Map(), manual: new Set(), seen: new Map(), missing: new Map(), auto: new Set(), ignored: new Set(), build: null, carried: null, meNext: null, meCount: 0, absent: new Map(), turn: new Map(), insisted: new Set(), bar: null, drop: 0, hint: null, hintAge: 0, freeWith: new Map(), most: 0, closed: [], held: [0, 0], deaths: [], hits: [], report: null, hurt: {}, calm: 0, up: SURE, down: 0, strange: 0, unmarked: 0, masked: 0, blind: false, off: false, fell: false, purses: [], used: [], owed: 0, purse: null, purseAge: 0, room: 0, roomCount: 0
       };
     };
     reset();
@@ -294,7 +295,7 @@
       }
       // You pressed New match while this match goes on: read your items again instead of taking them for removed by you.
       if (m.fed.size && !state.enemies.length && !state.owned.length && !state.sold.length) {
-        for (const x of [m.auto, m.ignored, m.fed, m.manual, m.seen, m.missing, m.absent, m.insisted, m.freeWith]) x.clear();
+        for (const x of [m.auto, m.ignored, m.fed, m.manual, m.seen, m.missing, m.absent, m.turn, m.insisted, m.freeWith]) x.clear();
         m.hurt = {};
       }
       if (m.build !== state.build.heroId) { m.auto.clear(); m.ignored.clear(); m.fed.clear(); m.build = state.build.heroId; }
@@ -315,7 +316,9 @@
           if (m.fed.has(id)) { if (m.fed.get(id) !== e.fed) m.manual.add(id); else m.manual.delete(id); }
           const mine = (now.find((x) => x.hero === id) || {}).souls;
           if (m.manual.has(id) || !average || !mine) return e;
-          const fed = level(mine, average, e.fed) || (farAhead(mine, yours, theirs, e.fed) ? 1 : 0);
+          const next = level(mine, average, e.fed) || (farAhead(mine, yours, theirs, e.fed) ? 1 : 0);
+          m.turn.set(id, next === e.fed ? 0 : (m.turn.get(id) || 0) + 1);
+          const fed = m.turn.get(id) >= HOLD ? next : e.fed;
           m.fed.set(id, fed);
           if (fed > e.fed) says.push(DATA.heroes[id].name + (fed === 2 ? ' is very fed' : ' is getting strong'));
           return fed === e.fed ? e : { ...e, fed };
