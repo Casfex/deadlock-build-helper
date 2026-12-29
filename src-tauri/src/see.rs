@@ -262,7 +262,7 @@ impl Reading {
     }
 }
 
-pub struct Eyes { cards: Vec<Template>, faces: Vec<Template>, items: Vec<Template>, numbers: Vec<(f32, Vec<f32>)>, digits: Vec<Vec<f32>>, covered: Vec<u64> }
+pub struct Eyes { cards: Vec<Template>, faces: Vec<Template>, items: Vec<Template>, numbers: Numbers, digits: Vec<Vec<f32>>, covered: Vec<u64> }
 
 const NUM_W: usize = 36;
 const NUM_H: usize = 24;
@@ -307,7 +307,7 @@ impl Eyes {
         numbers.extend((10..100).map(|n| (n as f32, pen.draw(&n.to_string(), true))));
         numbers.extend((100..1000).map(|n| (n as f32 / 1000.0, pen.draw(&n.to_string(), false))));
         let digits = (0..10).map(|d| pen.digit(char::from(b'0' + d))).collect();
-        Ok(Eyes { cards, faces, items: icons, numbers, digits, covered })
+        Ok(Eyes { cards, faces, items: icons, numbers: Numbers::new(numbers), digits, covered })
     }
 
     #[cfg(test)]
@@ -371,7 +371,7 @@ impl Eyes {
     }
 
     fn souls(&self, im: &Img, cx: f32) -> Option<f32> {
-        let mut top = (0f32, 0f32);
+        let mut top = (0f32, 0.7f32); // less likely than this is no answer
         for dy in -2..=2i32 {
             for dx in -3..=3i32 {
                 let (x0, y0) = ((cx - NUM_W as f32 / 2.0).round() as i32 + dx, 130 + dy);
@@ -381,14 +381,10 @@ impl Eyes {
                     p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11
                 }).collect();
                 if !normalise(&mut win) { continue; }
-                for (value, t) in &self.numbers {
-                    // Light text on blue and dark text on orange both count.
-                    let s = dot(&win, t).abs();
-                    if s > top.1 { top = (*value, s); }
-                }
+                self.numbers.best(&win, &mut top);
             }
         }
-        (top.1 >= 0.7).then_some(top.0)
+        (top.1 > 0.7).then_some(top.0)
     }
 
     fn item_bar(&self, half: &Img, y: f32) -> (f32, Vec<u64>, Vec<u64>, usize, usize) {
@@ -449,6 +445,45 @@ impl Eyes {
             value = value * 10 + scores[0].1;
         }
         Some(value)
+    }
+}
+
+/// All souls numbers as the game draws them. They look much alike, so a few shared shapes describe them nearly completely.
+/// That gives a limit no score can pass, and only the numbers that can still win are compared in full: the outcome stays the same.
+struct Numbers { all: Vec<(f32, Vec<f32>)>, shapes: Vec<Vec<f32>>, parts: Vec<[f32; SHAPES]>, rest: Vec<f32> }
+
+const SHAPES: usize = 64;
+
+impl Numbers {
+    /// Takes as next shape what is left of the number that is described worst so far.
+    fn new(all: Vec<(f32, Vec<f32>)>) -> Numbers {
+        let mut left: Vec<Vec<f32>> = all.iter().map(|n| n.1.clone()).collect();
+        let (mut shapes, mut parts) = (Vec::new(), vec![[0f32; SHAPES]; all.len()]);
+        for k in 0..SHAPES {
+            let Some((most, worst)) = left.iter().map(|l| (dot(l, l), l)).max_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+            if most < 1e-6 { break; }
+            let shape: Vec<f32> = worst.iter().map(|v| v / most.sqrt()).collect();
+            for (l, p) in left.iter_mut().zip(&mut parts) {
+                p[k] = dot(l, &shape);
+                l.iter_mut().zip(&shape).for_each(|(v, s)| *v -= p[k] * s);
+            }
+            shapes.push(shape);
+        }
+        let rest = left.iter().map(|l| dot(l, l).sqrt()).collect();
+        Numbers { all, shapes, parts, rest }
+    }
+
+    /// Replaces `top` (number and score) when a number looks more like this piece of the screen.
+    fn best(&self, win: &[f32], top: &mut (f32, f32)) {
+        let mut seen = [0f32; SHAPES];
+        for (v, shape) in seen.iter_mut().zip(&self.shapes) { *v = dot(win, shape); }
+        let unseen = (dot(win, win) - dot(&seen, &seen)).max(0.0).sqrt();
+        for (((value, t), part), rest) in self.all.iter().zip(&self.parts).zip(&self.rest) {
+            if dot(&seen, part).abs() + unseen * rest + 1e-3 < top.1 { continue; } // the last bit is for rounding
+            // Light text on blue and dark text on orange both count.
+            let s = dot(win, t).abs();
+            if s > top.1 { *top = (*value, s); }
+        }
     }
 }
 
@@ -800,6 +835,25 @@ mod tests {
         let shop = eyes.look(&{ let mut t = Img { w: 1720, h: 176, px: vec![[40.0; 3]; 1720 * 176] }; paste(&mut t, &png("b_shop_top"), 987); t }, &bar("b_items_shop"));
         if !shop.left.is_empty() { wrong.push("players seen while the shop covers them".into()); }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Skipping numbers that cannot win must give the same answer as comparing all of them, on numbers drawn a bit off, faded and noisy.
+    #[test]
+    fn skipping_numbers_changes_nothing() {
+        let Some(citadel) = crate::game_fonts::citadel() else { return };
+        let (h, i) = names();
+        let numbers = Eyes::open(&citadel, &h, &i).unwrap().numbers;
+        for (n, (_, t)) in numbers.all.iter().enumerate() {
+            for noise in [0.0, 0.03, 0.12] {
+                let rough = |i: usize| ((i * 31 + n * 977) as u32).wrapping_mul(2654435761) as f32 / u32::MAX as f32 - 0.5;
+                let mut win: Vec<f32> = (0..t.len()).map(|i| t[(i + n % 3) % t.len()] * if n % 2 == 0 { 1.0 } else { -1.0 } + rough(i) * noise).collect();
+                if !normalise(&mut win) { continue; }
+                let (mut quick, mut plain) = ((0.0, 0.7), (0.0, 0.7));
+                numbers.best(&win, &mut quick);
+                for (value, t) in &numbers.all { let s = dot(&win, t).abs(); if s > plain.1 { plain = (*value, s); } }
+                assert_eq!(quick, plain, "number {n} noise {noise}");
+            }
+        }
     }
 
     /// The fast way of comparing gives the same number as the plain one, also when a picture sticks out at the top or the bottom.
