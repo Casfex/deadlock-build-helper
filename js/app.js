@@ -92,6 +92,8 @@
   }
   /** Written in letters you can read. */
   const readable = (b) => !/[^\u0000-\u024f\u2000-\u2bff\ufe0f\u{1f000}-\u{1faff}]/u.test(b.name + b.sections.map((s) => s.name).join(''));
+  /** Read builds of this hero only, each once, whatever the website sends along. found = what readOnline gives. */
+  const ofHero = (found, heroId) => found.filter((x, i) => x && x.build.heroId === heroId && found.findIndex((y) => y && y.build.id === x.build.id) === i);
   /** Picks from builds sorted by popularity: readable ones first, then what fits the items you already have. */
   function pickBuild(builds, items, data) {
     const clear = builds.filter(readable), list = clear.length ? clear : builds;
@@ -167,7 +169,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker };
+  if (typeof module !== 'undefined') module.exports = { withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker, ofHero };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -980,13 +982,9 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const raw = await res.json();
         if (mine !== ctrl) return;
-        const seen = new Set(), found = [];
-        for (const r of Array.isArray(raw) ? raw : []) {
-          const b = readOnline(r);
-          if (b && !seen.has(b.build.id)) { seen.add(b.build.id); found.push(b); }
-        }
+        const heroId = Number(p.get('hero_id')), found = ofHero((Array.isArray(raw) ? raw : []).map(readOnline), heroId);
         // First the build you last used in the game for this hero, so you do not end up with someone's copy of it.
-        const heroId = Number(heroSel.value), used = !q.value.trim() && g.DBH_APP.gameBuilds[hero(heroId).code];
+        const used = !q.value.trim() && g.DBH_APP.gameBuilds[hero(heroId).code];
         const own = used ? await buildFor(heroId, [], true, used).catch(() => null) : null;
         if (mine !== ctrl) return;
         if (own) {
@@ -1088,7 +1086,7 @@
     const p = new URLSearchParams({ hero_id: heroId, limit: '30', only_latest: 'true', sort_by: 'weekly_favorites', sort_direction: 'desc' });
     const res = await fetch(API + '?' + p, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const found = pickBuild((await res.json()).map(readOnline).filter(Boolean).map((x) => x.build), items, DATA);
+    const found = pickBuild(ofHero((await res.json()).map(readOnline), heroId).map((x) => x.build), items, DATA);
     if (!found) throw new Error('no build');
     return found;
   }
