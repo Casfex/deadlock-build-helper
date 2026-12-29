@@ -550,3 +550,8 @@ test('your souls in view say you are alive when your portrait cannot be read, al
   let o; for (let i = 0; i < 3; i++) { o = t.step(hide(at({ purse: null, items: [item('Mystic Shot')] })), s); s = o.state; } // the souls are gone: you watch a teammate
   assert.equal(o.dead, true); assert.deepEqual(s.owned, [item('Extra Charge')]);
 });
+test('a damage report with too little damage to kill anybody is not a death', () => {
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), look());
+  let o = t.step({ ...look(), damage: { gun: 68, spirit: 0 } }, s); assert.equal(o.dead, false); assert.deepEqual(o.says, []); assert.deepEqual(o.state.problems, {});
+  o = t.step({ ...look(), damage: { gun: 249, spirit: 0 } }, o.state); assert.equal(o.dead, true); assert.equal(o.state.problems.gun, true);
+});

@@ -8,6 +8,7 @@
   const STRONG = [1.15, 0.5], VERY = [1.35, 1.5]; // times the average souls, and thousands above it
   const RICHER = 1.25, ABOVE = 1.05; // also strong: this many times your souls and 1,000 more, and above the average of the enemy team
   const HIT = 0.4, DEATHS = 3; // an enemy who did this much of the damage in two of your last deaths is the one who kills you
+  const LEAST = 200; // less damage than this kills nobody: something else was read as a damage report
   const CALM = 107; // looks alive without dying, about 8 minutes, after which what killed you before no longer counts
   const SLACK = 0.04; // keeps a hero from flipping between two levels
   const HOLD = 4;     // readings in a row before an enemy gets another level: from 10,000 souls on the game shows whole thousands, which jump over a limit and back
@@ -251,6 +252,7 @@
     function step(r, state) {
       if (before === null) before = !!state.byHand && state.build.id;
       const says = [];
+      if (r && r.damage && r.damage.gun + r.damage.spirit < LEAST) r = { ...r, damage: null };
       if (++m.hintAge > 1) m.hint = null; // twice in a row means within a few seconds, not in two visits to the shop
       m.off = !r; // the game is not in front: no quick looks until the next full one
       if (!r) { m.bar = null; m.hint = null; }
