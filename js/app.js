@@ -536,7 +536,7 @@
       !sellId && full && p.pay === it.cost && h('p', { class: 'sellfirst' }, allFull(sl.max) + ' Sell something before you buy this.'),
       targetLine(it),
       whenOf(it) && h('div', { class: 'press' }, h('p', {}, h('strong', {}, 'Press a key: '), it.desc), whenLine(it)),
-      part && h('p', { class: 'before' }, 'You can start with', itemPic(item(part)), h('strong', {}, item(part).name), price(item(part).cost)),
+      part && h('p', { class: 'before' }, 'You can start with', itemPic(item(part)), h('strong', {}, item(part).name), price(payOf(part))),
       more.length ? h('details', { class: 'why', open: isOpen('why'), on: { toggle: (e) => { if (e.target.isConnected) setOpen('why', e.target.open); } } },
         h('summary', { 'data-k': 'why' }, h('span', { class: 'reason' }, p.reason), icon('down')), more)
         : h('p', { class: 'why reason' }, p.reason),
@@ -634,7 +634,7 @@
     const tips = g.DBH_PLAY.rightNow({ state, next: result && result.next, purse, tips: coach && coach.tips }, DATA, KNOW);
     const you = g.DBH_YOU ? g.DBH_YOU.advise(state.build, g.DBH_TABS ? g.DBH_TABS.reports() : [], DATA, KNOW, g.DBH_PLAY) : { items: [], play: {}, hurts: [] };
     const active = [...new Set(state.build.sections.filter((s) => s.role === 'core').flatMap((s) => s.items).concat(you.items.map((x) => x.id), state.owned))].map(item).filter((it) => it && whenOf(it));
-    const now = JSON.stringify([guide, phase, tips, you, active.map((it) => it.id)]);
+    const now = JSON.stringify([guide, phase, tips, you, you.items.map((x) => payOf(x.id)), active.map((it) => it.id)]);
     if (now === playFor) return;
     playFor = now;
     fill($('play'), fold('play', 'play', foldHead('book', 'play-h', 'How to play this build', tips.length ? tips.length + (tips.length === 1 ? ' tip' : ' tips') + ' for right now' : PHASE_NAME[phase] + ' game'),
@@ -643,7 +643,7 @@
       h('dl', { class: 'play' }, PHASES.map((p) => h('div', { class: p === phase ? 'on' : '' },
         h('dt', {}, PHASE_NAME[p], p === phase && h('span', { class: 'play-tag' }, 'now')), h('dd', {}, guide[p], you.play[p] && h('strong', { class: 'play-you' }, you.play[p]))))),
       you.items.length > 0 && [h('h3', { class: 'play-head' }, 'Worth adding for you'), h('p', { class: 'hint' }, 'The core of the build comes first. Add these when you have souls to spare.'),
-        h('ul', { class: 'play-items' }, you.items.map((x) => h('li', {}, itemPic(item(x.id)), h('p', {}, h('strong', {}, item(x.id).name), ' ', price(item(x.id).cost), ', ' + x.when + '. ' + x.why))))],
+        h('ul', { class: 'play-items' }, you.items.map((x) => h('li', {}, itemPic(item(x.id)), h('p', {}, h('strong', {}, item(x.id).name), ' ', price(payOf(x.id)), ', ' + x.when + '. ' + x.why))))],
       h('h3', { class: 'play-head' }, 'What hurts you'),
       you.hurts.length ? h('ul', { class: 'play-hurts' }, you.hurts.map((x) => h('li', {}, x))) : h('p', { class: 'hint' }, you.habits ? 'Nothing stands out in your last matches.' : 'After three matches with the app watching, this says what costs you the most.'),
       active.length > 0 && [h('h3', { class: 'play-head' }, 'Items you have to press'),
@@ -775,9 +775,9 @@
       const click = st === 'owned' || st === 'skipped' ? pickTap(() => openItem(id)) : pickTap(() => buy(id));
       return h('li', {}, h('button', {
         type: 'button', class: 'chip ' + st, 'data-pay': st === '' || st === 'next' ? payOf(id) : null, 'data-k': 'chip-' + id, title: hover(it), on: { click },
-        'aria-label': it.name + ', ' + num(it.cost) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
+        'aria-label': it.name + ', ' + num(payOf(id)) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
       }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
-        text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(it.cost))));
+        text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(payOf(id)))));
     };
     const section = (s) => {
       const have = s.items.filter((i) => state.owned.includes(i) || used.has(i)).length;
@@ -862,7 +862,7 @@
         const owned = state.owned.includes(it.id);
         return h('li', {}, h('button', { type: 'button', class: 'chip' + (owned ? ' owned' : ''), disabled: owned, title: hover(it), on: { click: pickTap(() => take(it.id)) } },
           itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
-            owned ? h('span', { class: 'chip-state' }, icon('tick'), 'Owned') : price(it.cost))));
+            owned ? h('span', { class: 'chip-state' }, icon('tick'), 'Owned') : price(payOf(it.id)))));
       }) : [h('li', { class: 'none' }, 'No item with that name.')]));
     }
     search.addEventListener('input', draw);
