@@ -128,7 +128,7 @@
         for (let m = n; m.up && recent.length < 2; m = m.up) recent.push(m.i);
         for (let k = bought.length - 1; k >= 0 && recent.length < 2; k--) recent.push(bought[k]);
         for (const s of limits) if (taken(s, s.core ? [...own, ...sold0, ...gone] : own) >= s.max) (shut = shut || []).push(s);
-        const at = now + n.t * STEP, room = (i) => (!shut && !timed.length) || sections.some((s) => s.its.includes(i) && !(shut && shut.includes(s)) && s.until > at);
+        const at = now + n.t * STEP, room = (i, sec = at) => (!shut && !timed.length) || sections.some((s) => s.its.includes(i) && !(shut && shut.includes(s)) && s.until > sec); // one section has to allow it, by its maximum and by its time
         for (const i of cands) if (core[i] && !OWN[i] && !SUB[i] && !SOLD[i] && room(i)) { coreLeft = true; first = Math.min(first, corePhase[i]); }
         const phase = phaseAt(n.spent), upTo = Math.max(phase, first === 9 ? 2 : first);
         // Sections beside the core that ask for a minimum, when their moment is there: then the choice is only which item of that section.
@@ -175,7 +175,7 @@
           const { uses, back, sold, x, full, t: can } = deal(i);
           if (full || can >= STEPS) continue;
           const t = Math.max(can, n.t);
-          if (timed.length && !sections.some((s) => s.its.includes(i) && s.until > now + t * STEP + (stays || asks ? 0 : MARGIN))) continue; // too late by the time you can pay it
+          if (timed.length && !room(i, now + t * STEP + (stays || asks ? 0 : MARGIN))) continue; // too late by the time you can pay it
           if (!stays && !asks && !inTime && rare && T.use[(h * NA + soon(Math.floor(t))) * NI + i] < rare) continue;
           let value = n.value + from(rest(i), t);
           for (const p of uses) value -= from(rest(p), t);

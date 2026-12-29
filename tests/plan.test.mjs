@@ -280,3 +280,10 @@ test('a promise is not kept when keeping your items is better', () => {
   assert.equal(w(s, m).id, b);
   assert.equal(w({ ...s, plan: [a] }, m).id, b);
 });
+
+test('one section has to allow an item: its maximum and its deadline together', () => {
+  const [a, b] = simple(1600, 2), dear = T.items.find((id) => D.items[id].cost === 6400 && !D.items[id].active && !(D.items[id].components || []).length);
+  const s = { ...E.newState({ ...build, sections: [section('Pick 1', [a, dear], { max: 1, role: 'situational', phase: 'early' }), section('Before 12', [dear], { until: 12, role: 'situational', phase: 'early' }), section('Core', [b])] }), owned: [a] };
+  const q = world({ [dear]: 40, [b]: 0.1 })(s, at(600, { purse: 0, foes: [] }));
+  assert.ok(!(q.plan || []).includes(dear));
+});
