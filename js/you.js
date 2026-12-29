@@ -60,7 +60,7 @@
 
     if (me) {
       if (me.by) {
-        const have = core.find((id) => answers(me.by).includes(id)), text = `${Math.round(me.share * 100)}% of your deaths were mostly ${me.by} damage.`;
+        const have = core.find((id) => answers(me.by).includes(id)), text = `${Math.round(me.share * 100)}% of the deaths the app could read were mostly ${me.by} damage.`;
         hurts.push(text + (have ? ` This build answers that with ${name(have)}.` : ''));
         if (!have) add((i) => answers(me.by).includes(i.id), DEAR, text);
         how.mid.push(me.by === 'spirit' ? 'Wait until they used their first abilities, then go in.' : 'Fight around corners, not in the open.');
