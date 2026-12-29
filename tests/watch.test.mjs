@@ -35,6 +35,11 @@ test('a saved build that turns out to be the answer is still checked against you
   const saved = build(9000), ask = p.asks[0]; assert.equal(ask.heroId, NEW.id); ask.soon(saved); assert.equal(p.g.state.build, saved); ask.yes(saved); await p.wait(1);
   for (let i = 0; i < 12 && p.asks.length < 2; i++) { look(); await p.wait(4500); }
   assert.ok(p.g.state.owned.length >= 4); assert.equal(p.asks.length, 2, 'your items do not fit it, so it looks once more');
+  // The same, but now you picked that build yourself.
+  const q = page(); for (let i = 0; i < 8 && !q.asks.length; i++) { q.emit('reading', { left: team, right: foes, enemy: 'right', items: [], maybe: [], free: 9, locked: 3, shop: false, purse: null, damage: null }); await q.wait(4500); }
+  q.asks[0].soon(saved); q.asks[0].yes(saved); await q.wait(1); q.g.state = { ...q.g.state, byHand: true };
+  for (let i = 0; i < 12; i++) { q.emit('reading', { left: team, right: foes, enemy: 'right', items, maybe: [], free: 5, locked: 3, shop: false, purse: null, damage: null }); await q.wait(4500); }
+  assert.ok(q.g.state.owned.length >= 4); assert.equal(q.asks.length, 1, 'your own choice stays');
 });
 test('a build that is found while you have a window of the app open comes in when you close it', async () => {
   const p = page(), ask = choose(p, 7000), found = build(7000); p.g.open = true; ask.yes(found); await p.wait(5000); assert.equal(p.g.state.build, OLD, 'not under your hands');

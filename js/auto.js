@@ -702,7 +702,7 @@
     else followGame(out);
     // The app picked this build before it knew what you like to buy. If your items do not fit it, look once more.
     const b = out.state.build, mine = out.state.owned;
-    if (picked && !app.lookups.open() && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
+    if (picked && !out.state.byHand && !app.lookups.open() && b.id === picked && mine.length >= 4 && app.fit(mine) < mine.length / 3) { picked = null; loadBuild(b.heroId, mine, true, null); }
   }).then(tell);
 
   // Your souls dropped between two readings: show the next item while you are still in the shop.
