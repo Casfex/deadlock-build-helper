@@ -754,15 +754,15 @@
   let picked = null; // id of a build the app chose, not you
   function loadBuild(heroId, items, again, wanted) {
     const name = DATA.heroes[heroId].name, newest = app.lookups.ask();
-    let from = app.state().build;
+    let from = app.state().build, early = false; // early = a saved build is there already
     const soon = (build) => { // the website is slow: a saved build until it answers
       if (!newest(true) || app.busy() || app.state().build !== from || build.id === from.id) return;
       app.useBuild(build, true);
-      from = app.state().build;
+      from = app.state().build; early = true;
     };
     app.buildFor(heroId, items, again, wanted, soon).then((build) => {
-      if (!newest() || app.busy() || app.state().build !== from || build.id === from.id) return;
-      app.useBuild(build, true);
+      if (!newest() || app.busy() || app.state().build !== from) return;
+      if (build.id !== from.id) app.useBuild(build, true); else if (!early) return;
       picked = again || build.id === wanted ? null : build.id;
     }, () => {
       if (!newest() || (again && !wanted) || app.state().build !== from) return; // another build in the meantime is a choice, so it stays

@@ -1,6 +1,6 @@
 // The part of js/auto.js that talks to the page, with a small stand-in for the page, the desktop app and the voice.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import { createRequire } from 'node:module';
-const r = createRequire(import.meta.url), D = r('../data/game-data.js'), DATA = D.heroes ? D : globalThis.DBH_DATA, { makeNewest } = r('../js/app.js'), COACH = r('../js/coach.js'), ENGINE = r('../js/engine.js');
+const r = createRequire(import.meta.url), D = r('../data/game-data.js'), DATA = D.heroes ? D : globalThis.DBH_DATA, { makeNewest } = r('../js/app.js'), COACH = r('../js/coach.js'), ENGINE = r('../js/engine.js'), KNOW = r('../data/knowledge.js');
 const code = fs.readFileSync(new URL('../js/auto.js', import.meta.url), 'utf8'), rest = () => new Promise((k) => setImmediate(k));
 const HEROES = Object.values(DATA.heroes), OLD = { id: 5000, heroId: HEROES[0].id, sections: [] }, NEW = HEROES[1], build = (id, heroId = NEW.id) => ({ id, heroId, sections: [] });
 
@@ -8,11 +8,11 @@ const HEROES = Object.values(DATA.heroes), OLD = { id: 5000, heroId: HEROES[0].i
 function page(coach) {
   const on = {}, asks = [], spoken = [], timers = []; let clock = 1e12, n = 0;
   const el = () => ({ classList: { toggle() {} }, setAttribute() {}, append() {}, insertBefore() {}, addEventListener(name, f) { this[name] = f; } }), made = [];
-  const g = { state: { build: OLD, owned: [], enemies: [], sold: [], skipped: [] }, open: false };
-  const app = { gameBuilds: {}, state: () => g.state, busy: () => g.open, waiting: () => false, wait() {}, watch() {}, refresh() {}, setPurse() {}, setCoach() {}, broker: () => null, next: () => null, seen(t, s) { g.state = s; }, quiet(s) { g.state = s; }, fit: () => 0, lookups: makeNewest(),
+  const g = { state: ENGINE.newState(OLD), open: false };
+  const app = { gameBuilds: {}, state: () => g.state, busy: () => g.open, advised: () => ({ next: null, slots: {} }), waiting: () => false, wait() {}, watch() {}, refresh() {}, setPurse() {}, setKillers() {}, setCoach() {}, broker: () => null, next: () => null, seen(t, s) { g.state = s; }, quiet(s) { g.state = s; }, fit: () => 0, lookups: makeNewest(),
     useBuild(b) { g.state = { ...g.state, build: b }; }, buildFor: (heroId, items, again, wanted, soon) => new Promise((yes, no) => { asks.push({ heroId, wanted, yes, no: () => no(new Error('no')), soon }); }) };
   const speech = { cancel() { spoken.push('(cut)'); }, speak(s) { spoken.push(s.text); }, getVoices: () => [{ lang: 'en-US', localService: true, default: true }], addEventListener() {} };
-  const w = { DBH_APP: app, DBH_DATA: DATA, DBH_ENGINE: ENGINE, DBH_COACH: { ...COACH, ...coach }, speechSynthesis: speech, __TAURI__: { event: { listen: (name, f) => { on[name] = f; return Promise.resolve(); } }, core: { invoke: () => Promise.resolve() } } };
+  const w = { DBH_APP: app, DBH_DATA: DATA, DBH_ENGINE: ENGINE, DBH_KNOWLEDGE: KNOW, DBH_COACH: { ...COACH, ...coach }, speechSynthesis: speech, __TAURI__: { event: { listen: (name, f) => { on[name] = f; return Promise.resolve(); } }, core: { invoke: () => Promise.resolve() } } };
   const NOW = class extends Date { static now() { return clock; } };
   vm.runInNewContext(code, { window: w, document: { createElement: () => { const e = el(); made.push(e); return e; }, body: { prepend() {} } }, localStorage: { getItem: () => null, setItem() {} }, Date: NOW, SpeechSynthesisUtterance: class { constructor(t) { this.text = t; } },
     setTimeout: (f, ms) => { timers.push({ id: ++n, at: clock + ms, f }); return n; }, clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); }, console });
@@ -27,4 +27,12 @@ test('a build you picked by hand stays when a lookup that was still out fails', 
   p.g.state = { ...p.g.state, build: mine }; ask.no(); await p.wait(60000);
   assert.equal(p.asks.length, 1, 'no new lookup'); assert.equal(p.g.state.build, mine);
   const q = page(); choose(q, 7000).no(); await q.wait(1); assert.equal(q.asks.length, 2, 'without a choice of yours it takes a public one');
+});
+test('a saved build that turns out to be the answer is still checked against your items later', async () => {
+  const p = page(), foes = HEROES.slice(12, 18).map((h) => ({ hero: h.id, souls: 8 })), team = [NEW, ...HEROES.slice(2, 7)].map((h, i) => ({ hero: h.id, souls: 8, me: i === 0 }));
+  const items = Object.values(DATA.items).filter((i) => i.tier === 1 && !i.components.length).slice(0, 4).map((i) => i.id), look = () => p.emit('reading', { left: team, right: foes, enemy: 'right', items, maybe: [], free: 5, locked: 3, shop: false, purse: null, damage: null });
+  for (let i = 0; i < 8 && !p.asks.length; i++) { look(); await p.wait(4500); }
+  const saved = build(9000), ask = p.asks[0]; assert.equal(ask.heroId, NEW.id); ask.soon(saved); assert.equal(p.g.state.build, saved); ask.yes(saved); await p.wait(1);
+  for (let i = 0; i < 12 && p.asks.length < 2; i++) { look(); await p.wait(4500); }
+  assert.ok(p.g.state.owned.length >= 4); assert.equal(p.asks.length, 2, 'your items do not fit it, so it looks once more');
 });
