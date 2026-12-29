@@ -256,3 +256,18 @@ test('"left to right" is only let go for an item that hardly anybody owns by the
     assert.equal(plan(s, at(sec, { purse: 0, foes: [] })).id, id(name), name + ' at ' + sec);
   }
 });
+
+// A made-up table: every item is worth what the test says (1 when it says nothing), always and for everybody, so that a test shows only the rule.
+const world = (worth) => { const n = T.items.length, t = { ...T, own: T.own.map((_, i) => worth[T.items[i % n]] ?? 1), foe: T.foe.map(() => 0), use: T.use.map(() => 50) }; return P.makePlanner(t, D.items); };
+const simple = (cost, count) => T.items.filter((id) => D.items[id].cost === cost && !D.items[id].active && !(D.items[id].components || []).length && !T.items.some((o) => (D.items[o].components || []).includes(id))).slice(0, count);
+const section = (name, items, more = {}) => ({ name, role: 'core', phase: 'late', ordered: false, max: null, min: 0, note: '', items, ...more });
+const fullOf = (owned, sections) => ({ ...E.newState({ ...build, sections: [section('Owned', owned), ...sections] }), owned, slots: 12 });
+
+test('a plan never counts on selling what it only just bought', () => {
+  const dear = T.items.filter((id) => D.items[id].cost === 3200 && !D.items[id].active), own = [...simple(800, 1), ...dear.slice(0, 11)], a = simple(1600, 1)[0], b = dear[11];
+  assert.ok(own.length === 12 && a && b);
+  let s = fullOf(own, [section('Left to right', [a, b], { ordered: true })]);
+  const see2 = world({ [b]: 40, [a]: 0.5, [own[0]]: 0.6 }), q = see2(s, at(1800, { purse: 9000, foes: [] }));
+  const mine = [];
+  for (const id of q.plan || []) { mine.push(id); assert.ok(!(id === b && mine.includes(a)), 'the plan sells ' + D.items[a].name + ' again for ' + D.items[b].name); }
+});

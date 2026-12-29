@@ -124,6 +124,9 @@
         for (const o of own) { OWN[o] = 1; for (const p of tree[o]) SUB[p] = 1; if (act[o]) actives++; }
         // What was sold on the way does not come back.
         for (let m = n; m.up; m = m.up) if (m.sold >= 0) { gone.push(m.sold); SOLD[m.sold] = 1; for (const p of tree[m.sold]) SOLD[p] = 1; }
+        const recent = []; // the last two purchases, also those of the plan itself: these are not sold again
+        for (let m = n; m.up && recent.length < 2; m = m.up) recent.push(m.i);
+        for (let k = bought.length - 1; k >= 0 && recent.length < 2; k--) recent.push(bought[k]);
         for (const s of limits) if (taken(s, s.core ? [...own, ...sold0, ...gone] : own) >= s.max) (shut = shut || []).push(s);
         const at = now + n.t * STEP, room = (i) => (!shut && !timed.length) || sections.some((s) => s.its.includes(i) && !(shut && shut.includes(s)) && s.until > at);
         for (const i of cands) if (core[i] && !OWN[i] && !SUB[i] && !SOLD[i] && room(i)) { coreLeft = true; first = Math.min(first, corePhase[i]); }
@@ -142,7 +145,7 @@
           if (tooActive || own.length - used >= slotsAt(t, !n.up)) {
             if (!give) { const l = loss * left[Math.floor(n.t)] / 2; give = own.filter((o) => !keeps.includes(o)).map((o) => [from(rest(o), n.t) + l * cost[o], o]).sort((a, b) => a[0] - b[0]); }
             // Never for something that costs the same or less, and never what you bought just now: both only throw souls away.
-            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o) && cost[o] < cost[i] && !bought.slice(-2).includes(o));
+            const spare = give.find(([, o]) => (!tooActive || act[o]) && !tree[i].includes(o) && cost[o] < cost[i] && !recent.includes(o));
             if (!spare) return { uses, back, sold, x, t, full: true };
             sold = spare[1]; x -= cost[sold] / 2; t = when(x);
           }
