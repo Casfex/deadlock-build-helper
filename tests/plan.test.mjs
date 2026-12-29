@@ -150,3 +150,12 @@ test('the first purchase never counts on a slot that still has to open', () => {
   const q = plan(s, at(900, { souls: 13500, purse: 500 }));
   assert.ok(E.buy(q.sell ? E.sell(s, q.sell) : s, q.id, D).owned.length <= 9);
 });
+
+test('the reason never names another item to sell than the advice does', () => {
+  const full = ['Glass Cannon', ...HOLLIDAY.slice(1)], s = { ...holly([part('Core', 'core', 'late', full), part('Late options', 'situational', 'late', ['Crippling Headshot', 'Spellslinger'])], full), slots: 12 }, m = at(2040, { purse: 6400, foes: [] });
+  const own = E.recommend(s, D, K), out = s.owned.find((id) => id !== own.slots.sell), id = own.next.itemId;
+  assert.match(own.next.reason, new RegExp(D.items[own.slots.sell].name));
+  const other = P.overlay(() => ({ id, sell: out, plan: [id], asked: -1 }), s, D, K, E, own, m), same = P.overlay(() => ({ id, sell: own.slots.sell, plan: [id], asked: -1 }), s, D, K, E, own, m);
+  assert.ok(!other.next.reason.includes(D.items[own.slots.sell].name)); assert.equal(other.slots.sell, out);
+  assert.equal(same.next.reason, own.next.reason);
+});

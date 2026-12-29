@@ -240,8 +240,8 @@
     const same = others.find((p) => p.itemId === q.id), sections = state.build.sections.filter((s) => s.items.includes(q.id)), section = sections.find((s) => s.role === 'core') || sections[0];
     const kind = section.role === 'core' ? 'core' : 'counter', name = short(section.name, 28);
     const foe = kind === 'counter' ? match.foes.map((h) => [((knowledge.foe || {})[h] || {})[q.id] || 0, h]).sort((a, b) => b[0] - a[0])[0] : null;
-    const asks = state.build.sections[q.asked];
-    const reason = asks ? `The build wants at least ${asks.min} from "${short(asks.name, 28)}". This one helps your hero most now.` : same ? same.reason : kind === 'core' ? `Core item from "${name}". Players of your hero get the most out of it at this moment.`
+    const asks = state.build.sections[q.asked], told = same && (same.sell || null) === q.sell; // the reason of the engine can name what to sell
+    const reason = asks ? `The build wants at least ${asks.min} from "${short(asks.name, 28)}". This one helps your hero most now.` : told ? same.reason : kind === 'core' ? `Core item from "${name}". Players of your hero get the most out of it at this moment.`
       : `Helps your hero most at this moment${foe && foe[0] > 0 && data.heroes[foe[1]] ? `, best against ${short(data.heroes[foe[1]].name, 24)}` : ''}.`;
     const next = { itemId: q.id, kind, threat: same ? same.threat : null, section: section.name, pay: ENGINE.payFor(data, q.id, state.owned), reason };
     const then = q.plan[1];
