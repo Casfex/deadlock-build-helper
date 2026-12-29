@@ -555,3 +555,10 @@ test('a damage report with too little damage to kill anybody is not a death', ()
   let o = t.step({ ...look(), damage: { gun: 68, spirit: 0 } }, s); assert.equal(o.dead, false); assert.deepEqual(o.says, []); assert.deepEqual(o.state.problems, {});
   o = t.step({ ...look(), damage: { gun: 249, spirit: 0 } }, o.state); assert.equal(o.dead, true); assert.equal(o.state.problems.gun, true);
 });
+test('without the top bar a purchase is still seen, as long as your souls and your own items are in view', () => {
+  const own = ['Extra Charge', 'Mystic Burst', 'Extra Spirit'], at = (items, purse, top) => ({ ...look({ items }), ...(top ? {} : { left: [], right: [], enemy: null }), purse });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(own, 2000, true), 8); assert.equal(s.owned.length, 3);
+  assert.deepEqual(run(t, s, at(['Mystic Shot', 'Extra Health', 'Extra Regen'], null), 6).s.owned, s.owned, 'the bar of somebody else');
+  s = run(t, s, at(own, 2000, true)).s;
+  s = run(t, s, at([...own, 'Extra Health'], 1200), 2).s; assert.ok(s.owned.includes(item('Extra Health')));
+});

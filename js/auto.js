@@ -338,7 +338,9 @@
       const alive = visible && mySlot && !mySlot.dead && (mySlot.hero === m.slots[m.me].hero || (blind && !r.damage) || yours);
       if (visible) m.dim = !alive;
       const wrongHero = m.me !== null && m.slots[m.me].hero !== state.build.heroId;
-      if ((alive || (!visible && r.shop && m.me !== null)) && !wrongHero) {
+      // Without the top bar it is your own bar when the shop is open, or when your souls and the items of your list are in view.
+      const plain = !visible && m.me !== null && (r.shop || (r.purse != null && isOwn(r.items, state)));
+      if ((alive || plain) && !wrongHero) {
         const there = r.items.filter((id) => DATA.items[id]);
         m.bar = there; m.dim = !visible && m.fell; // the shop shows your own bar, but you can still be dead when it closes
         // Slots that are open now. The last ones unlock during the match.
