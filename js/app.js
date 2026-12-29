@@ -939,6 +939,7 @@
   function wait(on) { if (waiting !== on) { waiting = on; render(); } }
 
   function useBuild(build, auto) {
+    if (auto !== true) g.DBH_APP.lookups.drop(); // what is still being looked up does not replace your own choice
     const next = withBuild(state, build, waiting, ENGINE);
     if (waiting) match = null;
     waiting = false;
