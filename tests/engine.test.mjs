@@ -688,6 +688,7 @@ test('normalizeBuild: Portuguese, Spanish and French titles', () => {
   const s = (name, note = '') => { const x = norm([cat(name, [20, 21, 30], note, false), cat('Core', [1])]).sections[0]; return [x.role, x.ordered, x.max]; };
   for (const t of ['Comprar todos da esquerda pra direita', 'Esquerda para a direita.', 'de izquierda a derecha', 'Gauche a droite']) assert.deepEqual(s('BUILD', t), ['core', true, null], t);
   assert.deepEqual(s('BUILD', 'não da esquerda para a direita'), ['core', false, null]);
+  assert.equal(s('Essenciais, fechar o mais rapido possivel. 1 2 3 4 5 esquerda pra direita 6 7 8')[1], true, 'also past the 60 characters that are shown');
   for (const t of ['Situacionais', 'Opcional', 'Opções', 'Se precisar']) assert.equal(s(t)[0], 'situational', t);
   assert.equal(s('Defesa')[0], 'counter');
   for (const [t, n] of [['Escolha 1', 1], ['escolha apenas um', 1], ['elige uno pibe', 1], ['Escoge 1 o 2', 2], ['Escolha alguns', null], ['Escolha', null]]) assert.equal(s('BUILD', t)[2], n, t);

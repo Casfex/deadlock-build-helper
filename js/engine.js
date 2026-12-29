@@ -800,7 +800,8 @@
     const said = WORDS.read(readableName(cat.name, 200), items.length, true), told = WORDS.read(cleanText(cat.description, 600), items.length, false);
     if (said.never || told.never || /^(?:please )?do not buy (?:this|these)\b/i.test(told.parse)) return null;
     const name = short(said.text, 60), note = short(told.text, 300);
-    const text = `${said.original ? said.parse : name} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
+    // The rules come from the whole title, also from the part that is too long to show.
+    const text = `${said.original ? said.parse : said.text} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
     const time = timeOf(note.length <= 80 ? `${name} | ${note}` : name);
     const titled = phaseFromName(name) || time.phase, dear = total(data, items) / items.length >= NOT_EARLY;
     const phase = titled === 'after' ? (dear ? 'late' : 'mid') : titled && !(titled === 'early' && dear) ? titled : phaseFromCost(items, data);
