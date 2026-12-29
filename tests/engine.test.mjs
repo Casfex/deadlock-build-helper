@@ -694,7 +694,8 @@ test('normalizeBuild: a condition keeps a part optional, also in a title that go
   const one = (name, note = '') => { const { role, until } = norm([cat(name, [20, 21], note), cat('Core', [1])]).sections[0]; return until ? [role, until] : role; };
   assert.deepEqual(one('If sub 18 mins L-R'), ['situational', 18]);
   assert.deepEqual(one('If sub 18 mins, buy left to right'), ['situational', 18]);
-  assert.equal(one('If lane is hard L-R'), 'situational');
+  assert.equal(one('If lane is hard L-R'), 'situational'); assert.equal(one('Mid L-R, buy if needed'), 'situational');
+  assert.equal(one('Mid game L-R, swap order if behind'), 'core'); assert.equal(one('Mid game', 'If you need sustain, prioritize lifesteal'), 'core');
   for (const note of ['If you need healing reduction', 'If you need healing reduction, buy these', 'if u need it']) assert.equal(one('Mid game', note), 'situational', note);
   for (const note of ["if you need shift - don't buy surge of power", 'If needed get unstoppable after LS.', 'If u need heal buy it earlier.']) assert.equal(one('Mid game', note), 'core', note);
   assert.equal(one('Lane / Mid Transition (L-R sorta, e.g. if ur fed you rush some core upgrades)'), 'core');
