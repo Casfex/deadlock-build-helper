@@ -724,15 +724,15 @@
   const OPTIONAL = /\bsitua(?:tion|cion|tiv)|\bop(?:tion|cion|[cç][oõ]es)|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
   const CORE = /\bcore\b/i;
 
-  const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?: it| this| them)?\W*$)/i;
+  const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?:,? (?!(?:get|buy|take|pick|sell|skip|go|swap|use|don'?t|do|it'?s)\b)[\w'/&+-]+){0,6}(?:,? (?:get|buy|take|pick) (?:these|this|them|one|some))?\W*$)/i; // only a condition: "if you need shift - don't buy ..." is advice within a main part
   const THESE_IF = /^(?:only )?(?:get|buy|take|pick)(?: (?:these|this|them|it|one|some))?(?: only)? (?:if|vs|versus|against)\b/i; // "get these if they are fed"
 
   function roleOf(optional, name, note) {
     if (optional === true) return COUNTER.test(`${name} ${note}`) ? 'counter' : 'situational';
     if (CORE.test(name)) return 'core';
     if (COUNTER.test(name)) return 'counter';
-    // "If your lane is comfortable, go left to right" is a main section too.
-    if (OPTIONAL.test(isOrdered(name) ? name.replace(/\bif\b/gi, ' ') : name)) return 'situational';
+    // "If your lane is comfortable, go left to right" is a main section too, "If sub 18 mins L-R" is not.
+    if (OPTIONAL.test(isOrdered(name) && MAIN_IF.test(name) && !timeOf(name).until ? name.replace(/\bif\b/gi, ' ') : name)) return 'situational';
     if (ONLY_IF.test(note)) return 'situational';
     // Notes on a main section often mention counters in passing ("Mid game: choose armor"). So only trust a short one, and only when the title does not already say
     // that this is a part of the match or a row to buy in order.
@@ -743,6 +743,7 @@
   // Also as Portuguese, Spanish and French authors write it.
   const LR = String.raw`(?:\besquerda\s+(?:para|pra|p/|a|à)\s*(?:a\s+)?direita\b|\bizq(?:uierda)?\.?\s+a\s+(?:la\s+)?derecha\b|\bgauche\s+[aà]\s+(?:la\s+)?droite\b|\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
   const IS_LR = new RegExp(LR, 'i');
+  const MAIN_IF = new RegExp(String.raw`^if\b[^,]*,\s*(?:then |just )?(?:go|buy|get)\b[^,]*${LR}|\([^)]*${LR}[^)]*,[^)]*\bif\b`, 'i'); // also "Mid (L-R, but if you are fed ...)"
   const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|n[aã]o|sin|sem|pas|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
   const NO_ORDER = /\b(?:no|any|not in|without)\s+(?:(?:a|an|fixed|particular|specific|strict|set|real|certain)\s+)*order|\border (?:does ?n[o']?t|does not|doesnt) matter|\bpref\w* order|\border interchangeable|\bflexible\b/i;
   const IN_ORDER = /\bin (?:this |the |that )?order\b|\border(?:ed\b| matters)/i;
