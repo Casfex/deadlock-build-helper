@@ -217,3 +217,8 @@ test('while you lie dead with the top bar hidden, nothing is said for the living
   const counter = setup(); counter(3, { purse: 3300 }); assert.equal(counter(2, { purse: 3300, dead: true, down: true }).rings.length, 1);
   for (let i = 0; i < 6; i++) { counter(1, { purse: 3300, alive: false }); assert.equal(counter(2, { purse: 3300, ...gone }).rings.length, 0, 'one unclear look is no new death'); }
 });
+test('the urgent sound is only for the urgent alert, not for a calm sentence that comes while it waits', () => {
+  const go = setup(), first = go(2, { purse: 5000, minute: 24 }); assert.equal(first.urgent, true);
+  let x; for (let i = 0; i < 40 && !(x && /Dying costs more/.test(x.say)); i++) x = go(1, { purse: 5000, minute: 25, souls: 26000 });
+  assert.match(x.say, /^Dying costs more/); assert.equal(x.ring, true); assert.equal(x.urgent, false);
+});

@@ -116,7 +116,7 @@
       if (c.alive >= BACK) c.diedAt = false; // one unclear look is no new life
 
       const all = [], known = c.deaths.map((d) => d.kind).filter(Boolean).slice(-4);
-      let ring = false, urgent = false, say = '';
+      let ring = false, urgent = false, loud = false, say = ''; // loud = this sound is for the urgent alert, not for something else said meanwhile
       const usual = ['spirit', 'gun'].map((k) => [k, known.filter((d) => d === k).length]).sort((a, b) => b[1] - a[1])[0];
       const pattern = usual[1] >= 2 && usual[1] > known.length / 2 ? // half is no pattern: the other half can be the other kind
         (usual[1] === known.length ? `Your last ${usual[1]} deaths` : `${usual[1]} of your last ${known.length} deaths`) + ` were mostly ${usual[0]} damage` : '';
@@ -140,6 +140,7 @@
           if (much && ring) { c.rings++; c.rungAt = now; c.urged = true; }
         }
         const words = (next.sell ? `Sell ${next.sell}, then buy ${next.name}` : `Buy ${next.name}`) + (next.against ? `, against ${next.against}.` : '.');
+        loud = ring && urgent;
         if (ring) say = ((dead ? 'Open the shop. ' : urgent ? 'Shop now. ' : '') + words).trim();
         if (dead) all.push({ item: true, kind: 'shop', text: `Open the shop: ${buy}. You carry ${num(purse)} souls.` });
         if (urgent) all.push({ item: true, kind: 'urgent', text: `Shop now: ${buy}. ${num(purse)} souls unspent${waited >= WAITED ? ` for ${Math.floor(waited / 60)} min` : ''}.` });
@@ -166,7 +167,7 @@
       if ((out.broker || null) !== c.broker) { c.broker = out.broker || null; c.brokerAt = now; if (c.broker) { ring = true; say = `Free tier ${c.broker} item at the Broker. ${say}`.trim(); } }
       if (c.broker && now - c.brokerAt < BROKER) all.unshift({ kind: 'shop', text: `${dead ? 'When you are back, visit the Broker: he' : 'The Broker'} has a free tier ${c.broker} item for you.` });
       const top = (list) => ({ message: list[0] || null, tips: list.slice(1, 3).map((x) => x.text) });
-      return { ...top(all), after: top(all.filter((x) => !x.item)), ring, urgent: ring && urgent, say, status: status(out), report: report() };
+      return { ...top(all), after: top(all.filter((x) => !x.item)), ring, urgent: loud, say, status: status(out), report: report() };
     }
 
     /** Null until the app followed the match for five minutes. */
