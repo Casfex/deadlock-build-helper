@@ -719,8 +719,8 @@
 
   const NOT_EARLY = 4400; // a part whose items cost this much on average is no early part, whatever its title says ("After lane", or a title of the game that was never changed)
 
-  const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdefen[sc]|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
-  const OPTIONAL = /\bsituation|\boption|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
+  const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdef(?:en[sc]|esa)|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
+  const OPTIONAL = /\bsitua(?:tion|cion|tiv)|\bop(?:tion|cion|[cç][oõ]es)|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
   const CORE = /\bcore\b/i;
 
   const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?: it| this| them)?\W*$)/i;
@@ -739,9 +739,10 @@
     return 'core';
   }
 
-  const LR = String.raw`(?:\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
+  // Also as Portuguese, Spanish and French authors write it.
+  const LR = String.raw`(?:\besquerda\s+(?:para|pra|p/|a|à)\s*(?:a\s+)?direita\b|\bizq(?:uierda)?\.?\s+a\s+(?:la\s+)?derecha\b|\bgauche\s+[aà]\s+(?:la\s+)?droite\b|\bl\s*(?:-+\s*>*|=+\s*>*|>+|→|➡|»|/|–|—|~|to|2)\s*r\b|\blr\b|\bleft\s*(?:-+\s*>*|>+|→)?\s*(?:to\s+)?(?:the\s+)?right\b)`;
   const IS_LR = new RegExp(LR, 'i');
-  const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
+  const NOT_LR = new RegExp(String.raw`\b(?:not|no|non|n[aã]o|sin|sem|pas|don'?t|never|isn'?t|without)\b[^.,;|]{0,24}?${LR}`, 'i');
   const NO_ORDER = /\b(?:no|any|not in|without)\s+(?:(?:a|an|fixed|particular|specific|strict|set|real|certain)\s+)*order|\border (?:does ?n[o']?t|does not|doesnt) matter|\bpref\w* order|\border interchangeable|\bflexible\b/i;
   const IN_ORDER = /\bin (?:this |the |that )?order\b|\border(?:ed\b| matters)/i;
 
@@ -752,9 +753,10 @@
   }
 
   const NUM = String.raw`(\d|one|two|three|four)(?![\d.,]*\d|\s*k\b|st\b|nd\b|rd\b|th\b|\s*(?:%|by\b|min\b|sec))`;
-  const toNumber = (w) => ({ one: 1, two: 2, three: 3, four: 4 })[w.toLowerCase()] || Number(w);
+  const toNumber = (w) => ({ one: 1, two: 2, three: 3, four: 4, um: 1, uma: 1, un: 1, uno: 1, una: 1, dos: 2, dois: 2, duas: 2 })[w.toLowerCase()] || Number(w);
   const MIN = new RegExp(String.raw`\b(?:at ?least|minimum(?: of)?|min)\s*:?\s*${NUM}`, 'i');
   const MAX = new RegExp(String.raw`\b(?:get|buy|pick|choose|chose|take|grab|select|only|max(?:imum)?|up to)\s+(?:(?:only|just|up to|max|any|either)\s+)*(?:${NUM}\s*(?:-|–|to|or)\s*)?${NUM}`, 'i');
+  const PICK = /\b(?:escolh[ae]|eli[gj]e|esco[gj]e)\s+(?:(?:apenas|s[oó]|solo|no m[aá]ximo)\s+)?(?:[12]\s*(?:-|a|o|ou)\s*)?([1-4]|uma?|un[oa]?|dos|dois|duas)(?![\p{L}\d.,])/iu; // "escolha 1", "elige uno"
   const RANGE = /\b(\d)\s*(?:-|–|to|or)\s*(\d)\s+(?:usually|max|of (?:these|them|those))\b/i;
   const BOTH = /\b(?:one or both|(?:one|1) or (?:two|2))\b/i;
   const ALWAYS = /\balways\s+(?:(?:get|buy|pick|take)\s+)?(\d|one|two|three)(?:\s*(?:-|–|to|or)\s*(\d|one|two|three))?(?![\d.,]*\d|\s*k\b|\s*(?:%|min\b|sec))/i;
@@ -770,8 +772,8 @@
     const min = least ? toNumber(least[1]) : always ? toNumber(always[1]) : 0;
     // "At least one of these" says how few, not how many at most.
     const rest = least ? text.replace(least[0], ' ').replace(/^\s*of (?:these|them|those)\b/i, ' ') : text;
-    const most = rest.match(MAX) || rest.match(RANGE), groups = rest.match(GROUPS);
-    let max = groups ? toNumber(groups[1]) + toNumber(groups[2]) : BOTH.test(rest) ? 2 : most ? toNumber(most[2]) : always && always[2] ? toNumber(always[2]) : part && Number(part[2]) === count ? Number(part[1]) : !least && ONE_OF.test(rest) ? 1 : null;
+    const most = rest.match(MAX) || rest.match(RANGE), pick = rest.match(PICK), groups = rest.match(GROUPS);
+    let max = groups ? toNumber(groups[1]) + toNumber(groups[2]) : BOTH.test(rest) ? 2 : most ? toNumber(most[2]) : pick ? toNumber(pick[1]) : always && always[2] ? toNumber(always[2]) : part && Number(part[2]) === count ? Number(part[1]) : !least && ONE_OF.test(rest) ? 1 : null;
     if (max !== null && max < Math.max(1, min)) max = Math.max(1, min);
     return { min, max };
   }
