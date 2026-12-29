@@ -568,3 +568,11 @@ test('screens at the end of a match that look like the shop do not take items of
   assert.equal(run(t, s, at(['Titanic Magazine'], null), 20).s, s);
   assert.deepEqual(run(t, s, at(own.slice(1), null), 20).s.sold, [item('Extra Charge')], 'your souls can be hidden in the real shop');
 });
+test('a sold item leaves the list quickly, also when padlocks passed for empty slots before', () => {
+  const own = ['Extra Charge', 'Mystic Burst', 'Extra Spirit', 'Headshot Booster'], at = (items, free, locked) => ({ ...look({ items }), purse: 2000, free, locked });
+  const t = makeTracker(DATA, ENGINE); let { s } = run(t, start(), at(own, 8, 0), 6); assert.equal(s.owned.length, 4); // 3 padlocks missed
+  s = run(t, s, at(own, 5, 3), 4).s;
+  const swap = ['Extra Health', ...own.slice(1)];
+  s = run(t, s, at(swap, 6, 2), 6).s; assert.ok(s.owned.includes(item('Extra Charge')), 'a dark icon can pass for an empty slot');
+  s = run(t, s, at(swap, 5, 3), 4).s; assert.ok(!s.owned.includes(item('Extra Charge'))); assert.ok(s.owned.includes(item('Extra Health')));
+});
