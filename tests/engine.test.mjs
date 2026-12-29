@@ -700,3 +700,10 @@ test('normalizeBuild: a condition keeps a part optional, also in a title that go
   assert.equal(one('Lane / Mid Transition (L-R sorta, e.g. if ur fed you rush some core upgrades)'), 'core');
   assert.equal(one('If your lane is comfortable, go left to right.'), 'core');
 });
+
+test('normalizeBuild: the most is never less than the least, also when the title and the note disagree', () => {
+  const limits = (name, note) => { const { min, max } = norm([cat(name, [20, 21, 22], note)]).sections[0]; return [min, max]; };
+  assert.deepEqual(limits('L-R pick 1', 'At least 2 of these'), [2, 2]);
+  assert.deepEqual(limits('L-R pick 2', 'At least 1 of these'), [1, 2]);
+  assert.deepEqual(limits('L-R', 'At least 2 of these'), [2, null]);
+});

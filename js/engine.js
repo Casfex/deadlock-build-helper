@@ -804,6 +804,7 @@
       const title = said.original ? said.parse : name;
       limits.max = /\b(?:extra|more)\b/i.test(title) ? null : limitsOf(title, name, items.length).max;
     }
+    if (limits.max !== null) limits.max = Math.max(limits.max, limits.min); // "pick 1" in the title, "at least 2" in the note
     const label = { core: 'core', counter: 'counter', situational: 'optional' }[role];
     const fallback = `${phase[0].toUpperCase()}${phase.slice(1)} ${label} items`;
     const original = [said.original, told.original].filter(Boolean).join(' | ');
