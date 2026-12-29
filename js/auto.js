@@ -10,7 +10,7 @@
   const HIT = 0.4, DEATHS = 3; // an enemy who did this much of the damage in two of your last deaths is the one who kills you
   const LEAST = 200; // less damage than this kills nobody: something else was read as a damage report
   const CALM = 107; // looks alive without dying, about 8 minutes, after which what killed you before no longer counts
-  const SLACK = 0.04; // keeps a hero from flipping between two levels
+  const SLACK = 0.06; // keeps a hero from flipping between two levels
   const HOLD = 4;     // readings of his souls in a row before an enemy gets another level: from 10,000 souls on the game shows whole thousands, which jump over a limit and back
 
   const LOOKS = 40, MISS = 0.02; // looks to remember closed slots from, and how unlikely missing one has to be before it counts as opened

@@ -629,3 +629,10 @@ test('a damage report that grows while it stays on screen is one death, also whe
   s = run(t, o.s, look(), 3).s; // back in the match: the next report is another death
   o = run(t, s, hit(600), 1); assert.ok(o.says.some((x) => x.startsWith('Seven did most of the damage')), o.says.join()); assert.ok(o.says.some((x) => x.startsWith('You died')));
 });
+test('an enemy just under the limit stays strong, and one who really dropped back does not', () => {
+  const t = makeTracker(DATA, ENGINE), at = (seven) => { const r = look({ all: 19 }); r.right[5].souls = seven; return r; }; // the average moves with him
+  let s = run(t, run(t, start(), at(19)).s, at(23), 6).s; assert.equal(s.enemies[5].fed, 1);
+  let o = run(t, s, at(21.1), 8); assert.equal(o.s.enemies[5].fed, 1, '1.10 times the average'); // he went up at 1.15
+  o = run(t, o.s, at(23), 8); assert.deepEqual(o.says, [], 'nothing new to say');
+  assert.equal(run(t, o.s, at(20), 8).s.enemies[5].fed, 0);
+});
