@@ -302,3 +302,11 @@ test('a minimum that can not be paid before its deadline does not force that ite
   const first = (min) => plan(E.newState({ ...build, sections: [sec('Before 11', 'situational', 'early', [frenzy], { min, until: 11 }), sec('Late', 'situational', 'late', [frenzy]), sec('Core', 'core', 'early', [bane])] }), at(600, { souls: 6047, purse: 0, foes: [] })).id;
   assert.equal(first(0), bane); assert.equal(first(1), bane);
 });
+
+test('the reason names an extra part as an extra, and changes nothing about the choice', () => {
+  const s = E.newState(build), was = see(s, at(600)), id = was.next.itemId, mark = (extra) => ({ ...s, build: { ...build, sections: build.sections.map((x) => (x.role === 'core' ? { ...x, name: 'Category 4', extra } : x)) } });
+  const now = see(mark(true), at(600)), core = see(mark(false), at(600));
+  assert.equal(now.next.itemId, id); assert.equal(core.next.itemId, id);
+  assert.equal(now.next.reason, 'Extra from "Category 4". Players of your hero get the most out of it at this moment.');
+  assert.doesNotMatch(core.next.reason, /Extra from/);
+});

@@ -313,8 +313,11 @@
     return fit(`${start}: ${lowerFirst(why)}.`, `${second ? 'A second counter for' : 'Against'} ${noun}: ${lowerFirst(why)}.`, plain);
   }
 
+  /** The main part to name for an item: one with a moment goes before an extra part (extra: the author does not say when to buy it). */
+  const homeOf = (sections, id) => { const all = sections.filter((s) => s.role === 'core' && s.items.includes(id)); return all.find((s) => !s.extra) || all[0] || null; };
+
   function coreReason(c, ctx) {
-    const { section, id } = c;
+    const { id } = c, section = ctx.home(c);
     const name = quote(section);
     const used = consumedBy(ctx.data, id, ctx.owned);
     if (used.length) {
@@ -323,6 +326,16 @@
       return fit(`Upgrades your ${from}, so you only pay ${Number(pay).toLocaleString('en-US')} more souls.`, 'Upgrades something you own, so it costs less.');
     }
     const step = PHASES.indexOf(section.phase) - PHASES.indexOf(ctx.phase);
+    if (section.extra) {
+      const status = ctx.coreStatus((p) => p === ctx.phase);
+      if (status === 'done') return fit(`Your ${ctx.phase} core items are done, so here is an extra from ${name}.`);
+      if (status === 'skipped') return fit(`You skipped the rest of the ${ctx.phase} core items, so here is an extra from ${name}.`);
+      return fit(`Extra from ${name}. The build does not say when to buy it${step === 0 ? `, but its price fits the ${ctx.phase} game` : ''}.`);
+    }
+    if (c.section.extra) { // also in an extra part, which brought it up now
+      const does = String(itemOf(ctx.data, id).desc || '').trim().replace(/\.$/, '');
+      return does ? fit(`Core item from ${name}: ${lowerFirst(does)}.`, `Core item from ${name}.`) : fit(`Core item from ${name}.`);
+    }
     if (c.missed) {
       const does = String(itemOf(ctx.data, id).desc || '').trim().replace(/\.$/, '');
       const lead = `You still miss this from ${name}`;
@@ -371,8 +384,9 @@
     const over = (sec) => sec.role !== 'core' && sec.until !== null && s.sec >= sec.until * 60; // "if sub 18 mins"
     const hasRoom = (sec) => !over(sec) && (sec.max === null || takenFrom(sec, sec.role === 'core' ? gone : s.owned) < sec.max);
 
+    ctx.home = (c) => (c.section.extra && homeOf(sections, c.id)) || c.section;
     ctx.coreStatus = (inPhase) => {
-      const group = sections.filter((sec) => sec.role === 'core' && sec.items.length && inPhase(sec.phase));
+      const group = sections.filter((sec) => sec.role === 'core' && !sec.extra && sec.items.length && inPhase(sec.phase));
       if (!group.length) return 'none';
       const left = group.filter(hasRoom).flatMap((sec) => sec.items).filter((id) => !passed.has(id));
       if (left.some((id) => !s.skipped.includes(id))) return 'full'; // passed over because no slot is worth giving up
@@ -537,7 +551,7 @@
     const unanswered = (e) => !THREATS.some((k) => heroShare(knowledge, e.heroId, k) > 0 && cover[k].length);
     const urgent = streak >= MAX_COUNTERS_IN_A_ROW ? [] : uncovered.filter(({ threat }) => threat.problem || threat.strong.some((e) => e.fed === 2 && unanswered(e)));
 
-    const corePicks = core.filter((c) => fits(c.id)).map((c) => pick(c.id, 'core', null, c.section, coreReason(c, ctx)));
+    const corePicks = core.filter((c) => fits(c.id)).map((c) => pick(c.id, 'core', null, ctx.home(c), coreReason(c, ctx)));
     // Something from an earlier part of the build that you passed by goes first when it does better than the next item.
     if (proven && corePicks.length > 1 && !(core[0] && core[0].missed)) {
       const first = corePicks[0], at = (p) => PHASES.indexOf(core.find((c) => c.id === p.itemId).section.phase);
@@ -545,7 +559,8 @@
         .sort((a, b) => worth(b.itemId) - worth(a.itemId))[0];
       if (best && worth(best.itemId) - worth(first.itemId) >= LEFT) {
         corePicks.splice(corePicks.indexOf(best), 1);
-        corePicks.unshift({ ...best, reason: fit(`You passed this by in ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'You passed this by earlier, and it does better on your hero in real matches than the next one in line.') });
+        const from = core.find((c) => c.id === best.itemId).section;
+        corePicks.unshift({ ...best, reason: from.extra ? fit(`From ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'It does better on your hero in real matches than the next one in line.') : fit(`You passed this by in ${quote({ name: best.section })}. It does better on your hero in real matches than ${itemOf(data, first.itemId).name}.`, 'You passed this by earlier, and it does better on your hero in real matches than the next one in line.') });
       }
     }
 
