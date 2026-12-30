@@ -115,8 +115,9 @@ It also:
   (`data/imbue.js`, made by `node sim/make-imbue.mjs`).
 
 The tab "Compare builds" asks deadlock-api.com for real results per build since the game last changed that hero; older matches do not count. It shows that day, and when each build was last updated. The order uses the win rate and the number of matches: the fewer matches, the more the win rate is pulled towards the average of the hero. "Most kills" is the same list, ordered by the average kills in a match, with the win rate and deaths next to it. "All heroes" there ranks the best kill build of each hero (asked once a day, 44 requests). The app itself keeps advising the build that wins most. "Skill order" uses the order of your
-The tab "Top players" shows the same list from matches in which the average rank is Phantom or higher, for builds with at least 100 of those matches. On 44 heroes, the first three of two weeks still won 0.5 ± 0.3 points more than average in the next two weeks. The app keeps advising the build that wins most for all players.
 build, or one that wins often (`data/skills.js`, made by `sim/start.mjs` and then `sim/make-skills.mjs`).
+
+The tab "Top players" shows the same list from matches in which the average rank is Phantom or higher, for builds with at least 100 of those matches. On 44 heroes, the first three of two weeks still won 0.5 ± 0.3 points more than average in the next two weeks. The app keeps advising the build that wins most for all players.
 
 Without a build of your own the app starts from the public build with the best score: win rate and number of matches, counted since the game last changed that hero (`data/patches.js`, made by `node tools/build-patches.mjs` from the patch notes on Steam; run it after a game update).
 The core of the early part is finished first (up to 19,200 souls), without the items that do badly on your hero (the page names those and says why); until then only a counter you really need goes in between, never one of 6,400. Replayed in 3,559 real matches, finishing all early items did worse (0.1 points of win chance per item), leaving out the weak ones made no difference.
