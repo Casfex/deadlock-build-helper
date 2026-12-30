@@ -853,10 +853,17 @@
   const NUMBERED = /^[^\p{L}\d<]*\d{1,2}(?:[\]).,\s]|:(?!\d)|$)|^[\p{L} ]+ \d$/u; // "1", "[2] Gun", "Flex 3"
   const ENOUGH = 9; // items in the parts with a moment: that is a main build already
 
-  /** Sets extra: true on core parts that are most likely a choice beside the main build. The role stays core. */
-  function markExtras(sections, facts, ticks) {
+  /** Beside the main build? From how many players of this hero own the items. Learned from the same builds and judged on heroes it had not seen: right more often than
+   *  the title and place alone. Only strong players (Phantom and up) did not make it better than all players. others: the items of the parts with a moment. */
+  function hardlyBought(items, others, share, past, blank) {
+    const mean = (ids) => ids.reduce((sum, id) => sum + share(id), 0) / ids.length, here = mean(items);
+    return -0.08 - 2.7 * here - 0.23 * Math.log((here + 0.03) / (mean(others) + 0.03)) + 0.05 * Math.min(20, others.length) + (past ? 0.95 : 0) + (blank ? 1.3 : 0) > 0;
+  }
+
+  /** Sets extra: true on core parts that are most likely a choice beside the main build. The role stays core. share: item id -> 0 to 1, how many players of the hero own it. */
+  function markExtras(sections, facts, ticks, share) {
     const core = sections.filter((s) => s.role === 'core'), named = core.filter((s) => facts.get(s).moment);
-    const count = new Set(named.flatMap((s) => s.items)).size, numbered = (s) => NUMBERED.test(facts.get(s).title) && !UNNAMED.test(facts.get(s).title);
+    const others = [...new Set(named.flatMap((s) => s.items))], numbered = (s) => NUMBERED.test(facts.get(s).title) && !UNNAMED.test(facts.get(s).title);
     if (ticks || !named.length) return sections; // the author said it himself, or there is no main row to stand beside
     const row = core.filter(numbered).length > 1;
     return sections.map((s, i) => {
@@ -864,7 +871,7 @@
       // The first part, a row to buy in order, "pick 1", "at least 2" and "1, 2, 3" are things you are told to buy.
       if (s.role !== 'core' || f.moment || !i || f.main || s.ordered || s.max !== null || s.min || (row && numbered(s))) return s;
       const past = sections.slice(0, i).some((x) => named.includes(x) && facts.get(x).at >= f.at); // the main row was already here, so this is no step of it
-      return count >= ENOUGH || past || !f.title ? { ...s, extra: true } : s;
+      return (share ? hardlyBought(s.items, others, share, past, !f.title) : others.length >= ENOUGH || past || !f.title) ? { ...s, extra: true } : s;
     });
   }
 
@@ -890,8 +897,8 @@
     return out;
   }
 
-  // Accepts the API answer (a list), one entry of it, or the hero_build itself.
-  function normalizeBuild(apiObject, data) {
+  // Accepts the API answer (a list), one entry of it, or the hero_build itself. usual(heroId, itemId): what js/plan.js knows about the players of a hero, null when it does not know the hero.
+  function normalizeBuild(apiObject, data, usual) {
     const entry = (Array.isArray(apiObject) ? apiObject[0] : apiObject) || {};
     const raw = entry.hero_build && typeof entry.hero_build === 'object' ? entry.hero_build : entry;
     const details = raw.details && typeof raw.details === 'object' ? raw.details : {};
@@ -899,7 +906,8 @@
     // Ability ids in the order the author upgrades them; an entry per unlock and per upgrade.
     const steps = list(details.ability_order && details.ability_order.currency_changes).filter((c) => c && Number(c.delta) < 0).map((c) => Number(c.ability_id));
     const called = WORDS.buildName(readableName(raw.name, 200));
-    const times = {}, facts = new Map(), parts = list(details.mod_categories);
+    const times = {}, facts = new Map(), parts = list(details.mod_categories), heroId = number(raw.hero_id);
+    const share = (id) => { const u = usual(heroId, id); return u && u.share ? u.share / 100 : 0; };
     const sections = parts.map((c) => normalizeSection(c, data, facts)).filter(Boolean);
     const skills = steps.filter((id) => Number.isInteger(id) && (times[id] = (times[id] || 0) + 1) <= 4);
     return {
@@ -910,7 +918,7 @@
       source: 'online',
       skills,
       imbue: imbueOf(details.mod_categories),
-      sections: ensureCore(markExtras(sections, facts, parts.some((c) => c && c.optional === true))),
+      sections: ensureCore(markExtras(sections, facts, parts.some((c) => c && c.optional === true), usual && sections.some((s) => s.items.some((id) => usual(heroId, id))) ? share : null)),
     };
   }
 

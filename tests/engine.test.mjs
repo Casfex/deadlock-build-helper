@@ -735,6 +735,16 @@ test('normalizeBuild: titles that give a moment in other words', () => {
   for (const t of ['SIT', 'Just in case', 'Se quiser']) assert.equal(one(t), 'situational', t);
 });
 
+test('normalizeBuild: what players of the hero buy decides about a part without a moment, never about what the author says', () => {
+  const cats = (title, note) => [cat('Early game', [1, 2, 3]), cat('Late game', [4, 5, 6]), cat(title, [21, 22], note)];
+  const extras = (list, usual) => E.normalizeBuild([{ hero_build: { hero_build_id: 5, hero_id: 1, name: 'N', details: { mod_categories: list } } }], data, usual).sections.filter((s) => s.extra).length;
+  const often = () => ({ minute: 5, share: 70 }), hardly = (hero, id) => (id > 20 ? { rare: true } : { minute: 5, share: 70 }), unknown = () => null;
+  assert.equal(extras(cats('SPIRIT'), often), 0, 'nearly everybody has these: main build');
+  assert.equal(extras(cats('SPIRIT'), hardly), 1, 'hardly anybody has these: a choice');
+  assert.equal(extras(cats('SPIRIT', 'pick 1'), hardly), 0, 'the author says what to do');
+  assert.equal(extras(cats('Core gun'), hardly), 0);
+  assert.equal(extras(cats('SPIRIT'), unknown), extras(cats('SPIRIT')), 'a new hero: title and place only');
+});
 test('normalizeBuild: a main part without a moment is marked as extra when the main build stands beside it', () => {
   const extras = (cats) => norm(cats).sections.filter((s) => s.extra).map((s) => (assert.equal(s.role, 'core'), s.name));
   const main = [cat('Early', [1, 2, 3, 10]), cat('Mid', [11, 12, 20]), cat('Late', [40, 41, 42])];

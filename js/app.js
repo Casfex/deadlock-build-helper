@@ -1076,7 +1076,7 @@
 
   function readOnline(raw) {
     try {
-      const build = cleanBuild(ENGINE.normalizeBuild(raw, DATA));
+      const build = cleanBuild(ENGINE.normalizeBuild(raw, DATA, TABLE && ((heroId, id) => g.DBH_PLAN.usual(TABLE, heroId, id))));
       if (!build) return null;
       build.source = 'online';
       const hb = raw.hero_build || {};
