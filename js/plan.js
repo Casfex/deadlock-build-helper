@@ -68,7 +68,7 @@
           if (i === undefined || cost[i] > DEAREST) continue;
           if (!listed.includes(i)) listed.push(i);
           its.push(i);
-          if (isCore) { core[i] = 1; if (!s.extra) named[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], s.until ? 0 : phase);
+          if (isCore) { core[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], s.until ? 0 : phase);
         }
         sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its, at, until: !isCore && s.until ? s.until * 60 : Infinity });
       });
@@ -79,6 +79,8 @@
       const own0 = known(st.owned), sold0 = known(st.sold), banned = new Set(known(st.skipped));
       for (const o of sold0) { banned.add(o); for (const p of tree[o]) banned.add(p); }
       const cands = listed.filter((i) => !banned.has(i));
+      // Named: in a main part that says when, and that is not full yet ("pick 1").
+      sections.forEach((s, k) => { if (s.core && !st.build.sections[k].extra && !(s.max && taken(s, [...own0, ...sold0]) >= s.max)) for (const i of s.its) named[i] = 1; });
 
       // Money: what comes in follows the usual curve, scaled halfway to how rich you are now.
       const usual = line(T.curve, now), ratio = Math.sqrt(Math.max(0.3, Math.min(3, c.souls / usual))), income = new Float64Array(STEPS + 1);
@@ -222,19 +224,20 @@
       for (const n of best.values()) if (!top || n.value > top.value) top = n;
       // The search itself does not know about extra parts: they stay as good as they are, the named items only go first when that costs little.
       let main = top, near = false; // near = a named item goes before an extra one that is hardly better
+      const firstSale = (n) => { while (n.up.up) n = n.up; return n.sold; };
       if (top && core[top.first] && !named[top.first] && top.asked < 0) {
-        const firstSale = (n) => { while (n.up.up) n = n.up; return n.sold; }, fine = [...best.values()].filter((n) => named[n.first] && n.value >= top.value - NAMED && n.value >= start.value && firstSale(n) < 0);
+        const fine = [...best.values()].filter((n) => named[n.first] && n.value >= top.value - NAMED && n.value >= start.value && firstSale(n) < 0);
         if (fine.length) main = fine.reduce((a, b) => (b.value > a.value ? b : a));
       }
       const stay = promised === undefined ? null : best.get(promised);
-      if (top && stay && stay.value >= (named[promised] ? main : top).value - STICK && (stay.asked >= 0 || stay.value >= start.value)) top = stay; // a promise worse than keeping your items is not kept
+      if (top && stay && stay.value >= (named[promised] && firstSale(stay) < 0 ? main : top).value - STICK && (stay.asked >= 0 || stay.value >= start.value)) top = stay; // a promise worse than keeping your items is not kept
       else { near = main !== top; top = main; }
       if (!top) return null;
       if (top.asked < 0 && top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
       const plan = [];
       let sell = null;
       for (let n = top; n.up; n = n.up) { plan.unshift(T.items[n.i]); sell = n.sold >= 0 ? T.items[n.sold] : null; }
-      return { id: plan[0], sell, plan, asked: top.asked, ...(near && { near }) };
+      return { id: plan[0], sell, plan, asked: top.asked, ...(near && { near }), ...(core[top.first] && !named[top.first] && { extra: true }) };
     }
     return (st, c) => { const q = search(st, c, RARE); return q && q.id ? q : search(st, c, 0) || q; };
   }
@@ -285,7 +288,7 @@
     if (q.sell && slots.used < slots.max) slots.active = ENGINE.activeLimit(knowledge);
     const room = result.slots && result.slots.sell ? (result.slots.active ? 'active' : 'slots') : null;
     const others = [...(was ? [{ ...was, sell: result.slots.sell, room, limit: result.slots.active || result.slots.max }] : []), ...result.alternatives];
-    const same = others.find((p) => p.itemId === q.id), sections = state.build.sections.filter((s) => s.items.includes(q.id)), section = sections.find((s) => s.role === 'core' && !s.extra) || sections.find((s) => s.role === 'core') || sections[0];
+    const same = others.find((p) => p.itemId === q.id), sections = state.build.sections.filter((s) => s.items.includes(q.id)), section = (q.extra && sections.find((s) => s.role === 'core' && s.extra)) || sections.find((s) => s.role === 'core' && !s.extra) || sections.find((s) => s.role === 'core') || sections[0];
     const kind = section.role === 'core' ? 'core' : 'counter', name = short(section.name, 28);
     const foe = kind === 'counter' ? match.foes.map((h) => [((knowledge.foe || {})[h] || {})[q.id] || 0, h]).sort((a, b) => b[0] - a[0])[0] : null;
     const asks = state.build.sections[q.asked], told = same && (same.sell || null) === q.sell; // the reason of the engine can name what to sell

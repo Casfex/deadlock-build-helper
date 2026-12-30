@@ -329,3 +329,12 @@ test('the reason does not claim an item is the best when it only goes first as p
   assert.equal(say(2).itemId, a); assert.match(say(2).reason, /^Core item from "Early Game"\. The main part of the build goes first/);
   assert.equal(say(60).itemId, b); assert.match(say(60).reason, /^Extra from "Category 4"/);
 });
+test('12 full slots: a promised main item does not make you sell something for an item that is no better', () => {
+  const id = (n) => +Object.keys(D.items).find((i) => D.items[i].name === n), [m, g, b, r] = ['Mystic Expansion', 'Greater Expansion', 'Ballistic Enchantment', 'Spirit Resilience'].map(id);
+  const owned = [m, ...Object.values(D.items).filter((x) => x.cost === 3200 && !x.active && ![g, b, r].includes(x.id) && !(x.components || []).includes(m)).slice(0, 11).map((x) => x.id)];
+  const c = { sec: 2100, mean: 40000, souls: 40000, purse: 3200, foes: [] }, of = (sections, promised) => ({ ...E.newState({ ...build, heroId: 35, sections }), owned, slots: 12, plan: promised });
+  assert.equal(plan(of([section('Late', [b, r]), section('Category 4', [g], { extra: true })], [r]), c).sell, null);
+  // "Pick 1" is done: what is left of it is no main item any more, and the reason does not name that part.
+  const s = of([section('Late pick 1', [owned[1], b], { max: 1 }), section('Category 4', [g, b], { extra: true })], []), q = plan(s, c);
+  assert.ok(!q.near); const said = P.overlay(plan, s, D, K, E, E.recommend(s, D, K), c).next.reason; assert.ok(!said.includes('Late pick 1'), said);
+});
