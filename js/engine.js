@@ -716,12 +716,15 @@
     const lane = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
     const name = /\bsell\b[^,;|()]*\b(?:after|post)\b/i.test(lane) ? lane : lane.replace(AFTER_LANE, ' ');
     const found = [
-      ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i, /line|l[ií]neas?|in[ií]ci(?:o|al|ais|ales)|initial|come[cç]o|d[eé]but/],
-      ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i, /medium|m[eé]dio|m[eé]dia|meio|milieux?/],
-      ['late', /\b(?:hyper)?late(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfina(?:l|is\b)/i, /end(?:ing)?(?! of\b)|fim|fin|avan[zç]ad[ao]/],
+      ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i, /line(?! of sight)|l[ií]neas?|in[ií]ci(?:o|al|ais|ales)|initial|come[cç]o|d[eé]but/],
+      ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i, /medium(?![ -]range)|m[eé]dio|m[eé]dia(?! dist)|meio|milieux?/],
+      ['late', /\b(?:hyper)?late(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfina(?:l|is\b)/i, /end(?:ing)?(?![ -]of\b)|fi[mn](?! d[aeo] (?:lan|l[ií]n))|avan[zç]ad[ao]/],
     ].map(([phase, re, first]) => ({ phase, at: [name.search(re), name.search(opens(first))].filter((at) => at >= 0).sort((a, b) => a - b)[0] })).filter((f) => f.at >= 0);
     return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : name !== lane ? 'after' : null;
   }
+
+  // A note that says nothing but when: "Buy in late game".
+  const NOTE_WHEN = /^(?:(?:buy|get|take|pick|for|in|during|at|the|these|this|them|items?)\s+)*(early|mid|late)(?:[ -]?game)?\W*$/i;
 
   // Minutes in a title or a short note: "0-9 min", "after 20:00", "30+ min" say which part of the match; "before 10:00", "if sub 18 mins" also until when.
   const CLOCK = String.raw`(\d{1,2})(?::[0-5]\d|\s*(?:m|mins?|minutes?)\b)`;
@@ -823,7 +826,7 @@
     // The rules come from the whole title, also from the part that is too long to show.
     const text = `${said.original ? said.parse : said.text} | ${told.original || WORDS.foreign(note) ? told.parse : note}`;
     const time = timeOf(note.length <= 80 ? `${said.text} | ${note}` : said.text);
-    const titled = phaseFromName(name) || time.phase, dear = total(data, items) / items.length >= NOT_EARLY;
+    const titled = phaseFromName(name) || time.phase || (NOTE_WHEN.exec(note) || [])[1]?.toLowerCase(), dear = total(data, items) / items.length >= NOT_EARLY;
     const phase = titled === 'after' ? (dear ? 'late' : 'mid') : titled && !(titled === 'early' && dear) ? titled : phaseFromCost(items, data);
     const role = roleOf(cat.optional, name, told.original || !WORDS.foreign(note) ? note : told.parse);
     const ordered = isOrdered(text);

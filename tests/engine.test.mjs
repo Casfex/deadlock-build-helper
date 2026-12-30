@@ -749,3 +749,10 @@ test('normalizeBuild: a main part without a moment is marked as extra when the m
   assert.deepEqual(extras([cat('Gun', [1, 2]), cat('Spirit', [20]), cat('', [40])]), [], 'no part has a moment');
   assert.deepEqual(extras([...main, cat('Gun', [21, 22]), cat('Tank', [30], '', true)]), [], 'the author marks optional parts himself');
 });
+test('normalizeBuild: a clear moment in a title goes before a word that could mean something else', () => {
+  const phase = (name, description) => norm([cat(name, [1, 2], description)]).sections[0].phase;
+  for (const t of ['Line of sight (late game)', 'Medium range (late game)', 'Media distancia (late game)', 'End']) assert.equal(phase(t), 'late', t);
+  for (const t of ['End-of-lane', 'End of lane', 'Fin de lane', 'В конце линии', '最后一件对线装', 'Line']) assert.equal(phase(t), 'early', t);
+  const [, vague] = norm([cat('Early', [1]), cat('Category 4', [2], 'Buy in late game')]).sections; assert.deepEqual([vague.phase, vague.extra], ['late', undefined]);
+  assert.equal(phase('Category 4', 'Good against heroes who are strong in the late game'), 'early', 'a remark is not a moment');
+});
