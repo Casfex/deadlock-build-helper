@@ -233,3 +233,8 @@ test('souls that could not be read are not "better than before"', () => {
   assert.ok(!JSON.stringify(lines(m({ waited: null }), before)).includes('Better than before'));
   assert.ok(JSON.stringify(lines(m({ waited: 10 }), before)).includes('Better than before'));
 });
+test('hits that come into the damage report later can change the kind of a death, and it stays one death', () => {
+  const kinds = (...hits) => { const go = setup(); let x = go(61); for (const [gun, spirit] of hits) x = go(1, { dead: true }, { damage: { gun, spirit } }); return x.report.deaths; };
+  assert.deepEqual(kinds([500, 100], [500, 1500]), ['spirit']);
+  assert.deepEqual(kinds([500, 100], [50, 900]), ['gun'], 'a report that does not grow is something else');
+});

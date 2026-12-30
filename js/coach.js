@@ -94,8 +94,10 @@
         const damage = r.damage ? r.damage.gun + '/' + r.damage.spirit : '';
         // The same report again: still the death before this one.
         if (damage && c.dying && !c.dying.kind && damage === c.damage) { c.deaths.pop(); c.dying = c.deaths[c.deaths.length - 1] || null; }
-        if (r.damage && c.dying && !c.dying.kind) {
-          c.damage = damage;
+        // The last hits can come into the report later: then it grows, and the kind of damage can change.
+        const grown = r.damage && c.dying && c.dying.kind && !r.shop && r.damage.gun >= c.hit.gun && r.damage.spirit >= c.hit.spirit && damage !== c.damage;
+        if (r.damage && c.dying && (!c.dying.kind || grown)) {
+          c.damage = damage; c.hit = r.damage;
           const gun = r.damage.gun / Math.max(1, r.damage.gun + r.damage.spirit);
           c.dying.kind = gun >= HEAVY ? 'gun' : gun <= 1 - HEAVY ? 'spirit' : 'mixed';
         }
