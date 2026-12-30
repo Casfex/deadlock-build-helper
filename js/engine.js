@@ -693,14 +693,17 @@
   // "After lane" is over when the lane is: the middle part, unless the title names another one. "Sell after lane" says when to sell, not when to buy.
   const AFTER_LANE = /\b(?:after|post|p[oó]s)[ -]+(?:the )?(?:lan(?:e|es|ing)|line)\b(?: phase)?/gi;
 
+  // Words that only say when at the start of a title: "End", "Line dmg", "Fim de jogo", "[2] Fase media". Not "frontline" or "weekend".
+  const opens = (words) => new RegExp(String.raw`^[^\p{L}]*(?:(?:fase|juego|itens|items|minutos)\s+(?:de\s+)?)?(?:${words.source})(?!\p{L})`, 'iu');
+
   function phaseFromName(title) {
     const lane = title.replace(/\blate(?:r)?[ -](?=lan(?:e|es|ing)\b)/gi, ''); // the end of the lane is still early
     const name = /\bsell\b[^,;|()]*\b(?:after|post)\b/i.test(lane) ? lane : lane.replace(AFTER_LANE, ' ');
     const found = [
-      ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i],
-      ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i],
-      ['late', /\blate(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfinal/i],
-    ].map(([phase, re]) => ({ phase, at: name.search(re) })).filter((f) => f.at >= 0);
+      ['early', /\bearly|\blan(?:e|es|ing)\b|\bstart|\bopening/i, /line|l[ií]neas?|in[ií]ci(?:o|al|ais|ales)|initial|come[cç]o|d[eé]but/],
+      ['mid', /\bmid(?:dle)?(?:\b|[ -]?game)/i, /medium|m[eé]dio|m[eé]dia|meio|milieux?/],
+      ['late', /\b(?:hyper)?late(?:r|st)?(?:\b|[ -]?game)|\bend[ -]?game|\bfina(?:l|is\b)/i, /end(?:ing)?(?! of\b)|fim|fin|avan[zç]ad[ao]/],
+    ].map(([phase, re, first]) => ({ phase, at: [name.search(re), name.search(opens(first))].filter((at) => at >= 0).sort((a, b) => a - b)[0] })).filter((f) => f.at >= 0);
     return found.length ? found.sort((a, b) => a.at - b.at)[0].phase : name !== lane ? 'after' : null;
   }
 
@@ -724,8 +727,8 @@
 
   const NOT_EARLY = 4400; // a part whose items cost this much on average is no early part, whatever its title says ("After lane", or a title of the game that was never changed)
 
-  const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdef(?:en[sc]|esa)|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
-  const OPTIONAL = /\bsitua(?:tion|cion|tiv|[cç][oõ]es)|(?:\b|early|mid|late)op(?:tion|cion|[cç][oõ]es)|^opt\b|^(?:only )?(?:buy|get|pick|take)(?: \w+)? (?:when|as) needed$|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
+  const COUNTER = /counter|\banti\b|\barmou?rs?\b|\bdef(?:en[sc]|esa)|^\W*contra\b|\bvs\b|\bversus\b|\bagainst\b|\bsurviv|\bif (?:they|he|she|enem|the enemy|someone)/i;
+  const OPTIONAL = /\bsitua(?:tion|cion|tiv|[cç][oõ]es)|(?:\b|early|mid|late)op(?:tion|cion|[cç][oõ]es)|^(?:opt\b|sit\W*$)|\bjust in case\b|^se quiser\b|^(?:only )?(?:buy|get|pick|take)(?: \w+)? (?:when|as) needed$|\bse (?:precis|necess)|\bsi (?:necesit|hace falta)|\bflex|\bif\b|\bmaybe\b|\bsometim|\bextras?\b|\bluxury\b|\butility\b/i;
   const CORE = /\bcore\b/i;
 
   const ONLY_IF = /^(?:only |buy )*(?:(?:optional|situational|only if)|if (?:u |you )?need\w*(?:,? (?!(?:get|buy|take|pick|sell|skip|go|swap|use|don'?t|do|it'?s|prioriti\w+|rush|upgrade|start|build|focus|consider|delay|move(?!\s*speed)|replace|keep|then|just)\b)[\w'/&+-]+){0,6}(?:,? (?:get|buy|take|pick) (?:these|this|them|one|some))?\W*$)/i; // only a condition: "if you need shift - don't buy ..." is advice within a main part

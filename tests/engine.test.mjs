@@ -723,3 +723,14 @@ test('normalizeBuild: "sell boots" beside "after lane" does not make it the lane
   const phase = (name) => norm([cat(name, [1, 2])]).sections[0].phase;
   assert.equal(phase('After lane (sell boots)'), 'mid'); assert.equal(phase('Lane items, sell after lane'), 'early');
 });
+
+test('normalizeBuild: titles that give a moment in other words', () => {
+  const one = (name) => { const { phase, role } = norm([cat(name, [10, 11, 20]), cat('Core', [1])]).sections[0]; return role === 'core' ? phase : role; };
+  for (const t of ['Line', 'LINE DMG', '[1] Line Phase', 'Início do jogo', 'Começo de jogo', 'INITIAL', 'Fase de líneas', 'Début de game', 'Лейн', 'На линии']) assert.equal(one(t), 'early', t);
+  for (const t of ['Medium', 'Meio do jogo', 'juego medio', 'Fase media 10k-25k', 'Milieux de partie']) assert.equal(one(t), 'mid', t);
+  for (const t of ['End', 'END (LEFT-RIGHT)', 'fim', 'Minutos finais', 'Hyperlate', 'Fase avanzada 25k+', 'Конец', 'гиперлейт', 'Финал', '最后升级！']) assert.equal(one(t), 'late', t);
+  assert.equal(one('End of lane'), 'early'); assert.notEqual(one('Первый концерт'), 'late');
+  for (const t of ['Frontline', 'Weekend build', 'High end']) assert.equal(one(t), one('Something'), t + ' gives no moment');
+  for (const t of ['Contra balas', 'contra spirit']) assert.equal(one(t), 'counter', t);
+  for (const t of ['SIT', 'Just in case', 'Se quiser']) assert.equal(one(t), 'situational', t);
+});
