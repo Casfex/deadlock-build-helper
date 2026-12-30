@@ -972,7 +972,7 @@
     if (auto !== true) g.DBH_APP.lookups.drop(); // what is still being looked up does not replace your own choice
     const next = withBuild(state, build, waiting, ENGINE);
     if (waiting) match = null;
-    waiting = false;
+    waiting = false; missing = null;
     if (build.source === 'online' && auto !== true) { // builds the app picked by itself are not remembered as your choice
       savedBuilds = [build].concat(savedBuilds.filter((b) => b.id !== build.id)).slice(0, 8);
       store(KEY_BUILDS, JSON.stringify(savedBuilds));
@@ -1136,8 +1136,13 @@
     setKillers(list) { if (list.join() !== killers.join()) { killers = list; renderEnemies(); } },
     setPurse(n) { if (n !== purse) { purse = n; paintPurse(); renderPlay(); } },
     waiting: () => waiting, wait,
-    /** You play this hero, but no build could be loaded. Only shown while there is nothing else to show. */
-    noBuild(heroId) { if (missing !== heroId) { missing = heroId; if (waiting) render(); } },
+    /** You play this hero, but no build could be loaded. Said once: opening the last match or picking a build yourself stays possible. */
+    noBuild(heroId) {
+      if (missing === heroId) return;
+      missing = heroId;
+      if (state.build.heroId !== heroId) waiting = true; // advice for another hero is worse than none
+      if (waiting) render();
+    },
     /** What the page advises now, for the match log. */
     advised: () => result,
     /** What the app sees of the match, before it changes your items. Keeps the last known numbers while something cannot be read. */
@@ -1162,7 +1167,7 @@
       return now;
     },
     /** A first look at the build for the hero you are in the lobby. The match decides which hero it really is. */
-    lobby(build, byHand) { waiting = false; match = null; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
+    lobby(build, byHand) { waiting = false; missing = null; match = null; act('In the lobby as ' + hero(build.heroId).name, { ...ENGINE.newState(build), ...(byHand ? { byHand } : {}) }); },
     next() { const p = !waiting && result && result.next; const out = p && slots().sell; return p ? { id: p.itemId, name: item(p.itemId).name, pay: p.pay, sell: out ? item(out).name : null, on: (targetOf(item(p.itemId)) || { name: null }).name, against: versus(p, (k) => (k === 'mobile' ? 'enemies who are hard to catch' : threatLabel(k).toLowerCase())) } : null; },
     setCoach(heard, souls) { coach = heard; coachFor = adviceNow(); mySouls = souls; renderCoach(); renderPlay(); renderSkills(); if (heard && heard.report && g.DBH_TABS) g.DBH_TABS.keep(heard.report); },
     ui: { h, fill, num, hero, heroPic, itemPic, picture, price, cleanBuild, readOnline, icon, gameText, toClipboard }
