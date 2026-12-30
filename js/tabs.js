@@ -113,6 +113,7 @@
       // The website is busy at times: ask a second time before taking a build with a lower score.
       const ask = async (r) => { const x = await build(heroId, r.id, signal); return { r, x: x && x.failed ? await build(heroId, r.id, signal) : x }; };
       const { found, sure } = firstPublic(await Promise.all(top.map(ask)));
+      if (!sure && !found) throw new Error('the website did not answer'); // so the one who asked tries again
       if (!sure) picks.delete(heroId); // good enough for now, and looked up again next time
       return found && { r: found.r, build: found.x.build, since: dayOf(since(heroId)) };
     })();
