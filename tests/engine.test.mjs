@@ -734,3 +734,18 @@ test('normalizeBuild: titles that give a moment in other words', () => {
   for (const t of ['Contra balas', 'contra spirit']) assert.equal(one(t), 'counter', t);
   for (const t of ['SIT', 'Just in case', 'Se quiser']) assert.equal(one(t), 'situational', t);
 });
+
+test('normalizeBuild: a main part without a moment is marked as extra when the main build stands beside it', () => {
+  const extras = (cats) => norm(cats).sections.filter((s) => s.extra).map((s) => (assert.equal(s.role, 'core'), s.name));
+  const main = [cat('Early', [1, 2, 3, 10]), cat('Mid', [11, 12, 20]), cat('Late', [40, 41, 42])];
+  for (const t of ['Category 4', 'Категория 5', '4ª categoria', 'SPIRIT', 'Gun', 'Green Needle']) assert.deepEqual(extras([...main, cat(t, [21, 22])]), [t === 'Категория 5' ? 'Category 5' : t], t);
+  assert.equal(extras([...main, cat('', [21, 22])]).length, 1, 'no title at all');
+  for (const t of ['Core', 'Spirit spike', 'Upgrades', 'Pick 1', 'Gun, left to right', 'Base']) assert.deepEqual(extras([...main, cat(t, [21, 22])]), [], t + ' tells you to buy it');
+  assert.deepEqual(extras([cat('Gun', [21, 22]), ...main]), [], 'the first part');
+  assert.deepEqual(extras([...main, cat('Flex 1', [21]), cat('1', [21]), cat('2', [22])]), [], 'a numbered row');
+  assert.equal(extras([...main, cat('Category 4', [21]), cat('Category 5', [22])]).length, 2, 'but not the numbers the game gives');
+  assert.deepEqual(extras([cat('Early', [1, 2]), cat('Gun', [40, 41])]), [], 'the next step of a short main row');
+  assert.deepEqual(extras([cat('Early', [1, 2]), cat('Mid', [20]), cat('Gun', [10, 11])]), ['Gun'], 'the main row was already further');
+  assert.deepEqual(extras([cat('Gun', [1, 2]), cat('Spirit', [20]), cat('', [40])]), [], 'no part has a moment');
+  assert.deepEqual(extras([...main, cat('Gun', [21, 22]), cat('Tank', [30], '', true)]), [], 'the author marks optional parts himself');
+});

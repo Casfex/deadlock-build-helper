@@ -151,3 +151,9 @@ test('a part of the page is only drawn again when it changed', () => {
   assert.equal(same('next', card(' fresh', 'Extra Spirit')), false, 'and back again');
   assert.equal(same('alts', ''), false, 'emptied');
 });
+
+test('a part marked as extra stays so after saving, and only true counts', () => {
+  const s = start(), [a, b] = s.build.sections, build = { ...s.build, sections: [{ ...a, extra: true }, { ...b, extra: 'yes' }] };
+  const back = reload({ ...s, build }).state.build.sections;
+  assert.equal(back[0].extra, true); assert.ok(!('extra' in back[1]));
+});

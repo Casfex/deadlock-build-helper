@@ -18,7 +18,7 @@
         phase: PHASES.includes(s.phase) ? s.phase : 'mid',
         role: ['core', 'counter', 'situational'].includes(s.role) ? s.role : 'core',
         max: Number.isFinite(s.max) ? s.max : null, min: Number.isFinite(s.min) ? s.min : 0,
-        ordered: !!s.ordered, items: ids(s.items), ...(Number.isInteger(s.until) && s.until > 0 && { until: s.until }), ...(typeof s.original === 'string' && s.original && { original: s.original })
+        ordered: !!s.ordered, items: ids(s.items), ...(Number.isInteger(s.until) && s.until > 0 && { until: s.until }), ...(s.extra === true && { extra: true }), ...(typeof s.original === 'string' && s.original && { original: s.original })
       })).filter((s) => s.items.length);
       if (!sections.length) return null;
       if (b.skills !== undefined && !(Array.isArray(b.skills) && b.skills.length <= 16 && b.skills.every(Number.isInteger))) b = { ...b, skills: [] };
