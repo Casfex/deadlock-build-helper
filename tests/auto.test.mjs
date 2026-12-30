@@ -636,3 +636,9 @@ test('an enemy just under the limit stays strong, and one who really dropped bac
   o = run(t, o.s, at(23), 8); assert.deepEqual(o.says, [], 'nothing new to say');
   assert.equal(run(t, o.s, at(20), 8).s.enemies[5].fed, 0);
 });
+test('started again during a match: one low number does not clear your items', () => {
+  const s = ENGINE.buy(run(makeTracker(DATA, ENGINE), start(), look({ items: ['Extra Charge'], all: 10 }), 6).s, item('Extra Charge'), DATA);
+  const after = (left) => { const x = look({ items: ['Extra Charge'], all: 0.6 }); x.left.concat(x.right).slice(left).forEach((p) => { p.souls = null; }); return run(makeTracker(DATA, ENGINE), s, x, 3); };
+  assert.ok(!after(1).says.includes('New match')); assert.deepEqual(after(1).s.owned, [item('Extra Charge')]);
+  assert.ok(after(12).says.includes('New match'), 'everybody is low: the list is from an old match');
+});

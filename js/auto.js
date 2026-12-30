@@ -284,7 +284,7 @@
       }
       const same = known.filter((e) => state.enemies.some((x) => x.heroId === e.hero)).length;
       const others = known.length >= 4 && state.enemies.length >= 4 && same <= 2;
-      const stale = m.build === null && frame > 0 && frame < 1.2 && state.owned.length > 0;
+      const stale = m.build === null && read.length >= FULL && frame < 1.2 && state.owned.length > 0;
       if (others || m.low >= 3 || stale) {
         const slots = m.low >= 3 ? null : m.slots, { side, me } = m;
         reset();
