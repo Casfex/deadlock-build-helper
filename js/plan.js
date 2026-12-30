@@ -159,9 +159,11 @@
         const upgrade = (sold) => cands.some((o) => !OWN[o] && !SUB[o] && !SOLD[o] && room(o) && room(o, now + Math.max(n.t, deal(o).t) * STEP + MARGIN) && (tree[o].includes(sold) || (!never(o) && usesOf(o).length > 0 && rest(o)[0] > usesOf(o).reduce((a, p) => a + rest(p)[0], 0))));
         const must = asking ? sections.filter(due) : [], had = out.length;
         const pass = (only) => { for (const i of cands) {
-          const asks = must.find((s) => s.its.includes(i));
-          if (only && !asks) continue; // not even the promised item goes before what the build asks for now
           if (OWN[i] || SUB[i] || SOLD[i] || !room(i)) continue;
+          const wants = must.filter((s) => s.its.includes(i));
+          if (only && !wants.length) continue; // not even the promised item goes before what the build asks for now
+          const asks = wants.length ? wants.find((s) => now + Math.max(n.t, deal(i).t) * STEP < s.until) : undefined; // too late to pay it: then the section can not ask for it
+          if (only && !asks) continue;
           const counter = !core[i], stays = i === keep;
           const inTime = timed.some((s) => s.its.includes(i) && s.until > at); // "get 1 if sub 18 mins": only when it is worth it, but nothing holds it back
           if (!stays && coreLeft) {

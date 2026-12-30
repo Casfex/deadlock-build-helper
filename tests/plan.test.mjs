@@ -296,3 +296,9 @@ test('an upgrade you can no longer pay in time does not hold back a swap', () =>
   const ask = (until) => w(fullOf(own, [section('Dear', [dear]), section('Upgrade in time', [up], { until, role: 'situational' })]), at(600, { purse: 0, foes: [] }));
   assert.equal(ask(10).id, dear, 'its time is over'); assert.equal(ask(11).id, dear, 'too late to pay it');
 });
+test('a minimum that can not be paid before its deadline does not force that item', () => {
+  const id = (n) => +Object.keys(D.items).find((i) => D.items[i].name === n), [frenzy, bane] = ['Frenzy', 'Healbane'].map(id);
+  const sec = (name, role, phase, items, more = {}) => ({ name, note: '', phase, role, max: null, min: 0, ordered: false, items, ...more });
+  const first = (min) => plan(E.newState({ ...build, sections: [sec('Before 11', 'situational', 'early', [frenzy], { min, until: 11 }), sec('Late', 'situational', 'late', [frenzy]), sec('Core', 'core', 'early', [bane])] }), at(600, { souls: 6047, purse: 0, foes: [] })).id;
+  assert.equal(first(0), bane); assert.equal(first(1), bane);
+});
