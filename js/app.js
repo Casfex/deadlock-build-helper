@@ -840,7 +840,7 @@
       }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
         text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(payOf(id)), when && (!st || st === 'next') && h('span', { class: 'chip-when' }, when))));
     };
-    const isExtra = (s) => s.role === 'core' && !!s.extra, extras = state.build.sections.filter(isExtra);
+    const isExtra = (s) => s.role === 'core' && !!s.extra, extras = state.build.sections.filter(isExtra).map((s) => ({ ...s, items: s.items.filter((id) => onlyExtra(state.build, id)) })).filter((s) => s.items.length); // what is also in a part with a moment stands there
     const section = (s) => {
       const have = s.items.filter((i) => state.owned.includes(i) || used.has(i)).length;
       const amount = s.min && s.max ? (s.min === s.max ? 'Get ' + s.min : 'Get ' + s.min + ' to ' + s.max) : s.max ? 'Get at most ' + s.max : s.min ? 'Get at least ' + s.min : '';
