@@ -361,6 +361,9 @@ summary:hover .fold-ico { background: #303035; }
 .phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 22px 20px; margin-top: 12px; align-items: start; }
 .phase-col > h3 { display: flex; align-items: center; gap: 10px; font: 400 26px/1.2 var(--poster); padding-bottom: 6px; border-bottom: 2px solid var(--line); }
 .phase-col.current > h3 { border-color: var(--lime); }
+.extras { margin-top: 24px; }
+.extras > .hint { margin-top: 8px; }
+.extras > .phases { margin-top: 0; gap: 0 20px; }
 .part { margin-top: 14px; min-width: 0; }
 .part-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; }
 .part h4 { font: 700 17px/1.25 var(--plain); overflow-wrap: anywhere; }

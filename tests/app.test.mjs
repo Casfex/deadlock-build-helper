@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const DATA = require('../data/game-data.js');
 const KNOW = require('../data/knowledge.js');
 const ENGINE = require('../js/engine.js');
-const { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas, ofHero } = require('../js/app.js');
+const { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, makeReader, repeats, stillOpen, tooMany, nameHas, ofHero, onlyExtra, extraName } = require('../js/app.js');
 const R = makeReader(DATA, KNOW, ENGINE);
 
 const EXTRA = 968099481, IMPROVED = 7409189; // Extra Spirit is a component of Improved Spirit
@@ -156,4 +156,36 @@ test('a part marked as extra stays so after saving, and only true counts', () =>
   const s = start(), [a, b] = s.build.sections, build = { ...s.build, sections: [{ ...a, extra: true }, { ...b, extra: 'yes' }] };
   const back = reload({ ...s, build }).state.build.sections;
   assert.equal(back[0].extra, true); assert.ok(!('extra' in back[1]));
+});
+
+test('an item is an extra only when no part with a moment has it', () => {
+  const build = { sections: [{ role: 'core', items: [1] }, { role: 'core', extra: true, items: [1, 2] }, { role: 'counter', items: [2, 3] }] };
+  assert.deepEqual([1, 2, 3, 4].map((id) => onlyExtra(build, id)), [false, true, false, false]);
+  assert.ok(Object.keys(DATA.items).every((id) => !onlyExtra(DATA.defaultBuild, Number(id))));
+});
+
+test('an extra part without a real title gets one made from its items', () => {
+  const of = (slot, n) => Object.values(DATA.items).filter((i) => i.slot === slot).slice(0, n).map((i) => i.id);
+  const name = (title, items) => extraName({ name: title, items }, DATA);
+  assert.equal(name('Category 4', of('spirit', 3)), 'Spirit items');
+  assert.equal(name('Category 6', [...of('spirit', 3), ...of('weapon', 1)]), 'Mostly spirit items');
+  assert.equal(name('', [...of('spirit', 1), ...of('weapon', 1)]), 'Mixed items');
+  assert.equal(name('SPIRIT', of('spirit', 3)), '');
+});
+
+test('an extra part stays one after a reload', () => {
+  const b = DATA.defaultBuild, build = { ...b, sections: b.sections.map((s, i) => (i ? s : { ...s, extra: true })) };
+  assert.deepEqual(reload(ENGINE.newState(build)).state.build.sections.map((s) => s.extra), build.sections.map((s) => s.extra));
+});
+
+test('the reason for an extra says so, and an item with a moment stays a core item', () => {
+  const spirit = Object.values(DATA.items).filter((i) => i.slot === 'spirit' && i.cost === 1600 && i.tier < 5).slice(0, 3).map((i) => i.id);
+  const gun = Object.values(DATA.items).find((i) => i.slot === 'weapon' && i.cost === 1600).id;
+  const part = (name, phase, items, extra) => ({ name, note: '', phase, role: 'core', max: null, min: 0, ordered: false, items, ...(extra && { extra }) });
+  const next = (sections, more) => ENGINE.recommend({ ...ENGINE.newState({ ...DATA.defaultBuild, sections }), phase: 'mid', ...more }, DATA, KNOW).next;
+  const extra = part('Category 4', 'mid', spirit, true);
+  assert.equal(next([extra]).reason, 'Extra from "Category 4". The build does not say when to buy it, but its price fits the mid game.');
+  assert.equal(next([part('Mid Game', 'mid', [gun]), extra], { owned: [gun] }).reason, 'Your mid core items are done, so here is an extra from "Category 4".');
+  const both = next([extra, part('Late Game', 'late', spirit)]);
+  assert.match(both.reason, /^Core item from "Late Game"/); assert.equal(both.section, 'Late Game');
 });

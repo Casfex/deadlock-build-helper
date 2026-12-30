@@ -152,6 +152,21 @@
     return open.find((c) => mine.has(c)) || open[0] || null;
   }
 
+  /** Only in main parts that do not say when to buy them. An item that is also in a part with a moment is a core item. */
+  function onlyExtra(build, id) {
+    const parts = build.sections.filter((s) => s.role === 'core' && s.items.includes(id));
+    return parts.length > 0 && parts.every((s) => s.extra);
+  }
+
+  /** A title for an extra part that has none of its own ("Category 4"), made from its items. '' when the author gave it a real one. */
+  function extraName(section, data) {
+    if (section.name && !/^(?:new )?(?:category|section|group)\s*\d*$/i.test(section.name.trim())) return '';
+    const n = {}, slots = section.items.map((id) => (data.items[id] || {}).slot).filter(Boolean);
+    for (const slot of slots) n[slot] = (n[slot] || 0) + 1;
+    const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0], share = top ? n[top] / slots.length : 0;
+    return share === 1 ? top[0].toUpperCase() + top.slice(1) + ' items' : share >= .6 ? 'Mostly ' + top + ' items' : 'Mixed items';
+  }
+
   /** The match with another build. clean = no match seen yet: what is on the list is from an older one, so nothing of it comes along. */
   function withBuild(state, build, clean, ENGINE) {
     if (clean) return ENGINE.newState(build);
@@ -181,7 +196,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker, ofHero };
+  if (typeof module !== 'undefined') module.exports = { makeDrawn, withBuild, makeNewest, against, startWith, hurtWhy, nameHas, tooMany, makeReader, repeats, stillOpen, fitOf, pickBuild, keepLevels, weaker, ofHero, onlyExtra, extraName };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -551,7 +566,7 @@
     refill(box, h('article', { class: 'card ' + p.kind + (fresh ? ' fresh' : ''), 'data-pay': p.pay },
       // Fixed height up to and including the buttons, so Bought stays in the same place for every pick.
       h('div', { class: 'band' }, h('h2', {}, 'Buy ', h('em', {}, 'next')),
-        h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : 'Core item')),
+        h('span', { class: 'kind' }, counter && icon('counter'), counter ? 'Counter' + (p.threat ? ': ' + versus(p) : ' pick') : p.upgrade ? 'Late game upgrade' : onlyExtra(state.build, it.id) ? 'Extra choice' : 'Core item')),
       h('div', { class: 'card-top', title: hover(it) },
         itemPic(it, 'xl'),
         h('div', { class: 'title' },
@@ -599,7 +614,7 @@
         return h('li', { class: 'alt ' + p.kind + (on ? ' on' : ''), 'data-pay': p.pay },
           h('button', { type: 'button', class: 'alt-info', 'data-k': 'why-' + it.id, 'aria-expanded': on, 'aria-controls': 'alt-why', title: hover(it), on: { click: () => { altOpen = on ? 0 : it.id; renderAlts(); paintPurse(); } } },
             itemPic(it),
-            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : 'Core')),
+            h('span', { class: 'alt-meta' }, price(p.pay), h('span', { class: 'alt-kind' }, p.kind === 'counter' && icon('counter'), p.kind === 'counter' ? 'Counter' : p.upgrade ? 'Upgrade' : onlyExtra(state.build, it.id) ? 'Extra' : 'Core')),
             h('strong', {}, it.name), targetOf(it) && h('span', { class: 'alt-target' }, 'On ' + targetOf(it).name), p.room && h('span', { class: 'alt-sell' }, p.sell && itemPic(item(p.sell)), sellOf(p))),
           h('button', { type: 'button', class: 'btn', 'aria-label': 'Bought ' + it.name, 'data-k': 'alt-' + it.id, on: { click: pickTap(() => buy(it.id)) } }, icon('tick'), 'Bought'));
       })),
@@ -819,14 +834,17 @@
       }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
         text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(payOf(id)))));
     };
+    const isExtra = (s) => s.role === 'core' && !!s.extra, extras = state.build.sections.filter(isExtra);
     const section = (s) => {
       const have = s.items.filter((i) => state.owned.includes(i) || used.has(i)).length;
       const amount = s.min && s.max ? (s.min === s.max ? 'Get ' + s.min : 'Get ' + s.min + ' to ' + s.max) : s.max ? 'Get at most ' + s.max : s.min ? 'Get at least ' + s.min : '';
       const rule = [amount, s.until && 'only before minute ' + s.until].filter(Boolean).join(', ').replace(/^o/, 'O') || (s.ordered ? 'Buy left to right' : '');
+      const extra = isExtra(s), made = extra && extraName(s, DATA);
       return h('section', { class: 'part ' + s.role },
-        h('div', { class: 'part-head' }, h('h4', {}, s.name || (s.role === 'core' ? 'Items' : 'If you need it')),
-          h('span', { class: 'role' }, s.role === 'core' ? 'Core' : s.role === 'counter' ? 'Counter' : 'If needed'),
+        h('div', { class: 'part-head' }, h('h4', {}, made || s.name || (s.role === 'core' ? 'Items' : 'If you need it')),
+          h('span', { class: 'role' }, extra ? 'Extra' : s.role === 'core' ? 'Core' : s.role === 'counter' ? 'Counter' : 'If needed'),
           h('span', { class: 'have' }, have + ' of ' + s.items.length)),
+        made && s.name && h('p', { class: 'note' }, 'Called "' + s.name + '" in the build.'),
         rule && h('p', { class: 'rule' }, rule),
         s.role === 'core' && s.phase === 'early' && result && passedLine(s.items.filter((i) => result.passedOver.includes(i))) && h('p', { class: 'rule' }, passedLine(s.items.filter((i) => result.passedOver.includes(i)))),
         s.note && h('p', { class: 'note' }, s.note),
@@ -842,10 +860,13 @@
         h('h3', {}, 'Not in this build'),
         h('ul', { class: 'chips' }, outside.map(chip))) : null,
       h('div', { class: 'phases' }, PHASES.map((p) => {
-        const parts = state.build.sections.filter((s) => s.phase === p);
+        const parts = state.build.sections.filter((s) => s.phase === p && !isExtra(s));
         return parts.length ? h('div', { class: 'phase-col' + (p === phaseNow ? ' current' : '') },
           h('h3', {}, PHASE_NAME[p] + ' game', p === phaseNow && h('span', { class: 'now' }, 'now')), parts.map(section)) : null;
-      }))));
+      })),
+      extras.length > 0 && h('div', { class: 'phase-col extras' }, h('h3', {}, 'Extra items'),
+        h('p', { class: 'hint' }, 'The build does not say when to buy these. The app picks the moment.'),
+        h('div', { class: 'phases' }, extras.map(section)))));
   }
 
   /* ---------- dialogs ---------- */
