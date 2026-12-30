@@ -303,10 +303,29 @@ test('a minimum that can not be paid before its deadline does not force that ite
   assert.equal(first(0), bane); assert.equal(first(1), bane);
 });
 
-test('the reason names an extra part as an extra, and changes nothing about the choice', () => {
-  const s = E.newState(build), was = see(s, at(600)), id = was.next.itemId, mark = (extra) => ({ ...s, build: { ...build, sections: build.sections.map((x) => (x.role === 'core' ? { ...x, name: 'Category 4', extra } : x)) } });
-  const now = see(mark(true), at(600)), core = see(mark(false), at(600));
-  assert.equal(now.next.itemId, id); assert.equal(core.next.itemId, id);
-  assert.equal(now.next.reason, 'Extra from "Category 4". Players of your hero get the most out of it at this moment.');
-  assert.doesNotMatch(core.next.reason, /Extra from/);
+test('a part without a moment in the title: its items stay core, but a named item goes first when that costs little', () => {
+  const [a, b, ...rest] = T.items.filter((id) => D.items[id].cost === 1600 && !D.items[id].active && !(D.items[id].components || []).length).slice(0, 5);
+  const part = (name, items, more = {}) => ({ name, role: 'core', phase: 'early', ordered: false, max: null, min: 0, note: '', items, ...more });
+  const first = (worth, sections, more = {}) => world(worth)({ ...E.newState({ ...build, sections }), ...more }, at(600, { purse: 1600 })).id;
+  const both = [part('Early Game', [a, ...rest]), part('Category 4', [b], { extra: true })], plain = both.map(({ extra, ...s }) => s);
+  assert.equal(first({ [b]: 2 }, plain), b); // without the mark the best item goes first
+  assert.ok([a, ...rest].includes(first({ [b]: 2 }, both)));
+  assert.equal(first({ [b]: 60 }, both), b); // clearly better: then it does go first
+  assert.equal(first({ [b]: 2 }, [part('Early Game', [a, b, ...rest]), both[1]]), b); // also in a named part: a named item
+  assert.equal(first({ [b]: 2 }, both, { plan: [b] }), b); // a promise stays
+});
+
+test('when players of a hero usually have an item', () => {
+  const NA = T.at.length, n = T.items.length, h = T.heroes[1], use = T.use.map(() => 0), set = (i, list) => list.forEach((x, a) => { use[(NA + a) * n + i] = x; });
+  set(0, T.at.map((_, a) => (a < 3 ? 0 : 10 * a))); set(1, T.at.map((_, a) => 60 - 8 * a)); set(2, T.at.map(() => 2));
+  const t = { ...T, use }, of = (i) => P.usual(t, h, T.items[i]);
+  assert.equal(of(0).minute, Math.round(T.at[4] / 60)); assert.equal(of(0).share, 10 * (NA - 1));
+  assert.deepEqual(of(1), { minute: 0, share: 60 }); assert.deepEqual(of(2), { rare: true });
+  assert.equal(P.usual(t, -1, T.items[0]), null); assert.equal(P.usual(t, h, -1), null);
+});
+test('the reason does not claim an item is the best when it only goes first as part of the main build', () => {
+  const [a, b] = simple(1600, 2), s = E.newState({ ...build, sections: [section('Early Game', [a], { phase: 'early' }), section('Category 4', [b], { phase: 'early', extra: true })] }), m = at(600, { purse: 1600 });
+  const say = (worth) => P.overlay(world({ [b]: worth }), s, D, K, E, E.recommend(s, D, K), m).next;
+  assert.equal(say(2).itemId, a); assert.match(say(2).reason, /^Core item from "Early Game"\. The main part of the build goes first/);
+  assert.equal(say(60).itemId, b); assert.match(say(60).reason, /^Extra from "Category 4"/);
 });

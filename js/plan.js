@@ -9,6 +9,7 @@
   const FOE = 0.67; // the part of the numbers against enemies that held on new days
   const FOE_COUNTER = 3; // for counters the enemies weigh more than how good an item always is: just as much win chance, but 46% the same counters in two matches instead of 75%
   const STICK = 0.8; // points a new plan has to be better before the advice changes
+  const NAMED = 1.6; // points a plan may be worth less when it starts with an item from "Early Game", "Mid Game" or "Late Game" instead of one from a part without a moment ("Category 4")
   const COUNTERS = 0.15, IN_A_ROW = 1; // while core items are left: at most this share of all purchases, one is always fine, and never two in a row
   const SELL_COST = 45; // points lost for every soul lost by selling, times the average souls
   const IDLE = 0.5, CHEAP = 1600; // with all 12 slots full: points for every 1,000 souls the next swap puts to use instead of leaving them unspent, for selling an item up to this price, while no upgrade of what you own would do that too
@@ -59,7 +60,7 @@
     function search(st, c, rare) {
       const h = rowOf.get(st.build.heroId);
       if (h === undefined) return null;
-      const now = c.sec, core = new Uint8Array(NI), corePhase = new Uint8Array(NI).fill(9), otherPhase = new Uint8Array(NI).fill(9), listed = [], sections = [];
+      const now = c.sec, core = new Uint8Array(NI), corePhase = new Uint8Array(NI).fill(9), otherPhase = new Uint8Array(NI).fill(9), named = new Uint8Array(NI), listed = [], sections = [];
       st.build.sections.forEach((s, at) => {
         const phase = PHASE[s.phase] ?? 1, isCore = s.role === 'core', its = [];
         for (const id of s.items) {
@@ -67,7 +68,7 @@
           if (i === undefined || cost[i] > DEAREST) continue;
           if (!listed.includes(i)) listed.push(i);
           its.push(i);
-          if (isCore) { core[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], s.until ? 0 : phase);
+          if (isCore) { core[i] = 1; if (!s.extra) named[i] = 1; corePhase[i] = Math.min(corePhase[i], phase); } else otherPhase[i] = Math.min(otherPhase[i], s.until ? 0 : phase);
         }
         sections.push({ ordered: isCore && s.ordered, core: isCore, phase, max: s.max > 0 ? s.max : 0, min: s.min || 0, its, at, until: !isCore && s.until ? s.until * 60 : Infinity });
       });
@@ -219,14 +220,21 @@
       }
       let top = null;
       for (const n of best.values()) if (!top || n.value > top.value) top = n;
+      // The search itself does not know about extra parts: they stay as good as they are, the named items only go first when that costs little.
+      let main = top, near = false; // near = a named item goes before an extra one that is hardly better
+      if (top && core[top.first] && !named[top.first] && top.asked < 0) {
+        const firstSale = (n) => { while (n.up.up) n = n.up; return n.sold; }, fine = [...best.values()].filter((n) => named[n.first] && n.value >= top.value - NAMED && n.value >= start.value && firstSale(n) < 0);
+        if (fine.length) main = fine.reduce((a, b) => (b.value > a.value ? b : a));
+      }
       const stay = promised === undefined ? null : best.get(promised);
-      if (top && stay && stay.value >= top.value - STICK && (stay.asked >= 0 || stay.value >= start.value)) top = stay; // a promise worse than keeping your items is not kept
+      if (top && stay && stay.value >= (named[promised] ? main : top).value - STICK && (stay.asked >= 0 || stay.value >= start.value)) top = stay; // a promise worse than keeping your items is not kept
+      else { near = main !== top; top = main; }
       if (!top) return null;
       if (top.asked < 0 && top.value < start.value) return own0.length >= slotsNow ? { hold: true } : null;
       const plan = [];
       let sell = null;
       for (let n = top; n.up; n = n.up) { plan.unshift(T.items[n.i]); sell = n.sold >= 0 ? T.items[n.sold] : null; }
-      return { id: plan[0], sell, plan, asked: top.asked };
+      return { id: plan[0], sell, plan, asked: top.asked, ...(near && { near }) };
     }
     return (st, c) => { const q = search(st, c, RARE); return q && q.id ? q : search(st, c, 0) || q; };
   }
@@ -282,7 +290,7 @@
     const foe = kind === 'counter' ? match.foes.map((h) => [((knowledge.foe || {})[h] || {})[q.id] || 0, h]).sort((a, b) => b[0] - a[0])[0] : null;
     const asks = state.build.sections[q.asked], told = same && (same.sell || null) === q.sell; // the reason of the engine can name what to sell
     const extra = kind === 'core' && section.extra === true, pay = ENGINE.payFor(data, q.id, state.owned); // an extra: why now is what the look-ahead knows, unless it upgrades something you own
-    const reason = asks ? `The build wants at least ${asks.min} from "${short(asks.name, 28)}". This one helps your hero most now.` : told && !(extra && same.kind === 'core' && pay === data.items[q.id].cost) ? same.reason : kind === 'core' ? `${extra ? 'Extra' : 'Core item'} from "${name}". Players of your hero get the most out of it at this moment.`
+    const reason = asks ? `The build wants at least ${asks.min} from "${short(asks.name, 28)}". This one helps your hero most now.` : q.near ? `Core item from "${name}". The main part of the build goes first: an extra item would hardly be better now.` : told && !(extra && same.kind === 'core' && pay === data.items[q.id].cost) ? same.reason : kind === 'core' ? `${extra ? 'Extra' : 'Core item'} from "${name}". Players of your hero get the most out of it at this moment.`
       : `Helps your hero most at this moment${foe && foe[0] > 0 && data.heroes[foe[1]] ? `, best against ${short(data.heroes[foe[1]].name, 24)}` : ''}.`;
     const next = { itemId: q.id, kind, threat: same ? same.threat : null, section: section.name, pay, reason };
     const then = q.plan[1];
@@ -293,7 +301,16 @@
     };
   }
 
-  const X = { ready, makePlanner, secondOf, overlay };
+  /** When the players of a hero have this item: { minute, share } = the first moment at which half as many own it as ever do (0 = from the start), and how many
+   *  percent that becomes. { rare: true } when hardly anybody ever has it, null when the table does not know the hero or the item. */
+  function usual(T, heroId, itemId) {
+    const h = T.heroes.indexOf(heroId), i = T.items.indexOf(itemId), NA = T.at.length;
+    if (h < 0 || i < 0) return null;
+    const own = T.at.map((_, a) => T.use[(h * NA + a) * T.items.length + i]), share = Math.max(...own), a = own.findIndex((x) => x >= share / 2);
+    return share < RARE ? { rare: true } : { minute: a ? Math.round(T.at[a] / 60) : 0, share: Math.round(share) };
+  }
+
+  const X = { ready, makePlanner, secondOf, overlay, usual };
   g.DBH_PLAN = X;
   if (typeof module !== 'undefined') module.exports = X;
 })(typeof window !== 'undefined' ? window : globalThis);

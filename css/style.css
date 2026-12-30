@@ -383,6 +383,7 @@ summary:hover .fold-ico { background: #303035; }
 .chip-text { display: grid; gap: 2px; min-width: 0; }
 .chip-name { font: 400 15px/1.15 var(--poster); overflow-wrap: anywhere; }
 .chip-text .price, .chip-state { font-size: 14px; color: var(--dim); display: flex; align-items: center; gap: 4px; }
+.chip-when { font-size: 13px; line-height: 1.2; color: var(--dim); }
 .chip.afford .price { color: var(--lime); font-weight: 700; }
 .chip.owned { background: #eeeee8; color: #161616; }
 .chip.owned .chip-state { color: #39520d; font-weight: 700; }

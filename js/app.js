@@ -818,8 +818,14 @@
 
   function renderOverview() {
     const used = usedUp(), nextId = result && result.next && result.next.itemId;
-    const chip = (id) => {
-      const it = item(id);
+    /** When most players of your hero who want this item have it: for parts where the author says nothing. */
+    const usually = (id) => {
+      const u = TABLE && g.DBH_PLAN.usual(TABLE, state.build.heroId, id);
+      if (!u || u.rare) return u ? 'Rare on ' + hero(state.build.heroId).name : '';
+      return (u.share < 10 ? 'Some' : 'Usually') + (u.minute ? ' from ' + u.minute + ' min' : ' early'); // under 10% of the players: only some
+    };
+    const chip = (id, extra) => {
+      const it = item(id), when = extra === true ? usually(id) : '';
       if (!it) return null;
       let st = '', text = '';
       if (state.owned.includes(id)) { st = 'owned'; text = 'Owned'; }
@@ -830,9 +836,9 @@
       const click = st === 'owned' || st === 'skipped' ? pickTap(() => openItem(id)) : pickTap(() => buy(id));
       return h('li', {}, h('button', {
         type: 'button', class: 'chip ' + st, 'data-pay': st === '' || st === 'next' ? payOf(id) : null, 'data-k': 'chip-' + id, title: hover(it), on: { click },
-        'aria-label': it.name + ', ' + num(payOf(id)) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
+        'aria-label': it.name + ', ' + num(payOf(id)) + ' souls, ' + SLOT[it.slot] + (text ? ', ' + text : '') + (when && !text ? ', ' + when.toLowerCase() : '') + (st === 'owned' || st === 'skipped' ? '. Open options' : '. Mark as bought')
       }, itemPic(it), h('span', { class: 'chip-text' }, h('span', { class: 'chip-name' }, it.name),
-        text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(payOf(id)))));
+        text ? h('span', { class: 'chip-state' }, st === 'owned' && icon('tick'), text) : price(payOf(id)), when && (!st || st === 'next') && h('span', { class: 'chip-when' }, when))));
     };
     const isExtra = (s) => s.role === 'core' && !!s.extra, extras = state.build.sections.filter(isExtra);
     const section = (s) => {
@@ -849,7 +855,7 @@
         s.role === 'core' && s.phase === 'early' && result && passedLine(s.items.filter((i) => result.passedOver.includes(i))) && h('p', { class: 'rule' }, passedLine(s.items.filter((i) => result.passedOver.includes(i)))),
         s.note && h('p', { class: 'note' }, s.note),
         s.original && h('details', { class: 'original' }, h('summary', {}, 'Original text'), h('p', { class: 'note' }, s.original)),
-        h('ul', { class: 'chips' }, s.items.map(chip)));
+        h('ul', { class: 'chips' }, s.items.map((id) => chip(id, extra))));
     };
     const inBuild = new Set(state.build.sections.flatMap((s) => s.items));
     const outside = [...new Set(state.owned.concat(state.sold))].filter((id) => !inBuild.has(id));
@@ -858,14 +864,14 @@
       h('p', { class: 'hint' }, 'Tap an item you bought. Tap an owned item to sell or correct it.'),
       outside.length ? h('section', { class: 'part outside' },
         h('h3', {}, 'Not in this build'),
-        h('ul', { class: 'chips' }, outside.map(chip))) : null,
+        h('ul', { class: 'chips' }, outside.map((id) => chip(id)))) : null,
       h('div', { class: 'phases' }, PHASES.map((p) => {
         const parts = state.build.sections.filter((s) => s.phase === p && !isExtra(s));
         return parts.length ? h('div', { class: 'phase-col' + (p === phaseNow ? ' current' : '') },
           h('h3', {}, PHASE_NAME[p] + ' game', p === phaseNow && h('span', { class: 'now' }, 'now')), parts.map(section)) : null;
       })),
       extras.length > 0 && h('div', { class: 'phase-col extras' }, h('h3', {}, 'Extra items'),
-        h('p', { class: 'hint' }, 'The build does not say when to buy these. The app picks the moment.'),
+        h('p', { class: 'hint' }, 'The build does not say when to buy these. The app picks the moment. Below each item: when players of your hero who take it have it.'),
         h('div', { class: 'phases' }, extras.map(section)))));
   }
 

@@ -858,8 +858,8 @@
     const row = core.filter(numbered).length > 1;
     return sections.map((s, i) => {
       const f = facts.get(s);
-      // The first part, a row to buy in order, "pick 1" and "1, 2, 3" are things you are told to buy.
-      if (s.role !== 'core' || f.moment || !i || f.main || s.ordered || s.max !== null || (row && numbered(s))) return s;
+      // The first part, a row to buy in order, "pick 1", "at least 2" and "1, 2, 3" are things you are told to buy.
+      if (s.role !== 'core' || f.moment || !i || f.main || s.ordered || s.max !== null || s.min || (row && numbered(s))) return s;
       const past = sections.slice(0, i).some((x) => named.includes(x) && facts.get(x).at >= f.at); // the main row was already here, so this is no step of it
       return count >= ENOUGH || past || !f.title ? { ...s, extra: true } : s;
     });
