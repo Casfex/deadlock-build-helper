@@ -139,6 +139,7 @@
   /** Who or what a counter is for: the strongest enemy behind it, or the damage you marked or died to. '' when it is no counter to anyone. */
   function against(p, threats, nameOf, labelOf) {
     if (!p || p.kind !== 'counter' || !p.threat) return '';
+    if (p.foe) return nameOf(p.foe); // an answer to this one hero
     const t = (threats || []).find((x) => x.key === p.threat);
     return t && !t.problem && t.from && t.from.length ? nameOf(t.from[0]) : labelOf(p.threat);
   }

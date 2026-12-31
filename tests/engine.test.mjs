@@ -591,6 +591,19 @@ test('a counter of 6400 waits until 12000 is spent, a cheaper one does not', () 
   assert.notEqual(at([20, 21, 31, 22]).itemId, 50); // the same, but the early part is not done yet
 });
 
+test('an answer to one hero only is a counter while that hero is strong, and names that hero', () => {
+  const know = { ...knowledge, only: { 3: { 42: 'Hits everybody around the target' } }, own: { 1: { 42: 9 } } };
+  const at = (enemies, more = {}) => E.recommend(st({ enemies, owned: [1, 2, 3, 4, 20, 21, 31], phase: 'late', ...more }), data, know);
+  const picks = (r) => [r.next, ...r.alternatives].filter((p) => p && p.kind === 'counter' && p.itemId === 42);
+  const [p] = picks(at([foe(1, 2), foe(3, 1)]));
+  assert.equal(p.foe, 3); assert.match(p.reason, /hits everybody around the target/);
+  assert.equal(picks(at([foe(1, 2), foe(3, 0)])).length, 0); // not strong
+  assert.equal(picks(at([foe(1, 2), foe(5, 1)])).length, 0); // not there
+  // Owning it does not count as an answer to another strong enemy with the same damage.
+  const covered = (enemies) => at(enemies, { owned: [1, 2, 3, 4, 20, 21, 42] }).threats.find((t) => t.key === 'gun').covered;
+  assert.equal(covered([foe(1, 1), foe(3, 1)]), false); assert.equal(covered([foe(3, 1)]), true);
+});
+
 test('the item after the advised one is what the advice becomes once you have it', () => {
   const D = require('../data/game-data.js'), K = require('../data/knowledge.js');
   let s = E.newState(D.defaultBuild), steps = 0;

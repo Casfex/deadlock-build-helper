@@ -59,6 +59,13 @@ test('hero list matches the game data', { skip }, () => {
   assert.deepEqual(Object.keys(K.heroes).sort(), Object.keys(D.heroes).sort());
 });
 
+test('answers to one hero are real heroes and shop items, with a short why', { skip }, () => {
+  for (const [hero, items] of Object.entries(K.only)) for (const [id, why] of Object.entries(items)) {
+    assert.ok(D.heroes[hero] && D.items[id] && D.items[id].tier < 5, `${hero} ${id}`);
+    assert.ok(why.length > 0 && why.length < 70, `${hero} ${id}`);
+  }
+});
+
 test('every threat item is in the shop', { skip }, () => {
   for (const [key, t] of Object.entries(K.threats)) {
     for (const id of t.items) assert.ok(D.items[id], `${key}: ${id} not in the shop data`);

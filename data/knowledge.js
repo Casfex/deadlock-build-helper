@@ -159,7 +159,13 @@
     ]),
   };
 
-  const DBH_KNOWLEDGE = { heroes, threats };
+  // Answers to one hero only, on top of the lists above. Each held on 300,000 matches of 28 to 30 December 2026 that it was not chosen on.
+  const only = {
+    72: { 4204808176: 'Parry a punch to heal and hit back' },                   // Billy: T1 Rebuttal
+    76: { 2480592370: 'Your bullets also hit the enemies near your target' },   // Graves: T4 Ricochet
+  };
+
+  const DBH_KNOWLEDGE = { heroes, threats, only };
   g.DBH_KNOWLEDGE = DBH_KNOWLEDGE;
   if (typeof module !== 'undefined') module.exports = DBH_KNOWLEDGE;
 })(typeof window !== 'undefined' ? window : globalThis);

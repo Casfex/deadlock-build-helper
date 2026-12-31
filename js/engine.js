@@ -291,11 +291,15 @@
     tank: ['is hard to kill', 'killing tanky enemies'],
   };
 
+  /** Items that answer this one hero, whatever kind of damage they do (data/knowledge.js, only). */
+  const onlyFor = (knowledge, heroId) => Object.keys(((knowledge && knowledge.only) || {})[heroId] || {}).map(Number);
+
   function counterReason(threat, id, second, ctx, outside) {
     const info = ((ctx.knowledge && ctx.knowledge.threats) || {})[threat.key] || {};
-    const why = typeof (info.why || {})[id] === 'string' ? info.why[id].trim().replace(/\.$/, '') : '';
+    const special = threat.strong.find((e) => onlyFor(ctx.knowledge, e.heroId).includes(id)), text = special ? ctx.knowledge.only[special.heroId][id] : (info.why || {})[id];
+    const why = typeof text === 'string' ? text.trim().replace(/\.$/, '') : '';
     const [does, noun] = THREAT_TEXT[threat.key];
-    const top = (threat.laned && threat.strong.find((e) => e.lane)) || threat.strong[0];
+    const top = special || (threat.laned && threat.strong.find((e) => e.lane)) || threat.strong[0];
     const heroes = (ctx.data && ctx.data.heroes) || {};
     const who = top && has(heroes, top.heroId) ? short(heroes[top.heroId].name, 24) + (threat.laned ? ' in your lane' : '') : 'An enemy';
     const state = top && (top.fed === 2 ? 'very fed' : 'strong');
@@ -451,13 +455,18 @@
       const good = listFor(key);
       return itemIds.filter((o) => usable(itemOf(data, o)) && [...treeOf(data, o)].some((id) => good.includes(id)));
     };
-    const cover = Object.fromEntries(THREATS.map((k) => [k, covering(k, s.owned)]));
+    // An answer to one hero only covers a threat when every strong enemy behind it is such a hero and has been answered.
+    const onlyOwned = (e) => s.owned.filter((o) => onlyFor(knowledge, e.heroId).some((id) => treeOf(data, o).has(id)));
+    const cover = Object.fromEntries(THREATS.map((k) => {
+      const found = covering(k, s.owned), { strong, problem } = threats[k];
+      return [k, found.length || problem || !strong.length || !strong.every((e) => onlyOwned(e).length) ? found : onlyOwned(strong[0]).slice(0, 1)];
+    }));
 
     // Items of this build against a threat, best first: this phase, then earlier ones. Never from a later phase.
     const tooDear = (id) => phase !== 'late' && (spentNow < DEAR_FROM || finishing) && core.length > 0 && payFor(data, id, s.owned) > EARLY_COUNTER;
     const countersFor = (key, minTier) => {
-      const good = listFor(key);
       const t = threats[key];
+      const good = [...new Set([...listFor(key), ...t.strong.flatMap((e) => onlyFor(knowledge, e.heroId))])];
       if (proven) {
         const best = (a, b) => answer(b.id) - answer(a.id) || good.indexOf(a.id) - good.indexOf(b.id);
         const suits = (id) => open(id) && !tooDear(id) && itemOf(data, id).tier >= minTier;
@@ -524,7 +533,8 @@
       const minTier = second ? Math.max(...cover[t.key].map((id) => itemOf(data, id).tier)) + 1 : 0;
       return {
         threat: t,
-        picks: countersFor(t.key, minTier).filter((c) => fits(c.id, t)).map((c) => pick(c.id, 'counter', t.key, c.section, counterReason(t, c.id, second, ctx, c.section === NOT_IN_BUILD))),
+        picks: countersFor(t.key, minTier).filter((c) => fits(c.id, t)).map((c) => pick(c.id, 'counter', t.key, c.section, counterReason(t, c.id, second, ctx, c.section === NOT_IN_BUILD)))
+          .map((p) => { const e = t.strong.find((x) => onlyFor(knowledge, x.heroId).includes(p.itemId)); return e ? { ...p, foe: e.heroId } : p; }),
       };
     }).filter((a) => a.picks.length);
     const uncovered = answers(triggered.filter((t) => !cover[t.key].length), false);
@@ -536,6 +546,7 @@
     const inRole = (id, isCore) => sections.some((sec) => (sec.role === 'core') === isCore && sec.items.includes(id));
     const wasCounter = ({ itemId, consumed }, index) => {
       if (inRole(itemId, false) && !inRole(itemId, true)) return true;
+      if (!inRole(itemId, true) && enemiesOf(s).some((e) => e.fed && onlyFor(knowledge, e.heroId).includes(itemId))) return true;
       const later = buys.slice(index).map((b) => b.itemId);
       const before = [...s.owned.filter((id) => !later.includes(id)), ...consumed];
       return triggered.some((t) => {

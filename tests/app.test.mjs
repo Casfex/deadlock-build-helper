@@ -105,6 +105,7 @@ test('a counter says who or what it is for', () => {
   assert.equal(against({ ...p, threat: 'gun' }, [{ key: 'gun', from: [7], problem: true }], name, label), 'gun damage', 'it killed you, whoever did it');
   assert.equal(against({ ...p, kind: 'core' }, [{ key: 'tank', from: [80] }], name, label), '');
   assert.equal(against({ kind: 'counter', threat: null }, [], name, label), '');
+  assert.equal(against({ ...p, foe: 7 }, [{ key: 'tank', from: [80, 7] }], name, label), name(7), 'an answer to one hero names that hero');
 });
 test('a big item says which part you can buy first', () => {
   const id = (n) => Object.values(DATA.items).find((i) => i.name === n).id, long = id('Long Range'), fast = id('High-Velocity Rounds'), sharp = id('Sharpshooter');
